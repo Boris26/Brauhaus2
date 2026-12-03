@@ -1,3 +1,4 @@
+import {MashQuantities} from '../../model/MashQuantities';
 import {parseProcessTimelineHistory} from '../../model/ProcessTimeline';
 import React from 'react';
 import {isUndefined} from 'lodash';
@@ -84,7 +85,7 @@ export interface ProductionProps {
     isBrewingStatusStale: boolean;
     brewingStartError?: string;
     isPollingRunning: boolean;
-    confirm: (confirmState: ConfirmStates) => void;
+    confirm: (confirmState: ConfirmStates, quantities?: MashQuantities) => void;
     isConfirmPending: boolean;
     confirmError?: string;
     confirmStatusText?: string;
@@ -922,10 +923,11 @@ export class Production extends React.Component<ProductionProps, ProductionState
         this.setState({showHopsDialog: false});
     }
 
-    confirmCurrentWaitingState = () => {
+    confirmCurrentWaitingState = (quantities?: MashQuantities) => {
         const request = getConfirmationRequestViewModel(this.props.brewingStatus);
         if (!request?.canConfirm || !request.confirmState || this.props.isConfirmPending) return;
-        this.props.confirm(request.confirmState);
+        if (quantities) this.props.confirm(request.confirmState, quantities);
+        else this.props.confirm(request.confirmState);
     }
 
 

@@ -339,3 +339,5 @@ Legacy elapsedTime and local countdown/recovery semantics are unchanged. The
 existing BeerDataStore generic recovery JSON envelope preserves the optional
 clock fields; no database schema or BeerDataStore code changes are required.
 Coordinated deployment and real-Pi verification remain **Needs verification**.
+
+Die additive Temperaturregelung ist in [Temperaturregelung](../thermal-control.md) dokumentiert.

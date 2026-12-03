@@ -1,3 +1,5 @@
+import {SettingsNumberField} from '../../Settings/components/SettingsNumberField/SettingsNumberField';
+import {MashQuantities} from '../../../model/MashQuantities';
 import React from "react";
 import './ProcessList.css';
 import {Beer} from "../../../model/Beer";
@@ -22,7 +24,7 @@ export interface ProcessListProps {
     confirmationPending?: boolean;
     confirmationError?: string;
     confirmationStatusText?: string;
-    onConfirmWaiting?: () => void;
+    onConfirmWaiting?: (quantities?: MashQuantities) => void;
     hopReminderName?: string;
     onCompleteHopReminder?: () => void;
     onStartBrewing?: () => void;
@@ -253,7 +255,12 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
             const heldMashTemperature = this.props.brewingStatus?.currentStep?.phase === ProcessPhase.DECOCTION
                 ? getTargetTemperature(this.props.brewingStatus, this.props.selectedBeer)
                 : undefined;
-            return <ControlConfirmationNotice request={confirmationRequest} pending={this.props.confirmationPending === true} onConfirm={this.props.onConfirmWaiting} heldMashTemperature={heldMashTemperature} errorMessage={this.props.confirmationError} statusText={this.props.confirmationStatusText} />;
+            if (confirmationRequest.waitingFor === 'MASHING_IN_CONFIRMATION' && this.props.onConfirmWaiting) {
+                return <MashInQuantitiesNotice request={confirmationRequest} pending={this.props.confirmationPending === true}
+                    onConfirm={this.props.onConfirmWaiting} errorMessage={this.props.confirmationError}
+                    statusText={this.props.confirmationStatusText}/>;
+            }
+            return <ControlConfirmationNotice request={confirmationRequest} pending={this.props.confirmationPending === true} onConfirm={this.props.onConfirmWaiting && (() => this.props.onConfirmWaiting?.())} heldMashTemperature={heldMashTemperature} errorMessage={this.props.confirmationError} statusText={this.props.confirmationStatusText} />;
         }
         if (this.props.hopReminderName && this.props.onCompleteHopReminder) {
             return <HopReminderNotice hopName={this.props.hopReminderName} onDone={this.props.onCompleteHopReminder} />;
@@ -386,3 +393,24 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
         );
     }
 }
+
+const MashInQuantitiesNotice = ({onConfirm, ...props}: Omit<React.ComponentProps<typeof ControlConfirmationNotice>, 'onConfirm'>
+    & {onConfirm: (quantities?: MashQuantities) => void}) => {
+    const [water, setWater] = React.useState('');
+    const [malt, setMalt] = React.useState('');
+    const invalid = [water, malt].some(value => value !== '' && (!Number.isFinite(Number(value)) || Number(value) <= 0));
+    const submit = () => {
+        if (invalid) return;
+        const quantities = {...(water && {waterLiters: Number(water)}), ...(malt && {maltKg: Number(malt)})};
+        onConfirm(water || malt ? quantities : undefined);
+    };
+    return <>
+        <details>
+            <summary>Tatsächliche Einmaischmengen erfassen (optional)</summary>
+            <SettingsNumberField value={water} onChange={setWater} label="Wasser im Kessel" unit="l" min={0} step={0.1} disabled={props.pending}/>
+            <SettingsNumberField value={malt} onChange={setMalt} label="Zugegebene Schüttung" unit="kg" min={0} step={0.1} disabled={props.pending}/>
+            {invalid && <p role="alert">Tatsächliche Mengen müssen positiv sein.</p>}
+        </details>
+        <ControlConfirmationNotice {...props} onConfirm={invalid ? undefined : submit}/>
+    </>;
+};

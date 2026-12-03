@@ -79,3 +79,19 @@ it('plans only the remaining timer segment after recovery and keeps past data fi
     expect(projected.steps[0].endSeconds).toBe(800);
     expect(value.points[0].elapsedSeconds).toBe(600);
 });
+
+it('retains historic switching limits and breaks the thermal traces at the medium change', () => {
+    const water = {context: 'WATER_HOLDING' as const, switchOnTemperature: 62, switchOffTemperature: 63,
+        heaterFeedback: null, heaterRequested: true, heaterCommanded: false, staticLead: 1, effectiveLead: 1,
+        lastSwitchTemperature: 62};
+    const mash = {...water, context: 'MASH_HEATING' as const, switchOnTemperature: 65, switchOffTemperature: 66};
+    const value = model(history([{...reading(1, 62), thermalControl: water},
+        {...reading(2, 60), thermalControl: mash}, reading(3, null)]));
+    expect(value.points[0]).toMatchObject({switchOff: 63, heaterRequest: 1});
+    expect(value.points[0].heaterFeedback).toBeUndefined();
+    expect(value.points[0].heaterRequest).toBe(1);
+    expect(value.points[0].heaterCommand).toBe(0);
+    expect(value.points[1]).toMatchObject({gap: true});
+    expect(value.points[2]).toMatchObject({switchOff: 66, mashIn: true});
+    expect(value.points[3].switchOff).toBeUndefined();
+});

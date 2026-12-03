@@ -1,5 +1,6 @@
 import React from 'react';
 import './SettingsPage.css';
+import {TemperatureControlPreview, thermalContexts} from './TemperatureControlPreview';
 import { PushService, getPermissionState, isPushSupported } from '../../../utils/pushService';
 import { AudioRepository } from '../../../repositorys/AudioRepository';
 import { SOUND_LABELS, SOUND_TYPES, SoundType } from '../../../enums/eSoundType';
@@ -15,7 +16,7 @@ import PrecisionManufacturingOutlinedIcon from '@mui/icons-material/PrecisionMan
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import {AgitatorSettings} from '../../../model/AgitatorSettings';
 import {AgitatorSettingsRepository} from '../../../repositorys/AgitatorSettingsRepository';
-import {OperationalSettings, OperationalSettingsSection} from '../../../model/OperationalSettings';
+import {OperationalSettings, OperationalSettingsSection, TemperatureLearningStatus} from '../../../model/OperationalSettings';
 import {OperationalSettingsRepository} from '../../../repositorys/OperationalSettingsRepository';
 import {TemperatureSensorRealtimeState} from '../../../model/RealtimeControllerState';
 import {getTemperatureSensorMessage} from '../../../utils/temperatureSensor';
@@ -53,6 +54,9 @@ interface SettingsPageState {
     operationalSettings?: OperationalSettings;
     operationalDrafts?: Record<OperationalSettingsSection, Record<string, string | boolean>>;
     operationalLoading: boolean;
+    temperatureLearning?: TemperatureLearningStatus;
+    resettingLearning?: boolean;
+    learningError?: string;
     sectionSaving: OperationalSettingsSection | null;
     operationalError: string | null;
     sectionErrors: Partial<Record<OperationalSettingsSection, string>>;
@@ -221,6 +225,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             heatingTimeoutMinutes: String(settings.processSafety.heatingTimeoutMinutes),
             confirmationTimeoutMinutes: String(settings.processSafety.confirmationTimeoutMinutes),
         },
+        temperatureControl: this.thermalDraft(settings.temperatureControl),
         heaterSafety: {
             offGracePeriodSeconds: String(settings.heaterSafety.offGracePeriodSeconds),
             maxOffTemperatureRise: String(settings.heaterSafety.maxOffTemperatureRise),
@@ -228,13 +233,41 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         },
     });
 
+    private thermalDraft = (settings: OperationalSettings['temperatureControl']): Record<string, string | boolean> =>
+        Object.fromEntries(Object.entries(settings ?? {}).map(([field, value]) => [field, typeof value === 'boolean' ? value : String(value)]));
+
+    private resetThermalDraft = (defaults: boolean) => {
+        this.setState(state => {
+            const source = defaults ? state.operationalSettings?.temperatureControlDefaults : state.operationalSettings?.temperatureControl;
+            return source && state.operationalDrafts ? {
+                operationalDrafts: {...state.operationalDrafts, temperatureControl: this.thermalDraft(source)},
+                sectionErrors: {...state.sectionErrors, temperatureControl: undefined},
+            } : null;
+        });
+    };
+
     loadOperationalSettingsSnapshot = async () => {
         this.setState({operationalLoading: true, operationalError: null});
         try {
             const settings = await OperationalSettingsRepository.get();
-            if (this.isMountedComponent) this.setState({operationalSettings: settings, operationalDrafts: this.createOperationalDrafts(settings), operationalLoading: false});
+            if (!this.isMountedComponent) return;
+            this.setState({operationalSettings: settings, operationalDrafts: this.createOperationalDrafts(settings), operationalLoading: false});
+            if (settings.temperatureControl?.shadowEnabled !== undefined) void this.loadLearningStatus();
         } catch {
             if (this.isMountedComponent) this.setState({operationalSettings: undefined, operationalDrafts: undefined, operationalLoading: false, operationalError: 'Betriebseinstellungen konnten nicht geladen werden.'});
+        }
+    };
+
+    private loadLearningStatus = async (reset = false) => {
+        if (this.state.resettingLearning) return;
+        if (reset) this.setState({resettingLearning: true, learningError: undefined});
+        try {
+            const temperatureLearning = await (reset ? OperationalSettingsRepository.resetTemperatureLearning()
+                : OperationalSettingsRepository.getTemperatureLearning());
+            this.setStateWhileMounted({temperatureLearning, resettingLearning: false, learningError: undefined});
+        } catch (error) {
+            this.setStateWhileMounted({resettingLearning: false, learningError: this.formatOperationalApiError(error,
+                reset ? 'Lernwerte konnten nicht zurückgesetzt werden.' : 'Lernstatus konnte nicht geladen werden.')});
         }
     };
 
@@ -409,9 +442,9 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         return <SettingsNumberField value={typeof value === 'string' ? value : ''} label={label} unit={unit} description={description} step={step} disabled={this.state.sectionSaving === section} onChange={(next) => this.updateOperationalDraft(section, field, next)}/>;
     };
 
-    private renderSectionAction = (section: OperationalSettingsSection) => <>
+    private renderSectionAction = (section: OperationalSettingsSection, accessibleLabel?: string) => <>
         {this.state.sectionErrors[section] && <p className="settings-error" role="alert">{this.state.sectionErrors[section]}</p>}
-        <div className="settings-actions"><button className="settings-primary" type="button" disabled={!this.buildSectionPayload(section) || this.state.sectionSaving !== null} onClick={() => this.saveOperationalSettingsSection(section)}>{this.state.sectionSaving === section ? 'Wird gespeichert…' : 'Speichern'}</button></div>
+        <div className="settings-actions"><button className="settings-primary" type="button" aria-label={accessibleLabel} disabled={!this.buildSectionPayload(section) || this.state.sectionSaving !== null} onClick={() => this.saveOperationalSettingsSection(section)}>{this.state.sectionSaving === section ? 'Wird gespeichert…' : 'Speichern'}</button></div>
     </>;
 
     render() {
@@ -482,6 +515,38 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                             {soundError && <p className="settings-error" role="alert">{soundError}</p>}
                             {this.renderSectionAction('audio')}
                         </SettingsAccordion>
+
+                        {this.state.operationalSettings.temperatureControl && <SettingsAccordion icon={<TuneOutlinedIcon />} title="Temperaturregelung" description="Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.">
+                            <div className="operational-fields">
+                                {this.renderOperationalNumber('temperatureControl', 'hysteresisWidth', 'Hysteresebreite', 'K', 'Abstand zwischen Ein- und Ausschaltgrenze.', 0.1)}
+                                {Object.entries(thermalContexts).map(([field, label]) => <React.Fragment key={field}>
+                                    {this.renderOperationalNumber('temperatureControl', field, label, 'K', 'Abschaltvorlauf unterhalb der Solltemperatur.', 0.1)}
+                                </React.Fragment>)}
+                                {this.renderOperationalNumber('temperatureControl', 'minimumOnSeconds', 'Minimale Einschaltdauer', 's', 'Sicherheitsabschaltungen haben Vorrang.', 1)}
+                                {this.renderOperationalNumber('temperatureControl', 'minimumOffSeconds', 'Minimale Ausschaltdauer', 's', 'Wartezeit vor dem Wiedereinschalten.', 1)}
+                            </div>
+                            {this.state.operationalSettings.temperatureControl.shadowEnabled !== undefined && <>
+                                <h3>Adaptive Regelung</h3>
+                                <div className="operational-fields">
+                                    <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.shadowEnabled === true}
+                                        onChange={event => this.updateOperationalDraft('temperatureControl', 'shadowEnabled', event.target.checked)}/> Shadow-Berechnung</label>
+                                    <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.adaptiveEnabled === true}
+                                        onChange={event => this.updateOperationalDraft('temperatureControl', 'adaptiveEnabled', event.target.checked)}/> Adaptive Abschaltung anfordern</label>
+                                    {this.renderOperationalNumber('temperatureControl', 'maximumAdaptiveLead', 'Maximaler adaptiver Vorlauf', 'K', 'Die Anlage benötigt eine separate Hardware-Freigabe. Bis dahin gilt der statische Vorlauf.', 0.1)}
+                                </div>
+                                {this.state.temperatureLearning && <p>Gültige Heizzyklen · {Object.entries(thermalContexts).map(([field, label], index) =>
+                                    `${label}: ${this.state.temperatureLearning?.validCycles[['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'][index]] ?? 0}`).join(' · ')}</p>}
+                                {this.state.temperatureLearning && !this.state.temperatureLearning.durable && <p role="status">Die Lernhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</p>}
+                                <button type="button" className="settings-secondary" disabled={this.state.resettingLearning} onClick={() => void this.loadLearningStatus(true)}>Lernwerte zurücksetzen</button>
+                                {this.state.learningError && <p role="alert" className="settings-error">{this.state.learningError}</p>}
+                            </>}
+                            <TemperatureControlPreview draft={this.state.operationalDrafts.temperatureControl}/>
+                            <div className="settings-actions">
+                                <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(false)}>Gespeicherte Werte übernehmen</button>
+                                {this.state.operationalSettings.temperatureControlDefaults && <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(true)}>Standardwerte laden</button>}
+                            </div>
+                            {this.renderSectionAction('temperatureControl', 'Temperaturregelung speichern')}
+                        </SettingsAccordion>}
 
                         <SettingsAccordion className="safety-accordion" icon={<HealthAndSafetyOutlinedIcon />} title="Heizung / Sicherheit" description="Safety-Erkennung nach dem Abschalten der Heizung – keine Temperaturregelung.">
                             <div className="operational-fields">

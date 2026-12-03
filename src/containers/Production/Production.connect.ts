@@ -1,3 +1,4 @@
+import {MashQuantities} from '../../model/MashQuantities';
 import {connect} from "react-redux";
 import {Dispatch} from "redux";
 import {BeerActions, ProductionActions} from "../../actions/actions";
@@ -30,8 +31,8 @@ const mapDispatchToProps = (dispatch: Dispatch) => ({
     nextProcedureStep: () => {
         dispatch(ProductionActions.nextProcedureStep())
     },
-    confirm: (confirmState: ConfirmStates) => {
-        dispatch(ProductionActions.confirm(confirmState))
+    confirm: (confirmState: ConfirmStates, quantities?: MashQuantities) => {
+        dispatch(ProductionActions.confirm(confirmState, quantities))
     }
 });
 const mapStateToProps = (state: RootState) => (

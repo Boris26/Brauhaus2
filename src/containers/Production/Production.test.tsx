@@ -1015,6 +1015,16 @@ describe('Production inline confirmations', () => {
         expect(screen.getByRole('button', {name: 'Wird verarbeitet …'})).toBeDisabled();
     });
 
+    it('submits actual quantities only with the mash-in confirmation', () => {
+        const confirm = jest.fn();
+        renderProduction({brewingStatus: waitingStatus(WaitingFor.MASHING_IN_CONFIRMATION, ProcessPhase.MASHING_IN), confirm});
+        fireEvent.click(screen.getByText('Tatsächliche Einmaischmengen erfassen (optional)'));
+        fireEvent.change(screen.getByRole('spinbutton', {name: 'Wasser im Kessel'}), {target: {value: '20.5'}});
+        fireEvent.change(screen.getByRole('spinbutton', {name: 'Zugegebene Schüttung'}), {target: {value: '4.3'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Einmaischen abgeschlossen'}));
+        expect(confirm).toHaveBeenCalledWith(ConfirmStates.MASHUP, {waterLiters: 20.5, maltKg: 4.3});
+    });
+
     it('shows an unsupported user confirmation without inventing a button', () => {
         renderProduction({brewingStatus: waitingStatus(WaitingFor.USER_CONFIRMATION, ProcessPhase.RAST)});
         expect(screen.getByText('Wartet auf Benutzeraktion')).toBeInTheDocument();

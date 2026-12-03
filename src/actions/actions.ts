@@ -1,3 +1,4 @@
+import {MashQuantities} from '../model/MashQuantities';
 import {Beer} from "../model/Beer";
 import {Views} from "../enums/eViews";
 import {BeerDTO} from "../model/BeerDTO";
@@ -723,7 +724,7 @@ export namespace ProductionActions {
 
     export interface Confirm {
         readonly type: ActionTypes.CONFIRM
-        payload: { confirmState: ConfirmStates }
+        payload: { confirmState: ConfirmStates; quantities?: MashQuantities }
     }
 
     export interface ConfirmSuccess {
@@ -918,10 +919,10 @@ export namespace ProductionActions {
         }
     }
 
-    export function confirm(aConfirmState: ConfirmStates): ProductionActions.Confirm {
+    export function confirm(aConfirmState: ConfirmStates, quantities?: MashQuantities): ProductionActions.Confirm {
         return {
             type: ActionTypes.CONFIRM,
-            payload: {confirmState: aConfirmState}
+            payload: {confirmState: aConfirmState, ...(quantities && {quantities})}
         }
     }
 

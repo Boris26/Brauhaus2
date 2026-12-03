@@ -366,7 +366,9 @@ export const confirmEpic$ = (action$: any, state$?: {value: RootState}) =>
     exhaustMap((action: any) => defer(() => {
       const generation = state$?.value.productionReducer.communication.generation;
       const expected = state$?.value.productionReducer.brewingStatus?.snapshotMetadata;
-      return from(expected
+      return from(action.payload.quantities
+        ? ProductionRepository.confirm(action.payload.confirmState, expected, action.payload.quantities)
+        : expected
         ? ProductionRepository.confirm(action.payload.confirmState, expected)
         : ProductionRepository.confirm(action.payload.confirmState)).pipe(
         mergeMap((brewingStatus) => from([

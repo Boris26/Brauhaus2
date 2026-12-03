@@ -169,3 +169,5 @@
 .diagnosis-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .diagnosis-list div { grid-template-columns: 1fr; gap: 2px; } }
 @media (max-width: 600px) { .fermentation-time-field { grid-template-columns: minmax(0, 1fr); } }
+
+.thermal-settings-preview { height: 16rem; min-width: 0; }

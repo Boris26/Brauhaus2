@@ -2,7 +2,7 @@ import {Beer} from '../../../model/Beer';
 import {BrewingStatus, ProcessMode, ProcessPhase, ProcessState} from '../../../model/brewingStatus.types';
 import {TimelineMeasurement} from '../../../utils/DataCollector/dataCollector';
 import {createProcessSteps, getActiveProcessStepIndex, ProcessListEntryType, ProcessListStep} from '../../../utils/brewingStatus/processSteps';
-import {RecordedPhase, TimelineClock} from '../../../model/ProcessTimeline';
+import {isThermalObservation, RecordedPhase, ThermalObservation, TimelineClock} from '../../../model/ProcessTimeline';
 
 export interface TimelineStep extends ProcessListStep {
     id?: string;
@@ -20,6 +20,13 @@ export interface TimelinePoint {
     elapsedSeconds: number;
     actualTemperature?: number | null;
     targetTemperature?: number | null;
+    thermal?: ThermalObservation;
+    switchOn?: number;
+    switchOff?: number;
+    heaterRequest?: number;
+    heaterCommand?: number;
+    heaterFeedback?: number;
+    mashIn?: boolean;
 }
 
 export interface TemperatureTimelineModel {
@@ -101,7 +108,21 @@ const buildAuthoritativeModel = (processSteps: ProcessListStep[], status: Brewin
         if (!point) {
             point = {elapsedSeconds: p.processElapsedSeconds, actualTemperature: p.Temperature === null ? null : safeNumber(p.Temperature),
                 targetTemperature: p.TargetTemperature === null ? null : safeNumber(p.TargetTemperature), measuredAt: p.measuredAt, measurementSequence: p.measurementSequence};
+            const thermal = p.thermalControl;
+            if (isThermalObservation(thermal)) Object.assign(point, {
+                thermal, switchOn: safeNumber(thermal.switchOnTemperature), switchOff: safeNumber(thermal.switchOffTemperature),
+                heaterRequest: Number(thermal.heaterRequested), heaterCommand: Number(thermal.heaterCommanded),
+                heaterFeedback: typeof thermal.heaterFeedback === 'boolean' ? Number(thermal.heaterFeedback) : undefined,
+            });
             pointCache.set(p, point);
+        }
+        const previousContext = previous?.thermalControl?.context;
+        if (previousContext && point.thermal && previousContext !== point.thermal.context) {
+            points.push({elapsedSeconds: point.elapsedSeconds, actualTemperature: point.actualTemperature,
+                targetTemperature: point.targetTemperature, gap: true});
+            if (previousContext.startsWith('WATER_') && point.thermal.context.startsWith('MASH_')) {
+                point = {...point, mashIn: true};
+            }
         }
         points.push(point);
     });

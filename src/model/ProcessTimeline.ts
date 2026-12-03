@@ -34,6 +34,31 @@ export interface RecordedPhase {
     targetTemperature: number | null;
 }
 
+export interface ThermalObservation {
+    context: 'WATER_HEATING' | 'WATER_HOLDING' | 'MASH_HEATING' | 'MASH_HOLDING';
+    switchOnTemperature: number;
+    switchOffTemperature: number;
+    heaterRequested: boolean;
+    heaterCommanded: boolean;
+    heaterFeedback: boolean | null;
+    staticLead: number;
+    effectiveLead: number;
+    lastSwitchTemperature: number | null;
+    suggestedLead?: number | null;
+    observedOverrun?: number | null;
+    mode?: 'STATIC' | 'SHADOW' | 'ADAPTIVE';
+    learningStatus?: string;
+}
+export const isThermalObservation = (value: unknown): value is ThermalObservation => {
+    if (!value || typeof value !== 'object') return false;
+    const candidate = value as Partial<ThermalObservation>;
+    return ['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'].includes(candidate.context ?? '')
+        && [candidate.switchOnTemperature, candidate.switchOffTemperature, candidate.staticLead,
+            candidate.effectiveLead].every(entry => typeof entry === 'number' && Number.isFinite(entry))
+        && typeof candidate.heaterRequested === 'boolean' && typeof candidate.heaterCommanded === 'boolean'
+        && (candidate.heaterFeedback === null || typeof candidate.heaterFeedback === 'boolean');
+};
+
 export interface RecordedTemperature {
     sequence: number;
     processElapsedSeconds: number;
@@ -43,6 +68,7 @@ export interface RecordedTemperature {
     /** Original local status seconds, retained for legacy exports only. */
     elapsedTime: number;
     phaseSequence: number;
+    thermalControl?: ThermalObservation;
     stepIndex?: number;
     stepId?: string | null;
     stepPhase: ProcessPhase;

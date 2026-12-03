@@ -1,12 +1,13 @@
 import { BrewingStatus, ProcessMode, ProcessPhase } from '../../model/brewingStatus.types';
 import { getStatusChangeKey } from '../brewingStatus/selectors';
-import {ProcessTimelineHistory, RecordedPhase, TimelineClock} from '../../model/ProcessTimeline';
+import {isThermalObservation, ProcessTimelineHistory, RecordedPhase, ThermalObservation, TimelineClock} from '../../model/ProcessTimeline';
 
 export interface TimelineMeasurement {
   measurementSequence?: number;
   processElapsedSeconds?: number;
   measuredAt?: string;
   phaseSequence?: number;
+  thermalControl?: ThermalObservation;
   elapsedTime: number;
   Temperature: number | null;
   TargetTemperature: number | null;
@@ -140,6 +141,7 @@ class DataCollector {
       measuredAt: p.measuredAt, Temperature: p.temperature, TargetTemperature: p.targetTemperature,
       stepIndex: p.stepIndex, stepPhase: p.stepPhase, stepMode: p.stepMode, stepName: p.stepName,
       phaseSequence: p.phaseSequence, collectionSequence: p.sequence,
+      ...(isThermalObservation(p.thermalControl) && {thermalControl: p.thermalControl}),
     }));
     const measurements = retained.concat(added).sort((a, b) => a.measurementSequence! - b.measurementSequence!).slice(-MAX_TOTAL_MEASUREMENTS);
     const changed = measurements.length !== previousMeasurements.length

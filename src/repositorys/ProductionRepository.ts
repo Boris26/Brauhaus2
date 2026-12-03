@@ -1,3 +1,4 @@
+import {MashQuantities} from '../model/MashQuantities';
 import {BaseURL, CommandsURL, ConfirmURL} from "../global";
 import axios, {AxiosResponse} from "axios";
 import {ToggleState} from "../enums/eToggleState";
@@ -171,8 +172,8 @@ export class ProductionRepository {
          return await this._doGetWaterFillStatus(aTimeoutMs, aFailOnError, signal);
     }
 
-    static async confirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata): Promise<BrewingStatus> {
-        return await ProductionRepository._doConfirm(aConfirmState, expected);
+    static async confirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata, quantities?: MashQuantities): Promise<BrewingStatus> {
+        return await ProductionRepository._doConfirm(aConfirmState, expected, quantities);
     }
 
     static async sendBrewingData(aBrewingData: BrewingData) {
@@ -200,7 +201,7 @@ export class ProductionRepository {
     }
 
 
-    private static async _doConfirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata): Promise<BrewingStatus> {
+    private static async _doConfirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata, quantities?: MashQuantities): Promise<BrewingStatus> {
         const request = createRequestConfig();
         try {
             const config = expected ? {...request.config, headers: {
@@ -208,7 +209,7 @@ export class ProductionRepository {
                 'X-Process-Instance': expected.processInstanceId,
                 'X-Expected-State-Revision': String(expected.stateRevision),
             }} : request.config;
-            const response = await axios.post(ConfirmURL + aConfirmState, undefined, config);
+            const response = await axios.post(ConfirmURL + aConfirmState, quantities, config);
             return statusFromResponse(response);
         } finally {
             clearRequestTimeout(request);
