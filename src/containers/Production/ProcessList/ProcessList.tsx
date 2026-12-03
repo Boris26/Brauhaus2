@@ -1,5 +1,7 @@
 import {SettingsNumberField} from '../../Settings/components/SettingsNumberField/SettingsNumberField';
 import {MashQuantities} from '../../../model/MashQuantities';
+import type {TemperatureSensorRole} from '../../../model/TemperatureSensors';
+import {ambientReadingText} from '../../../utils/temperatureSensor';
 import React from "react";
 import './ProcessList.css';
 import {Beer} from "../../../model/Beer";
@@ -27,9 +29,11 @@ export interface ProcessListProps {
     onConfirmWaiting?: (quantities?: MashQuantities) => void;
     hopReminderName?: string;
     onCompleteHopReminder?: () => void;
-    onStartBrewing?: () => void;
+    onStartBrewing?: (ambientTemperatureC?: number) => void;
     isStartBrewingDisabled?: boolean;
     startBrewingWarning?: string;
+    forecastPreview?: React.ReactNode;
+    ambientSensor?: TemperatureSensorRole;
 }
 
 interface ProcessListState {
@@ -304,7 +308,9 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
                     {!isProcessStarted ? (
                         <div className="process-start-state">
                             <h4>Brauprozess</h4>
-                            <button className="startBtn" type="button" disabled={this.props.isStartBrewingDisabled} onClick={this.props.onStartBrewing}>Brauvorgang starten</button>
+                            {this.props.forecastPreview}
+                            <BrewStartFields disabled={this.props.isStartBrewingDisabled} ambient={this.props.ambientSensor}
+                                onStart={this.props.onStartBrewing}/>
                             {this.props.startBrewingWarning && <p className="sensorStartWarning" role="alert">{this.props.startBrewingWarning}</p>}
                         </div>
                     ) : (
@@ -412,5 +418,20 @@ const MashInQuantitiesNotice = ({onConfirm, ...props}: Omit<React.ComponentProps
             {invalid && <p role="alert">Tatsächliche Mengen müssen positiv sein.</p>}
         </details>
         <ControlConfirmationNotice {...props} onConfirm={invalid ? undefined : submit}/>
+    </>;
+};
+
+const BrewStartFields = ({disabled, onStart, ambient}: {
+    disabled?: boolean; ambient?: TemperatureSensorRole; onStart?: (ambientTemperatureC?: number) => void;
+}) => {
+    const [ambientDraft, setAmbient] = React.useState('');
+    const temperature = ambientDraft === '' ? undefined : Number(ambientDraft);
+    const invalid = temperature !== undefined && (!Number.isFinite(temperature) || temperature < -30 || temperature > 65);
+    return <>
+        {ambient && ambient.health !== 'DISABLED' && <p>{ambientReadingText(ambient)}</p>}
+        <SettingsNumberField label="Umgebungstemperatur (optional)" unit="°C" value={ambientDraft} onChange={setAmbient}
+            description="Manueller Ersatzwert, falls keine gültige automatische Messung verfügbar ist." min={-30} max={65} step={0.1} invalid={invalid}/>
+        {invalid && <p role="alert">Die Umgebungstemperatur muss zwischen −30 und 65 °C liegen.</p>}
+        <button className="startBtn" type="button" disabled={disabled || invalid} onClick={() => onStart?.(temperature)}>Brauvorgang starten</button>
     </>;
 };

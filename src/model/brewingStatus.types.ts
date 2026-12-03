@@ -56,10 +56,13 @@ export interface Alarm {
 
 export interface BrewingStatus {
     timeline?: import('./ProcessTimeline').TimelineClock;
+    forecast?: import('./ThermalForecast').LiveThermalForecast;
+    forecastComparisons?: import('./ThermalForecast').ForecastComparison[];
     snapshotMetadata?: import('../utils/brewingStatus/snapshot').SnapshotMetadata;
     elapsedTime: number;
     process: {
         state: ProcessState;
+        paused?: boolean;
     };
     currentStep: {
         stepId?: string | null;

@@ -192,8 +192,8 @@ export class ProductionRepository {
         return await ProductionRepository._doToggleHeater(aIsTurnOn);
     }
 
-    static async startBrewing(aSocketId?: string): Promise<BrewingStatus | undefined> {
-        return await ProductionRepository._doStartBrewing(aSocketId);
+    static async startBrewing(aSocketId?: string, ambientTemperatureC?: number): Promise<BrewingStatus | undefined> {
+        return await ProductionRepository._doStartBrewing(aSocketId, ambientTemperatureC);
     }
 
     static async nextProcedureStep(): Promise<BrewingStatus | undefined> {
@@ -267,11 +267,12 @@ export class ProductionRepository {
         }
     }
 
-    private static async _doStartBrewing(aSocketId?: string): Promise<BrewingStatus | undefined> {
+    private static async _doStartBrewing(aSocketId?: string, ambientTemperatureC?: number): Promise<BrewingStatus | undefined> {
         const request = createRequestConfig();
         try {
             const config = aSocketId ? {...request.config, headers: {'X-Socket-ID': aSocketId}} : request.config;
-            const response = await axios.post(CommandsURL + `StartBrewing:""`, undefined, config);
+            const body = ambientTemperatureC === undefined ? undefined : {ambientTemperatureC};
+            const response = await axios.post(CommandsURL + `StartBrewing:""`, body, config);
             return response.status === 200 ? statusFromResponse(response) : undefined;
         } catch (error) {
             console.error('Fehler beim API-Aufruf', error);

@@ -1,11 +1,17 @@
 import {ProcessMode, ProcessPhase} from './brewingStatus.types';
 import type {TimelineMeasurement} from '../utils/DataCollector/dataCollector';
+import type {ForecastComparison} from './ThermalForecast';
+import type {AmbientThermalContext} from './TemperatureSensors';
+
+export type BrewThermalContext = AmbientThermalContext;
 
 export interface RecordedTimelineExport {
     schemaVersion: 2;
     timeline: TimelineClock;
     phases: RecordedPhase[];
     measurements: TimelineMeasurement[];
+    forecastComparisons?: ForecastComparison[];
+    brewSession?: BrewThermalContext | null;
 }
 
 export interface TimelineClock {
@@ -34,7 +40,7 @@ export interface RecordedPhase {
     targetTemperature: number | null;
 }
 
-export interface ThermalObservation {
+export interface ThermalObservation extends AmbientThermalContext {
     context: 'WATER_HEATING' | 'WATER_HOLDING' | 'MASH_HEATING' | 'MASH_HOLDING';
     switchOnTemperature: number;
     switchOffTemperature: number;
@@ -69,6 +75,7 @@ export interface RecordedTemperature {
     elapsedTime: number;
     phaseSequence: number;
     thermalControl?: ThermalObservation;
+    ambient?: AmbientThermalContext;
     stepIndex?: number;
     stepId?: string | null;
     stepPhase: ProcessPhase;
@@ -85,6 +92,8 @@ export interface ProcessTimelineHistory {
     nextSequence: number;
     measurements: RecordedTemperature[];
     phases: RecordedPhase[];
+    forecastComparisons?: ForecastComparison[];
+    brewSession?: BrewThermalContext | null;
 }
 
 const seconds = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;

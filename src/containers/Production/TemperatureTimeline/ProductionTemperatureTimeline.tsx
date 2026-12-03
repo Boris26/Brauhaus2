@@ -19,6 +19,8 @@ import './ProductionTemperatureTimeline.css';
 import {TimeAnchorState} from '../../../utils/brewingStatus/streams';
 import {useProcessDisplayTime} from '../../../utils/brewingStatus/useProcessDisplayTime';
 import {RecordedPhase, TimelineClock} from '../../../model/ProcessTimeline';
+import {ForecastComparison} from '../../../model/ThermalForecast';
+import {PhaseForecastComparison} from './BrewForecastPanel';
 
 interface ProductionTemperatureTimelineProps {
     selectedBeer?: Beer;
@@ -30,6 +32,7 @@ interface ProductionTemperatureTimelineProps {
     fallbackTemperature: number;
     displayNowSeconds?: number;
     displayCurrentStepElapsedSeconds?: number;
+    forecastComparisons?: readonly ForecastComparison[];
 }
 
 const contextLabels: Record<string, string> = {
@@ -37,10 +40,10 @@ const contextLabels: Record<string, string> = {
     MASH_HEATING: 'Maische aufheizen', MASH_HOLDING: 'Maischerast halten',
 };
 
-export const LiveProductionTemperatureTimeline = ({timeAnchor, stale, ...props}: ProductionTemperatureTimelineProps & {timeAnchor?: TimeAnchorState; stale?: boolean}) => {
+export const LiveProductionTemperatureTimeline = React.memo(({timeAnchor, stale, ...props}: ProductionTemperatureTimelineProps & {timeAnchor?: TimeAnchorState; stale?: boolean}) => {
     const time = useProcessDisplayTime(props.brewingStatus, timeAnchor, stale);
     return <ProductionTemperatureTimeline {...props} displayNowSeconds={time.processElapsedSeconds} displayCurrentStepElapsedSeconds={time.stepElapsedSeconds} />;
-};
+});
 
 export class ProductionTemperatureTimeline extends React.Component<ProductionTemperatureTimelineProps> {
     state = {showThermal: true};
@@ -128,6 +131,7 @@ export class ProductionTemperatureTimeline extends React.Component<ProductionTem
                 {!!history?.retentionVersion && <small>Ältere Messdetails wurden aufgrund der Historienbegrenzung entfernt.</small>}
                 {history && !history.durable && <small role="status">Die Messhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</small>}
                 {this.props.historyError && <small role="status">{this.props.historyError}</small>}
+                <PhaseForecastComparison phases={this.props.brewingStatus?.forecastComparisons ?? this.props.forecastComparisons ?? []}/>
                 {!hasChartData ? this.renderEmptyState() : (
                     <div className="temperatureTimeline__chart">
                         <ResponsiveContainer width="100%" height="100%" debounce={100}>

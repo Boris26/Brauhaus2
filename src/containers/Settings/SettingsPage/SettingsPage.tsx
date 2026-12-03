@@ -24,6 +24,10 @@ import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNum
 import {SettingsAccordion} from '../components/SettingsAccordion/SettingsAccordion';
 import {FermentationNotificationSettings} from '../components/FermentationNotificationSettings/FermentationNotificationSettings';
 import {PageHeader} from '../../../components/PageLayout/PageLayout';
+import {CalibrationSession} from '../../../model/ThermalCalibration';
+import {CalibrationPanel, ThermalModelSummary} from './CalibrationPanel';
+import {TemperatureSensorSettings} from './TemperatureSensorSettings';
+import {sensorSetupActive, TemperatureSensorsSnapshot} from '../../../model/TemperatureSensors';
 
 interface SettingsPageProps {
     debug: boolean;
@@ -31,6 +35,10 @@ interface SettingsPageProps {
     agitatorDefaultsSnapshot?: AgitatorSettings;
     temperatureSensor?: TemperatureSensorRealtimeState;
     socketConnected?: boolean;
+    socketId?: string;
+    calibration?: CalibrationSession | null;
+    temperatureSensors?: TemperatureSensorsSnapshot;
+    temperatureSensorsFresh?: boolean;
 }
 
 interface SettingsPageState {
@@ -537,6 +545,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                                 {this.state.temperatureLearning && <p>Gültige Heizzyklen · {Object.entries(thermalContexts).map(([field, label], index) =>
                                     `${label}: ${this.state.temperatureLearning?.validCycles[['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'][index]] ?? 0}`).join(' · ')}</p>}
                                 {this.state.temperatureLearning && !this.state.temperatureLearning.durable && <p role="status">Die Lernhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</p>}
+                                {this.state.temperatureLearning?.model && <ThermalModelSummary model={this.state.temperatureLearning.model}/>}
                                 <button type="button" className="settings-secondary" disabled={this.state.resettingLearning} onClick={() => void this.loadLearningStatus(true)}>Lernwerte zurücksetzen</button>
                                 {this.state.learningError && <p role="alert" className="settings-error">{this.state.learningError}</p>}
                             </>}
@@ -547,6 +556,18 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                             </div>
                             {this.renderSectionAction('temperatureControl', 'Temperaturregelung speichern')}
                         </SettingsAccordion>}
+
+                        {this.props.temperatureSensors && <SettingsAccordion icon={<TuneOutlinedIcon/>} title="Temperatursensoren"
+                            description="Prozesssensor und optionalen Umgebungssensor zuordnen.">
+                            <TemperatureSensorSettings snapshot={this.props.temperatureSensors} connected={socketConnected === true && this.props.temperatureSensorsFresh === true}/>
+                        </SettingsAccordion>}
+                        {this.state.operationalSettings.temperatureControl && this.props.socketConnected !== undefined &&
+                            <SettingsAccordion icon={<TuneOutlinedIcon/>} title="Temperaturkalibrierung" description="Wasser ohne Rezept vermessen und Heizzyklen auswerten.">
+                                <CalibrationPanel socketId={this.props.socketId} realtime={this.props.calibration}
+                                    ambient={socketConnected && this.props.temperatureSensorsFresh ? this.props.temperatureSensors?.ambient : undefined}
+                                    sensorSetupInProgress={sensorSetupActive(this.props.temperatureSensors?.setup)}
+                                    onProfileChange={() => void this.loadLearningStatus()}/>
+                            </SettingsAccordion>}
 
                         <SettingsAccordion className="safety-accordion" icon={<HealthAndSafetyOutlinedIcon />} title="Heizung / Sicherheit" description="Safety-Erkennung nach dem Abschalten der Heizung – keine Temperaturregelung.">
                             <div className="operational-fields">

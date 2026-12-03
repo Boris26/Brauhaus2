@@ -40,12 +40,14 @@ export interface OperationalSettings {
     heaterSafety: HeaterSafetySettings;
     temperatureControl?: TemperatureControlSettings;
     temperatureControlDefaults?: TemperatureControlSettings;
+    temperatureSensors?: import('./TemperatureSensors').TemperatureSensorSettings;
 }
 
-export type OperationalSettingsSection = Exclude<keyof OperationalSettings, 'temperatureControlDefaults'>;
+export type OperationalSettingsSection = Exclude<keyof OperationalSettings, 'temperatureControlDefaults' | 'temperatureSensors'>;
 
 export interface TemperatureLearningStatus {
     validCycles: Record<string, number>;
     resetAt: string | null;
     durable: boolean;
+    model?: import('./ThermalForecast').ThermalModelStatus;
 }

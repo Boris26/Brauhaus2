@@ -35,6 +35,9 @@ import {RecipeWaterFill, RecipeWaterFillStatus} from "./waterFill/recipeWaterFil
 import {completeWaterFill, createInitialRecipeWaterFillStatus, failWaterFill, includePreparedSpargeAfterMashingOut, markValveOpened, resetWaterFill, startManualWaterFill, startWaterFill} from "./waterFill/recipeWaterFillState";
 import {ProductionDialogs} from "./components/ProductionDialogs/ProductionDialogs";
 import {LiveProductionTemperatureTimeline as ProductionTemperatureTimeline} from "./TemperatureTimeline/ProductionTemperatureTimeline";
+import {BrewForecastPreview, LiveForecastReadout} from './TemperatureTimeline/BrewForecastPanel';
+import {LiveThermalForecast} from '../../model/ThermalForecast';
+import {sensorSetupActive} from '../../model/TemperatureSensors';
 import {getDisplayedWaterLiters as selectDisplayedWaterLiters, getWaterLabel, getWaterTargetLiters, isRecipeWaterButtonDisabled as selectRecipeWaterButtonDisabled, isWaterFillingActive as selectWaterFillingActive, shouldIncludeSpargeAfterMashingOut as selectShouldIncludeSpargeAfterMashingOut, sanitizeLiters} from "./waterFill/recipeWaterFillSelectors";
 import {equipmentAlarmDisplay, heaterStuckOnAlarmDisplay, isEquipmentAlarmActive, isHeaterStuckOnAlarmActive} from '../../utils/brewingStatus/alarmDisplay';
 import {getConfirmationRequestViewModel} from '../../utils/brewingStatus/selectors';
@@ -67,8 +70,9 @@ export interface ProductionProps {
     waterFillingError?: string;
     isWaterFillingSuccessful: boolean;
     isToggleAgitatorSuccess: boolean;
-    sendBrewingData: (brewingData: BrewingData) => void;
+    sendBrewingData: (brewingData: BrewingData, ambientTemperatureC?: number) => void;
     brewingStatus?: BrewingStatus;
+    forecast?: LiveThermalForecast;
     timeAnchor?: TimeAnchorState;
     historyVersion?: number;
     historyError?: string;
@@ -665,8 +669,8 @@ export class Production extends React.Component<ProductionProps, ProductionState
         }), () => startWaterFilling(liters, 'MANUAL'));
     }
     isControlBrewingStartAvailable = (): boolean => {
-        const {brewingStatus, isPollingRunning} = this.props;
-        return !isPollingRunning && !isProcessActive(brewingStatus);
+        const {brewingStatus, isPollingRunning, realtimeState} = this.props;
+        return !isPollingRunning && !isProcessActive(brewingStatus) && !sensorSetupActive(realtimeState?.temperatureSensors?.setup);
     }
 
     isStartButtonDisabled = (): boolean => {
@@ -675,7 +679,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         return isUndefined(selectedBeer) || !this.isControllerAvailable() || !isTemperatureSensorReady(this.props.realtimeState?.temperatureSensor, this.props.socketConnected) || heaterSafetyAlarmActive || this.state.brewingIsRunning || this.isBrewingStartRequestPending || !this.isControlBrewingStartAvailable();
     }
 
-    startBrewing = (): void => {
+    startBrewing = (ambientTemperatureC?: number): void => {
         const {selectedBeer, sendBrewingData} = this.props;
         if (selectedBeer === undefined || this.isStartButtonDisabled()) {
             return;
@@ -688,7 +692,8 @@ export class Production extends React.Component<ProductionProps, ProductionState
             return;
         }
         this.setState({brewingIsRunning: true});
-        sendBrewingData(result.brewingData);
+        if (ambientTemperatureC === undefined) sendBrewingData(result.brewingData);
+        else sendBrewingData(result.brewingData, ambientTemperatureC);
     }
 
     isNextProcedureStepAvailable = (): boolean => {
@@ -723,18 +728,23 @@ export class Production extends React.Component<ProductionProps, ProductionState
     }
 
     renderInfo() {
+        const {forecast, brewingStatus, isBrewingStatusStale} = this.props;
+        const history = dataCollector.getTimelineSnapshot();
         return (
             <div className="info production-temperature-timeline-card" aria-label="Temperatur-Timeline Produktionsbereich">
+                <LiveForecastReadout stale={isBrewingStatusStale} forecast={forecast?.phaseSequence === brewingStatus?.timeline?.phaseSequence
+                    ? forecast : undefined}/>
                 <ProductionTemperatureTimeline
                     selectedBeer={this.props.selectedBeer}
                     brewingStatus={this.props.brewingStatus}
-                    measurements={dataCollector.getTimelineSnapshot().measurements}
-                    phases={dataCollector.getTimelineSnapshot().phases}
-                    history={dataCollector.getTimelineSnapshot().timeline}
+                    measurements={history.measurements}
+                    phases={history.phases}
+                    history={history.timeline}
                     historyError={this.props.historyError}
                     fallbackTemperature={this.props.temperature}
                     timeAnchor={this.props.timeAnchor}
                     stale={this.props.isBrewingStatusStale}
+                    forecastComparisons={history.forecastComparisons}
                 />
             </div>
         );
@@ -992,7 +1002,19 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const startWarning = heaterSafetyAlarmActive
             ? 'Brauvorgang kann wegen eines aktiven Heizungs-Sicherheitsalarms nicht gestartet werden.'
             : !sensorReady ? `Brauvorgang kann nicht gestartet werden: ${getTemperatureSensorMessage(this.props.realtimeState?.temperatureSensor)}.` : undefined;
-        return <ProcessList displayMode="current" selectedBeer={selectedBeer} currentStepIndex={brewingStatus?.currentStep?.index ?? 0} currentStep={brewingStatus?.currentStep} brewingStatus={brewingStatus} timeAnchor={this.props.timeAnchor} stale={this.props.isBrewingStatusStale} onElapsed={this.onDisplayedStepElapsed} confirmationPending={this.props.isConfirmPending} confirmationError={this.props.confirmError} confirmationStatusText={this.props.confirmStatusText} onConfirmWaiting={this.confirmCurrentWaitingState} hopReminderName={this.state.showHopsDialog ? this.state.hopName : undefined} onCompleteHopReminder={this.confirmHopDialog} onStartBrewing={this.startBrewing} isStartBrewingDisabled={this.isStartButtonDisabled()} startBrewingWarning={startWarning} />;
+        const water = this.props.waterStatus;
+        const actualWater = !this.props.waterStatusStale && water?.state === 'COMPLETED' && water.mode === 'MASH'
+            ? water.filledLiters : undefined;
+        const config = this.state.agitatorConfig;
+        const agitator = config && config.mode !== 'AUTOMATIC' ? {
+            agitatorState: config.mode === 'CONTINUOUS' ? 'ON' as const : 'OFF' as const,
+            agitatorSpeed: config.speedPercent,
+        } : undefined;
+        const preview = <BrewForecastPreview beer={selectedBeer} currentTemperature={sensorReady
+            ? this.props.realtimeState?.temperatureSensor?.current ?? null : null} actualWater={actualWater} agitator={agitator}/>;
+        return <ProcessList displayMode="current" selectedBeer={selectedBeer} currentStepIndex={brewingStatus?.currentStep?.index ?? 0} currentStep={brewingStatus?.currentStep} brewingStatus={brewingStatus} timeAnchor={this.props.timeAnchor} stale={this.props.isBrewingStatusStale} onElapsed={this.onDisplayedStepElapsed} confirmationPending={this.props.isConfirmPending} confirmationError={this.props.confirmError} confirmationStatusText={this.props.confirmStatusText} onConfirmWaiting={this.confirmCurrentWaitingState} hopReminderName={this.state.showHopsDialog ? this.state.hopName : undefined} onCompleteHopReminder={this.confirmHopDialog} onStartBrewing={this.startBrewing} isStartBrewingDisabled={this.isStartButtonDisabled()} startBrewingWarning={startWarning} forecastPreview={preview}
+            ambientSensor={this.props.socketConnected && this.props.realtimeState?.temperatureSensorsFresh
+                ? this.props.realtimeState.temperatureSensors?.ambient : undefined}/>;
     }
 
 

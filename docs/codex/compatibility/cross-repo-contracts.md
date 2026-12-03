@@ -341,3 +341,21 @@ clock fields; no database schema or BeerDataStore code changes are required.
 Coordinated deployment and real-Pi verification remain **Needs verification**.
 
 Die additive Temperaturregelung ist in [Temperaturregelung](../thermal-control.md) dokumentiert.
+
+## Beaufsichtigte Wasserkalibrierung und thermische Prognose
+
+Brauhaus2 #353 und #354 verwenden `/ThermalCalibration`, `/ThermalModel`
+und die additive Controller-Telemetrie. Der Startwert `ambientTemperatureC`
+gehört zum Startbefehl und zur Session. Der Ablauf- und der Rezeptvertrag
+behalten ihre vorhandenen Felder. Die gemeinsame Schnittstelle steht in
+[Temperaturregelung](../thermal-control.md).
+
+## DS18B20-Rollen
+
+Brauhaus2 #355 nutzt den additiven Event `temperature-sensors-changed` für
+den Rollenstatus und die Session der geführten Zuordnung. Der Prozesssensor
+bleibt im bisherigen Event verfügbar. Die historischen Suddaten und die
+Kalibrierungsexporte übernehmen optionale Umgebungsdaten mit getrennter
+Herkunft und Gültigkeit. Ein fehlender Umgebungssensor ist unabhängig von der
+Heizfreigabe. Bedienung und Abhängigkeiten stehen unter
+[Temperaturregelung](../thermal-control.md).

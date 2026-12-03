@@ -24,6 +24,8 @@ import {WarningRealtimeState} from '../model/Warning';
 import {BrewRecoverySnapshot} from '../model/BrewRecovery';
 import {mapBeerToBrewingData} from '../utils/productionRecipe';
 import {monotonicNow} from '../utils/brewingStatus/streams';
+import {isCalibrationSession} from '../model/ThermalCalibration';
+import {isTemperatureSensorsSnapshot} from '../model/TemperatureSensors';
 
 export const BREWING_STATUS_POLL_INTERVAL = 10_000;
 export const BREWING_STATUS_REQUEST_TIMEOUT = 8000;
@@ -71,6 +73,10 @@ export const mapControlSocketEvent = (event: {event: string; data?: unknown}) =>
     case 'alarm-state-changed': return ProductionActions.alarmStateChanged(event.data as AlarmRealtimeState);
     case 'warning-state-changed': return WarningActions.warningStateChanged(event.data as WarningRealtimeState);
     case 'temperature-sensor-state-changed': return ProductionActions.temperatureSensorStateChanged(event.data as TemperatureSensorRealtimeState);
+    case 'temperature-sensors-changed': return isTemperatureSensorsSnapshot(event.data)
+      ? ProductionActions.temperatureSensorsChanged(event.data) : undefined;
+    case 'thermal-calibration-changed': return event.data === null || isCalibrationSession(event.data)
+      ? ProductionActions.calibrationChanged(event.data) : undefined;
     case 'agitator-defaults-changed': return ProductionActions.agitatorDefaultsChanged(event.data as AgitatorSettings);
     default:
       return undefined;
@@ -342,7 +348,9 @@ export const sendBrewingDataEpic$ = (action$: any, state$: {value: RootState}) =
             const socketId = state$.value.productionReducer.socketConnection.connected
               ? state$.value.productionReducer.socketConnection.socketId
               : undefined;
-            return from(ProductionRepository.startBrewing(socketId)).pipe(
+            const ambient = action.payload.ambientTemperatureC;
+            return from(ambient === undefined ? ProductionRepository.startBrewing(socketId)
+              : ProductionRepository.startBrewing(socketId, ambient)).pipe(
               mergeMap((brewingStatus) => brewingStatus
                 ? from([
                     ProductionActions.setBrewingStatus(brewingStatus, 'http', generation),

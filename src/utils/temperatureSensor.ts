@@ -1,4 +1,5 @@
 import {TemperatureSensorHealth, TemperatureSensorRealtimeState} from '../model/RealtimeControllerState';
+import type {TemperatureSensorRole} from '../model/TemperatureSensors';
 
 const healthMessages: Record<TemperatureSensorHealth, string> = {
     OK: 'Temperatursensor betriebsbereit',
@@ -7,6 +8,7 @@ const healthMessages: Record<TemperatureSensorHealth, string> = {
     INVALID_READING: 'Ungültiger Temperaturwert',
     MULTIPLE_SENSORS_FOUND: 'Mehrere Temperatursensoren erkannt',
     NOT_CONFIGURED: 'Temperatursensor nicht konfiguriert',
+    DISABLED: 'Temperatursensor deaktiviert',
 };
 
 export const getTemperatureSensorHealthMessage = (health?: TemperatureSensorHealth): string =>
@@ -22,3 +24,8 @@ export const formatTemperature = (current: number | null | undefined): string =>
     current === null || current === undefined || !Number.isFinite(current)
         ? '-- °C'
         : `${current.toLocaleString('de-DE', {maximumFractionDigits: 1})} °C`;
+
+export const ambientReadingText = (ambient: TemperatureSensorRole): string =>
+    ambient.health === 'OK' && ambient.current != null
+        ? `Automatische Umgebungsmessung ${formatTemperature(ambient.current)}`
+        : getTemperatureSensorHealthMessage(ambient.health).replace(/^Temperatursensor/, 'Umgebungssensor');

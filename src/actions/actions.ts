@@ -15,6 +15,8 @@ import {RecipeImportRequest, RecipeImportResult} from '../model/RecipeImport';
 import { getMeasurementDataPath, pushViewPath } from "../utils/viewRoutes";
 import { setStoredDebugMode } from "../utils/debugMode";
 import {AgitatorRealtimeState, AlarmRealtimeState, HeatingRunningState, TemperatureSensorRealtimeState} from '../model/RealtimeControllerState';
+import {CalibrationSession} from '../model/ThermalCalibration';
+import {TemperatureSensorsSnapshot} from '../model/TemperatureSensors';
 import {AgitatorSettings} from '../model/AgitatorSettings';
 import {BrewRecoverySnapshot} from '../model/BrewRecovery';
 import {WaterFillMode} from '../model/WaterStatus';
@@ -697,6 +699,8 @@ export namespace ProductionActions {
         AGITATOR_STATE_CHANGED = 'ProductionActions.AGITATOR_STATE_CHANGED',
         ALARM_STATE_CHANGED = 'ProductionActions.ALARM_STATE_CHANGED',
         TEMPERATURE_SENSOR_STATE_CHANGED = 'ProductionActions.TEMPERATURE_SENSOR_STATE_CHANGED',
+        CALIBRATION_CHANGED = 'ProductionActions.CALIBRATION_CHANGED',
+        TEMPERATURE_SENSORS_CHANGED = 'ProductionActions.TEMPERATURE_SENSORS_CHANGED',
         AGITATOR_DEFAULTS_CHANGED = 'ProductionActions.AGITATOR_DEFAULTS_CHANGED',
         BREW_RECOVERY_STATE_CHANGED = 'ProductionActions.BREW_RECOVERY_STATE_CHANGED',
         RESUME_BREW_RECOVERY = 'ProductionActions.RESUME_BREW_RECOVERY',
@@ -751,7 +755,7 @@ export namespace ProductionActions {
 
     export interface SendBrewingData {
         readonly type: ActionTypes.SEND_BREWING_DATA
-        payload: { brewingData: BrewingData }
+        payload: { brewingData: BrewingData; ambientTemperatureC?: number }
     }
     export interface BrewingStartFailure { readonly type: ActionTypes.BREWING_START_FAILURE; payload: {error: string} }
 
@@ -840,6 +844,8 @@ export namespace ProductionActions {
     export interface AgitatorStateChanged { readonly type: ActionTypes.AGITATOR_STATE_CHANGED; payload: AgitatorRealtimeState; }
     export interface AlarmStateChanged { readonly type: ActionTypes.ALARM_STATE_CHANGED; payload: AlarmRealtimeState; }
     export interface TemperatureSensorStateChanged { readonly type: ActionTypes.TEMPERATURE_SENSOR_STATE_CHANGED; payload: TemperatureSensorRealtimeState; }
+    export interface CalibrationChanged { readonly type: ActionTypes.CALIBRATION_CHANGED; payload: CalibrationSession | null; }
+    export interface TemperatureSensorsChanged { readonly type: ActionTypes.TEMPERATURE_SENSORS_CHANGED; payload: TemperatureSensorsSnapshot; }
     export interface AgitatorDefaultsChanged { readonly type: ActionTypes.AGITATOR_DEFAULTS_CHANGED; payload: AgitatorSettings; }
     export interface BrewRecoveryStateChanged { readonly type: ActionTypes.BREW_RECOVERY_STATE_CHANGED; payload: BrewRecoverySnapshot; }
     export interface ResumeBrewRecovery { readonly type: ActionTypes.RESUME_BREW_RECOVERY; }
@@ -893,7 +899,7 @@ export namespace ProductionActions {
         WebSocketDisconnect |
         OverheatReceived |
         BrewSessionRunningReceived |
-        SocketConnectionChanged | HeatingRunningChanged | AgitatorStateChanged | AlarmStateChanged | TemperatureSensorStateChanged | AgitatorDefaultsChanged |
+        SocketConnectionChanged | HeatingRunningChanged | AgitatorStateChanged | AlarmStateChanged | TemperatureSensorStateChanged | TemperatureSensorsChanged | CalibrationChanged | AgitatorDefaultsChanged |
         BrewRecoveryStateChanged | ResumeBrewRecovery | ResumeBrewRecoverySuccess | ResumeBrewRecoveryFailure |
         DiscardBrewRecovery | DiscardBrewRecoverySuccess | DiscardBrewRecoveryFailure;
 
@@ -953,10 +959,10 @@ export namespace ProductionActions {
         }
     }
 
-    export function sendBrewingData(aBrewingData: BrewingData): SendBrewingData {
+    export function sendBrewingData(aBrewingData: BrewingData, ambientTemperatureC?: number): SendBrewingData {
         return {
             type: ActionTypes.SEND_BREWING_DATA,
-            payload: {brewingData: aBrewingData}
+            payload: {brewingData: aBrewingData, ...(ambientTemperatureC === undefined ? {} : {ambientTemperatureC})}
         }
     }
     export function brewingStartFailure(error: string): BrewingStartFailure { return {type: ActionTypes.BREWING_START_FAILURE, payload: {error}} }
@@ -1086,6 +1092,8 @@ export namespace ProductionActions {
     export const agitatorStateChanged = (payload: AgitatorRealtimeState): AgitatorStateChanged => ({type: ActionTypes.AGITATOR_STATE_CHANGED, payload});
     export const alarmStateChanged = (payload: AlarmRealtimeState): AlarmStateChanged => ({type: ActionTypes.ALARM_STATE_CHANGED, payload});
     export const temperatureSensorStateChanged = (payload: TemperatureSensorRealtimeState): TemperatureSensorStateChanged => ({type: ActionTypes.TEMPERATURE_SENSOR_STATE_CHANGED, payload});
+    export const calibrationChanged = (payload: CalibrationSession | null): CalibrationChanged => ({type: ActionTypes.CALIBRATION_CHANGED, payload});
+    export const temperatureSensorsChanged = (payload: TemperatureSensorsSnapshot): TemperatureSensorsChanged => ({type: ActionTypes.TEMPERATURE_SENSORS_CHANGED, payload});
     export const agitatorDefaultsChanged = (payload: AgitatorSettings): AgitatorDefaultsChanged => ({type: ActionTypes.AGITATOR_DEFAULTS_CHANGED, payload});
     export const brewRecoveryStateChanged = (payload: BrewRecoverySnapshot): BrewRecoveryStateChanged => ({type: ActionTypes.BREW_RECOVERY_STATE_CHANGED, payload});
     export const resumeBrewRecovery = (): ResumeBrewRecovery => ({type: ActionTypes.RESUME_BREW_RECOVERY});

@@ -943,6 +943,15 @@ describe('Production start button', () => {
         expect(props.sendBrewingData).toHaveBeenCalledTimes(1);
     });
 
+    it('sends a negative ambient kettle temperature as a start option, not as recipe data', () => {
+        const {props} = renderProduction({brewingStatus: createBrewingStatus(ProcessState.IDLE), isPollingRunning: false});
+        fireEvent.change(screen.getByLabelText('Umgebungstemperatur (optional)'), {target: {value: '-3.5'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Brauvorgang starten'}));
+        expect(props.sendBrewingData).toHaveBeenCalledWith(expect.objectContaining({MashupTemperature: expect.any(Number)}), -3.5);
+        const call = (props.sendBrewingData as jest.Mock).mock.calls[0];
+        expect(call[0]).not.toHaveProperty('ambientTemperatureC');
+    });
+
     it('does not send another start request when a brew is already active', () => {
         const {props} = renderProduction({brewingStatus: createBrewingStatus(ProcessState.ACTIVE), isPollingRunning: false});
         expect(screen.queryByRole('button', {name: 'Brauvorgang starten'})).not.toBeInTheDocument();
