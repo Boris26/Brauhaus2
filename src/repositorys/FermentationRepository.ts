@@ -15,8 +15,13 @@ export class FermentationRepository extends BaseRepository {
     const devices = await this.get<FermentationDeviceDTO[]>('fermentation/devices');
     return devices.map(mapFermentationDevice);
   }
-  static async getMeasurementsAfter(finishedBeerId: string, afterId: string): Promise<FermentationMeasurement[]> {
-    const measurements = await this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/measurements?afterId=${encodeURIComponent(afterId)}`);
+  static async getMeasurementsAfter(finishedBeerId: string, afterId?: string, afterTimestamp?: string): Promise<FermentationMeasurement[]> {
+    const query = new URLSearchParams();
+    if (afterId !== undefined) query.set('afterId', afterId);
+    if (afterTimestamp !== undefined) query.set('afterTimestamp', afterTimestamp);
+    const search = query.toString();
+    const suffix = search ? `?${search}` : '';
+    const measurements = await this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/measurements${suffix}`);
     return measurements.map(mapFermentationMeasurement);
   }
   static async getBubbleActivity(finishedBeerId: string, from?: string, to?: string): Promise<BubbleActivity[]> {

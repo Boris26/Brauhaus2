@@ -1,6 +1,9 @@
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
+import {FermentationActions} from '../../../../actions/fermentation.actions';
+import {fermentationReducer, initialFermentationState} from '../../../../reducers/fermentationReducer';
+import {mapFermentationMeasurement} from '../../../../model/Fermentation';
 
 const brew: any = {id: 'brew-1', name: 'West Coast IPA', startDate: '2026-09-01', fermentationStartedAt: '2026-09-01T12:00:00+02:00', liters: 20, originalwort: 13.2, residual_extract: null, note: '', active: true, state: eBrewState.FERMENTATION};
 const base: any = {brew, details: {measurements: [], actions: [], devices: []}, bubbleActivity: [], bubbleActivityRange: '24h', bubbleActivityLoading: false, activeBrews: [brew], loading: false, saving: false, savingLifecycle: false, startingFermentation: false, completing: [], completeActionErrors: {}, dismissCompleteError: jest.fn(), skipping: [], assigning: [], unassigning: [], updatingDeviceDisplayNames: [], deviceDisplayNameErrors: {}, sensorsByDeviceUid: {}, load: jest.fn(), loadBubbleActivity: jest.fn(), save: jest.fn(), complete: jest.fn(), skip: jest.fn(), transition: jest.fn(), startFermentation: jest.fn(), assign: jest.fn(), unassign: jest.fn(), updateDeviceDisplayName: jest.fn()};
@@ -14,6 +17,69 @@ it('loads the fermentation aggregate only when it is not already in Redux', () =
 });
 
 describe('fermentation measurement dashboard', () => {
+  it('offers the request only for a connected assigned sensor with running monitoring', () => {
+    const assigned = {deviceUid: 'sensor-a', activeAssignment: {beerId: brew.id}};
+    const status = {deviceUid: 'sensor-a', status: 'ASSIGNED', beerId: brew.id, measurementState: 'RUNNING', supportsTemperatureRequest: true};
+    const requestTemperature = jest.fn();
+    const settings = {gatewayConnected: true, details: {...base.details, devices: [assigned]}, sensorsByDeviceUid: {'sensor-a': status}, requestTemperature};
+    const label = {name: 'Temperatur jetzt messen'};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} {...settings} />);
+    fireEvent.click(screen.getByRole('button', label));
+    expect(requestTemperature).toHaveBeenCalledWith(brew.id);
+
+    rerender(<FinishedBrewDetailsView {...base} {...settings} temperatureRequest={{pending: true}} />);
+    expect(screen.getByRole('button', label)).toBeDisabled();
+    expect(screen.getByRole('progressbar', {name: 'Temperatur wird gemessen'})).toBeInTheDocument();
+
+    rerender(<FinishedBrewDetailsView {...base} {...settings} temperatureRequest={{pending: false, error: 'TEMPERATURE_READ_FAILED'}} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Der Gärsensor konnte die Temperaturen nicht messen.');
+    expect(screen.getByRole('button', label)).toBeEnabled();
+
+    for (const unavailable of [
+      {gatewayConnected: false},
+      {brew: {...brew, state: eBrewState.MATURATION}},
+      {details: base.details},
+      {sensorsByDeviceUid: {'sensor-a': {...status, status: 'DISCONNECTED'}}},
+      {sensorsByDeviceUid: {'sensor-a': {...status, measurementState: 'PAUSED'}}},
+      {sensorsByDeviceUid: {'sensor-a': {...status, supportsTemperatureRequest: false}}},
+    ]) {
+      rerender(<FinishedBrewDetailsView {...base} {...settings} {...unavailable} />);
+      expect(screen.queryByRole('button', label)).not.toBeInTheDocument();
+    }
+  });
+
+  it('adds the persisted sensor result to the same chart and updates the measurement time once', () => {
+    const previousResizeObserver = window.ResizeObserver;
+    window.ResizeObserver = class {observe() {} unobserve() {} disconnect() {}};
+    try {
+      const older = mapFermentationMeasurement({
+        id: 20, beerId: brew.id, measuredAt: new Date(Date.now() - 3_600_000).toISOString(),
+        beerTemperatureC: 18.1, ambientTemperatureC: 17.1, source: 'SENSOR',
+      });
+      const current = mapFermentationMeasurement({
+        id: 21, beerId: brew.id, measuredAt: new Date().toISOString(),
+        beerTemperatureC: 19.4, ambientTemperatureC: 17.8, source: 'SENSOR',
+      });
+      const details = {...base.details, measurements: [older]};
+      const state = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess(brew.id, details));
+      const pending = fermentationReducer(state, FermentationActions.requestTemperature(brew.id));
+      const updated = fermentationReducer(pending, FermentationActions.measurementsReceived(brew.id, [current]));
+      const success = fermentationReducer(updated, FermentationActions.temperatureRequestFinished(brew.id, {measurement: current}));
+      const {rerender} = render(<FinishedBrewDetailsView {...base} details={state.byBrewId[brew.id]} />);
+      const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+      rerender(<FinishedBrewDetailsView {...base} details={success.byBrewId[brew.id]} temperatureRequest={success.temperatureRequestsByBrewId[brew.id]} />);
+      expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
+      const readings = within(screen.getByRole('region', {name: 'Aktueller Zustand'}));
+      expect(readings.getByText('19,4 °C')).toBeInTheDocument();
+      const formattedTime = new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'}).format(new Date(current.measuredAt));
+      expect(readings.getByText(formattedTime, {selector: 'time'})).toHaveAttribute('datetime', current.measuredAt);
+      expect(success.byBrewId[brew.id].measurements.map(measurement => measurement.id)).toEqual(['20', '21']);
+      expect(success.temperatureRequestsByBrewId[brew.id]?.pending).toBe(false);
+    } finally {
+      window.ResizeObserver = previousResizeObserver;
+    }
+  });
+
   it('shows measurement loading only before details exist', () => {
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={undefined} loading />);
     expect(screen.getByRole('status')).toHaveTextContent('Messdaten werden geladen …');

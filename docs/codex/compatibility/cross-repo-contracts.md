@@ -295,7 +295,15 @@ The gateway snapshot may additively include `measurementState: IDLE | RUNNING | 
 
 ## Incremental fermentation history (Brauhaus2)
 
-Brauhaus2 now requires the additive exclusive cursor read `GET fermentation/beers/{finishedBeerId}/measurements?afterId={measurementId}` and persisted-record gateway messages `FERMENTATION_MEASUREMENT_RECORDED {beerId, measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId, activity}`. Unfiltered `/measurements` remains the initial-load contract. `/sensor-measurements` is no longer consumed: normal temperatures and Plato belong to canonical `FermentationMeasurements`, while `/bubble-activity` retains sensor-specific count/window/pressure data. BeerDataStore and gateway deployment are **Needs verification**.
+Brauhaus2 reads the exclusive cursor `GET fermentation/beers/{finishedBeerId}/measurements?afterTimestamp={createdAt}&afterId={measurementId}` on reconnect. It accepts both `FERMENTATION_MEASUREMENT_CREATED {beerId, measurement}` and the earlier `FERMENTATION_MEASUREMENT_RECORDED` spelling. The same canonical DTO is merged by ID from WebSocket and REST. Unfiltered `/measurements` provides initial history. The technical bubble and differential pressure history comes from `/bubble-activity`.
+
+The finished-brew dashboard offers an on-demand reading while the assigned sensor reports
+`ASSIGNED`, `RUNNING` and `supportsTemperatureRequest: true`, the gateway is connected, and the
+brew is in `FERMENTATION`. The app sends `REQUEST_TEMPERATURE_MEASUREMENT {beerId, requestId}` over
+the existing UI WebSocket. The request ends on the matching `FERMENTATION_TEMPERATURE_REQUEST_RESULT`.
+A successful result contains the saved `SENSOR` measurement, while a failed result carries an error
+code. Each socket connection owns its pending requests. BeerDataStore and the gateway must be
+deployed before enabling the feature through updated sensor firmware and Brauhaus2.
 
 ## Coordinated water lifecycle corrections
 

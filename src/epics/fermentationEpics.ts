@@ -33,6 +33,21 @@ export const createMeasurementEpic = (action$: any) => action$.pipe(
   })))
 );
 
+export const requestTemperatureEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.REQUEST_TEMPERATURE),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => {
+    const {brewId} = action.payload;
+    if (!gatewayController) {
+      return of(FermentationActions.temperatureRequestFinished(brewId, {error: 'GATEWAY_DISCONNECTED'}));
+    }
+    return from(gatewayController.requestTemperature(brewId)).pipe(
+      map(measurement => FermentationActions.temperatureRequestFinished(brewId, {measurement: mapFermentationMeasurement(measurement)})),
+      catchError(error => of(FermentationActions.temperatureRequestFinished(brewId, {error: error.message}))),
+    );
+  }))),
+);
+
 export const completeFermentationActionEpic = (action$: any) => action$.pipe(
   ofType(FermentationActionTypes.COMPLETE_ACTION),
   groupBy((action: any) => `${action.payload.brewId}/${action.payload.actionId}`),
@@ -93,7 +108,7 @@ export const gatewayMessageAction = (message: FermentationGatewayMessage) => {
   if (message.type === 'FERMENTATION_GATEWAY_SNAPSHOT') return FermentationActions.gatewaySnapshotReceived(message.sensors);
   if (message.type === 'FERMENTATION_SENSOR_STATUS_CHANGED') return FermentationActions.gatewaySensorStatusChanged(message.sensor);
   if (message.type === 'FERMENTATION_SENSOR_RUNTIME_CHANGED') return FermentationActions.gatewaySensorRuntimeChanged(message.deviceUid, message.measurementState, message.updatedAt);
-  if (message.type === 'FERMENTATION_MEASUREMENT_RECORDED') return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
+  if ('measurement' in message) return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
   if (message.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED') return FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity));
   return FermentationActions.gatewayDataChanged(message.beerId, message.change);
 };
@@ -142,10 +157,19 @@ export const recoverMeasurementsAfterReconnectEpic = (action$: any, state$: {val
   ofType(FermentationActionTypes.GATEWAY_CONNECTION_CHANGED),
   mergeMap((action: any) => {
     if (!action.payload.connected) return EMPTY;
-    const requests = Object.entries(state$.value.fermentationReducer.byBrewId)
-      .map(([brewId, details]) => ({brewId, afterId: details.measurements.at(-1)?.id}))
-      .filter((request): request is {brewId: string; afterId: string} => Boolean(request.afterId));
-    return requests.length ? of(...requests.map(request => FermentationActions.recoverMeasurements(request.brewId, request.afterId))) : EMPTY;
+    return from(Object.entries(state$.value.fermentationReducer.byBrewId)).pipe(
+      map(([brewId, details]) => {
+        const latest = details.measurements.reduce((latest, measurement) => {
+          if (!measurement.createdAt) return latest.createdAt ? latest : measurement;
+          if (!latest.createdAt) return measurement;
+          // Use BeerDataStore's text ordering and retain sub-millisecond precision.
+          return measurement.createdAt > latest.createdAt
+            || (measurement.createdAt === latest.createdAt && Number(measurement.id) > Number(latest.id))
+            ? measurement : latest;
+        }, {id: undefined, createdAt: undefined} as {id?: string; createdAt?: string});
+        return FermentationActions.recoverMeasurements(brewId, latest.id, latest.createdAt);
+      }),
+    );
   }),
 );
 
@@ -153,7 +177,9 @@ export const recoverMeasurementsEpic = (action$: any) => action$.pipe(
   ofType(FermentationActionTypes.RECOVER_MEASUREMENTS),
   groupBy((action: any) => action.payload.brewId),
   mergeMap((group$: any) => group$.pipe(switchMap((action: any) =>
-    from(FermentationRepository.getMeasurementsAfter(action.payload.brewId, action.payload.afterId)).pipe(
+    from(action.payload.afterTimestamp
+      ? FermentationRepository.getMeasurementsAfter(action.payload.brewId, action.payload.afterId, action.payload.afterTimestamp)
+      : FermentationRepository.getMeasurementsAfter(action.payload.brewId, action.payload.afterId)).pipe(
       map(measurements => FermentationActions.measurementsReceived(action.payload.brewId, measurements)),
       catchError(() => EMPTY),
     )
@@ -179,4 +205,4 @@ export const loadBubbleActivityEpic = (action$: any) => action$.pipe(
   })))
 );
 
-export const fermentationEpics = [loadFermentationEpic, createMeasurementEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];
+export const fermentationEpics = [loadFermentationEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];

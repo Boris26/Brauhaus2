@@ -1,6 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {parseRecordedTimelineExport} from '../../../../model/ProcessTimeline';
 import {connect} from 'react-redux';
+import CircularProgress from '@mui/material/CircularProgress';
+import IconButton from '@mui/material/IconButton';
 import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -8,6 +10,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import EditIcon from '@mui/icons-material/Edit';
 import HourglassBottomOutlinedIcon from '@mui/icons-material/HourglassBottomOutlined';
 import SkipNextIcon from '@mui/icons-material/SkipNext';
+import ThermostatIcon from '@mui/icons-material/Thermostat';
 import {BeerActions} from '../../../../actions/actions';
 import {FinishedBrew} from '../../../../model/FinishedBrew';
 import {brewStateLabel, eBrewState} from '../../../../enums/eBrewState';
@@ -15,7 +18,8 @@ import {FermentationActions} from '../../../../actions/fermentation.actions';
 import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationGatewaySensorStatus, FermentationMeasurementRuntimeState} from '../../../../model/Fermentation';
 import {actionAmountLabel, actionTriggerLabel, actionTypeLabel, assignedDeviceForBeer, canCompleteAction, contactStatus, contactTimeLabel, fermentationDay, freeFermentationDevices, isActionDue, isFermentationDeviceOnline, latestByDate, latestFermentationReadings} from '../../../../utils/fermentation';
 import {canTransitionBrew, transitionFinishedBrew} from '../../../../utils/brewLifecycle';
-import {fermentationActionRequestId} from '../../../../reducers/fermentationReducer';
+import {fermentationActionRequestId, TemperatureRequestState} from '../../../../reducers/fermentationReducer';
+import {RootState} from '../../../../reducers/rootReducer';
 import {TriggerType} from '../../../../model/FermentationRecipeAction';
 import BrewProcessChart from '../BrewProcessChart/BrewProcessChart';
 import FermentationMeasurementsChart, {FermentationChartRange} from '../FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart';
@@ -43,12 +47,15 @@ interface Props {
   updatingDeviceDisplayNames: string[];
   deviceDisplayNameErrors: Record<string, string>;
   sensorsByDeviceUid: Record<string, FermentationGatewaySensorStatus>;
+  gatewayConnected: boolean;
+  temperatureRequest?: TemperatureRequestState;
   assignmentError?: string;
   unassignmentError?: string;
   error?: string;
   load: (id: string) => void;
   loadBubbleActivity: (id: string, range: BubbleActivityRange) => void;
   save: (value: CreateFermentationMeasurement) => void;
+  requestTemperature: (brewId: string) => void;
   transition: (brew: FinishedBrew) => void;
   complete: (brewId: string, actionId: string) => void;
   dismissCompleteError: (brewId: string, actionId: string) => void;
@@ -58,6 +65,25 @@ interface Props {
   updateDeviceDisplayName: (deviceUid: string, brewId: string, displayName: string | null) => void;
   closeMeasurements?: () => void;
 }
+
+const temperatureRequestLabel = 'Temperatur jetzt messen';
+const temperatureRequestErrors: Record<string, string> = {
+  SENSOR_DISCONNECTED: 'Die Verbindung zum Gärsensor ist unterbrochen.',
+  GATEWAY_DISCONNECTED: 'Die Verbindung zum Gärsensor-Gateway ist unterbrochen.',
+  SENSOR_BUSY: 'Für diesen Gärsensor läuft bereits eine Temperaturmessung.',
+  BEER_NOT_FOUND: 'Der Sud ist nicht mehr verfügbar.',
+  DEVICE_UNASSIGNED: 'Dem Sud ist kein Gärsensor zugeordnet.',
+  ASSIGNMENT_CHANGED: 'Die Zuordnung des Gärsensors hat sich geändert.',
+  FERMENTATION_INACTIVE: 'Der Sud befindet sich nicht mehr in der Gärphase.',
+  MONITORING_INACTIVE: 'Die Gärüberwachung ist nicht aktiv.',
+  SENSOR_UNSUPPORTED: 'Die Firmware des Gärsensors unterstützt diese Messung nicht.',
+  TEMPERATURE_READ_FAILED: 'Der Gärsensor konnte die Temperaturen nicht messen.',
+  TEMPERATURE_TIMEOUT: 'Der Gärsensor hat nicht rechtzeitig geantwortet.',
+  MEASUREMENT_UNAVAILABLE: 'Der Gärsensor konnte die Messung nicht abschließen.',
+  BACKEND_UNAVAILABLE: 'BeerDataStore ist derzeit nicht erreichbar.',
+  PERSISTENCE_FAILED: 'Die Temperaturmessung konnte nicht gespeichert werden.',
+  REQUEST_FORBIDDEN: 'Das Gateway hat die Messanforderung von dieser Adresse abgelehnt.',
+};
 
 const number = (value?: number | null, unit = '') => typeof value === 'number' && Number.isFinite(value) ? `${value.toLocaleString('de-DE', {maximumFractionDigits: 1})}${unit}` : '–';
 const date = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'}).format(new Date(value)) : '–';
@@ -129,6 +155,11 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const assignedOnline = assignedDevice ? isFermentationDeviceOnline(assignedDevice, assignedGatewayStatus) : false;
   const measurementRuntimeState = assignedOnline ? assignedGatewayStatus?.measurementState : undefined;
   const canCreateMeasurement = props.brew.state === eBrewState.FERMENTATION;
+  const temperaturePending = Boolean(props.temperatureRequest?.pending);
+  const canRequestTemperature = canCreateMeasurement && props.gatewayConnected && assignedOnline
+    && assignedGatewayStatus?.status === 'ASSIGNED' && assignedGatewayStatus.beerId === props.brew.id
+    && measurementRuntimeState === 'RUNNING' && assignedGatewayStatus.supportsTemperatureRequest === true;
+  const temperatureError = props.temperatureRequest?.error;
   const canManageAssignment = props.brew.state === eBrewState.WAITING_FOR_FERMENTATION || props.brew.state === eBrewState.FERMENTATION;
   const canStartMaturation = canTransitionBrew(props.brew.state, eBrewState.MATURATION);
   const canFinishBrew = canTransitionBrew(props.brew.state, eBrewState.FINISHED);
@@ -221,8 +252,26 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
       <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header={lifecycleDialogTitle} content={lifecycleDialogContent} confirmLabel={lifecycleConfirmLabel} showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />
 
       <section aria-labelledby="current-state-title"><h4 id="current-state-title" className="fermentation-section-title">Aktueller Zustand</h4><div className="fermentation-current-grid">
-        <div><span>Biertemperatur</span><strong>{number(readings.beerTemperature, ' °C')}</strong></div><div><span>Außentemperatur</span><strong>{number(readings.ambientTemperature, ' °C')}</strong></div><div><span>Plato</span><strong>{number(readings.plato, ' °P')}</strong></div><div className="fermentation-measurement-runtime"><span>Messung</span><FermentationMeasurementRuntime state={measurementRuntimeState} /></div><div><span>Letzte Messung</span><strong>{latestMeasurementPrimary}</strong>{showLatestMeasurementDate && <small>{latestMeasurementDate}</small>}</div>
-      </div></section>
+        <div>
+          <div className="fermentation-temperature-heading">
+            <span>Biertemperatur</span>
+            {(canRequestTemperature || temperaturePending) && <IconButton
+              size="small"
+              aria-label={temperatureRequestLabel}
+              title={temperaturePending ? 'Temperatur wird gemessen …' : temperatureRequestLabel}
+              aria-busy={temperaturePending}
+              disabled={temperaturePending || !canRequestTemperature}
+              onClick={() => props.requestTemperature(props.brew.id)}
+            >
+              {temperaturePending ? <CircularProgress size={18} aria-label="Temperatur wird gemessen" /> : <ThermostatIcon fontSize="small" />}
+            </IconButton>}
+          </div>
+          <strong>{number(readings.beerTemperature, ' °C')}</strong>
+        </div>
+        <div><span>Außentemperatur</span><strong>{number(readings.ambientTemperature, ' °C')}</strong></div><div><span>Plato</span><strong>{number(readings.plato, ' °P')}</strong></div><div className="fermentation-measurement-runtime"><span>Messung</span><FermentationMeasurementRuntime state={measurementRuntimeState} /></div><div><span>Letzte Messung</span><strong>{latestMeasurementPrimary}</strong>{showLatestMeasurementDate && <small><time dateTime={latestMeasurement?.measuredAt}>{latestMeasurementDate}</time></small>}</div>
+      </div>
+        {temperatureError && <p className="fermentation-error" role="alert">{temperatureRequestErrors[temperatureError] ?? 'Die Temperaturmessung konnte nicht ausgeführt werden.'}</p>}
+      </section>
 
       <ModalDialog type={DialogType.CONFIRM} open={unassignConfirmationOpen} header="Sensor trennen?" content={'Der Sensor wird von diesem Bier getrennt und die laufende Messsession beendet.\nBereits gespeicherte Messwerte bleiben erhalten.'} confirmLabel="Sensor trennen" showCancelButton onConfirm={() => { setUnassignConfirmationOpen(false); if (assignedDevice) props.unassign(assignedDevice.deviceUid, props.brew.id); }} onCancel={() => setUnassignConfirmationOpen(false)} actionsDisabled={isUnassigning} />
 
@@ -255,7 +304,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
         : <BrewProcessChart groupedData={groupedData} recordedTimeline={recordedTimeline} />}</section>}
   </div>;
 };
-const mapState = (state: any, own: {brew: FinishedBrew}) => {
+const mapState = (state: RootState, own: {brew: FinishedBrew}) => {
   const bubble = state.fermentationReducer.bubbleActivityByBrewId[own.brew.id];
   return {
     details: state.fermentationReducer.byBrewId[own.brew.id],
@@ -275,6 +324,8 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
     updatingDeviceDisplayNames: state.fermentationReducer.updatingDeviceDisplayNameIds,
     deviceDisplayNameErrors: state.fermentationReducer.deviceDisplayNameErrors,
     sensorsByDeviceUid: state.fermentationReducer.sensorsByDeviceUid,
+    gatewayConnected: state.fermentationReducer.gatewayConnected,
+    temperatureRequest: state.fermentationReducer.temperatureRequestsByBrewId[own.brew.id],
     assignmentError: state.fermentationReducer.assignmentErrors[own.brew.id],
     unassignmentError: state.fermentationReducer.unassignmentErrors[own.brew.id],
     error: state.fermentationReducer.errors[own.brew.id]
@@ -284,6 +335,7 @@ const mapDispatch = (dispatch: any) => ({
   load: (id: string) => dispatch(FermentationActions.load(id)),
   loadBubbleActivity: (id: string, range: BubbleActivityRange) => dispatch(FermentationActions.loadBubbleActivity(id, range)),
   save: (value: CreateFermentationMeasurement) => dispatch(FermentationActions.createMeasurement(value)),
+  requestTemperature: (brewId: string) => dispatch(FermentationActions.requestTemperature(brewId)),
   transition: (brew: FinishedBrew) => dispatch(BeerActions.updateActiveBeer(brew)),
   complete: (brewId: string, actionId: string) => dispatch(FermentationActions.completeAction(brewId, actionId)),
   dismissCompleteError: (brewId: string, actionId: string) => dispatch(FermentationActions.dismissCompleteActionError(brewId, actionId)),

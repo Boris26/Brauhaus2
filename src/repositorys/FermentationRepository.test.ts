@@ -46,6 +46,13 @@ describe('FermentationRepository BeerDataStore routes', () => {
     expect(mocked.get).toHaveBeenCalledWith('fermentation/beers/brew%2Fa/measurements?afterId=m%2F1');
     expect(measurements[0].beerTemperatureC).toBe(18.3);
   });
+
+  it('recovers persisted measurements using the canonical timestamp and id cursor', async () => {
+    mocked.get.mockResolvedValue({data: [{id: 42, beerId: 'brew', createdAt: '2026-09-17T10:01:00Z'}]});
+    const measurements = await FermentationRepository.getMeasurementsAfter('brew', '25', '2026-09-17T10:00:00Z');
+    expect(mocked.get).toHaveBeenCalledWith('fermentation/beers/brew/measurements?afterId=25&afterTimestamp=2026-09-17T10%3A00%3A00Z');
+    expect(measurements[0]).toMatchObject({id: '42', finishedBeerId: 'brew', createdAt: '2026-09-17T10:01:00Z'});
+  });
   it('maps the backend assignment DTO to the UI active assignment', async () => {
     mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor-1', name: 'Keller', assignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]});
     const devices = await FermentationRepository.getDevices();

@@ -1,12 +1,15 @@
 import {buildFermentationGatewayWebSocketUrl, FermentationGatewayWebSocketController, parseFermentationGatewayMessage} from './FermentationGatewayWebSocketController';
 
 class MockWebSocket {
+  static OPEN = 1;
   static instances: MockWebSocket[] = [];
+  readyState = MockWebSocket.OPEN;
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((event: {data: string}) => void) | null = null;
   close = jest.fn(() => this.onclose?.());
+  send = jest.fn();
   constructor(public url: string) { MockWebSocket.instances.push(this); }
 }
 
@@ -82,5 +85,44 @@ describe('FermentationGatewayWebSocketController', () => {
     expect(MockWebSocket.instances).toHaveLength(4);
     expect(states).toContain(true);
     controller.disconnect();
+  });
+
+  it('only completes a temperature request with the corresponding persisted result', async () => {
+    const requestId = 'c0d0f109-84dc-4bdc-86e7-80994bc0155a';
+    const previousCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', {configurable: true, value: {randomUUID: () => requestId}});
+    const onMessage = jest.fn();
+    const controller = new FermentationGatewayWebSocketController(onMessage, jest.fn());
+    try {
+      controller.connect();
+      const socket = MockWebSocket.instances[0];
+      const result = controller.requestTemperature('brew-a');
+      expect(socket.send).toHaveBeenCalledWith(JSON.stringify({
+        type: 'REQUEST_TEMPERATURE_MEASUREMENT', beerId: 'brew-a', requestId,
+      }));
+      const measurement = {id: 42, beerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR', beerTemperatureC: 19.2};
+      const broadcast = {type: 'FERMENTATION_MEASUREMENT_CREATED', beerId: 'brew-a', measurement};
+      socket.onmessage?.({data: JSON.stringify(broadcast)});
+      expect(onMessage).toHaveBeenCalledWith(broadcast);
+      socket.onmessage?.({data: JSON.stringify({
+        type: 'FERMENTATION_TEMPERATURE_REQUEST_RESULT', beerId: 'brew-a', requestId: 'unrelated', error: 'TEMPERATURE_READ_FAILED',
+      })});
+      socket.onmessage?.({data: JSON.stringify({...broadcast, type: 'FERMENTATION_TEMPERATURE_REQUEST_RESULT', requestId})});
+      await expect(result).resolves.toEqual(measurement);
+
+      const timedOut = controller.requestTemperature('brew-a');
+      jest.advanceTimersByTime(25_000);
+      await expect(timedOut).rejects.toThrow('TEMPERATURE_TIMEOUT');
+
+      const disconnected = controller.requestTemperature('brew-a');
+      socket.onclose?.();
+      await expect(disconnected).rejects.toThrow('GATEWAY_DISCONNECTED');
+      jest.advanceTimersByTime(2_000);
+      expect(MockWebSocket.instances[1].send).not.toHaveBeenCalled();
+    } finally {
+      controller.disconnect();
+      if (previousCrypto) Object.defineProperty(globalThis, 'crypto', previousCrypto);
+      else Reflect.deleteProperty(globalThis, 'crypto');
+    }
   });
 });

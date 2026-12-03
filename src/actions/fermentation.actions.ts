@@ -3,6 +3,8 @@ import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, Ferm
 export enum FermentationActionTypes {
   LOAD = 'Fermentation.LOAD', LOAD_SUCCESS = 'Fermentation.LOAD_SUCCESS', LOAD_FAILURE = 'Fermentation.LOAD_FAILURE',
   CREATE_MEASUREMENT = 'Fermentation.CREATE_MEASUREMENT', CREATE_MEASUREMENT_SUCCESS = 'Fermentation.CREATE_MEASUREMENT_SUCCESS', CREATE_MEASUREMENT_FAILURE = 'Fermentation.CREATE_MEASUREMENT_FAILURE',
+  REQUEST_TEMPERATURE = 'Fermentation.REQUEST_TEMPERATURE',
+  TEMPERATURE_REQUEST_FINISHED = 'Fermentation.TEMPERATURE_REQUEST_FINISHED',
   COMPLETE_ACTION = 'Fermentation.COMPLETE_ACTION', COMPLETE_ACTION_SUCCESS = 'Fermentation.COMPLETE_ACTION_SUCCESS', COMPLETE_ACTION_FAILURE = 'Fermentation.COMPLETE_ACTION_FAILURE',
   DISMISS_COMPLETE_ACTION_ERROR = 'Fermentation.DISMISS_COMPLETE_ACTION_ERROR',
   SKIP_ACTION = 'Fermentation.SKIP_ACTION', SKIP_ACTION_SUCCESS = 'Fermentation.SKIP_ACTION_SUCCESS', SKIP_ACTION_FAILURE = 'Fermentation.SKIP_ACTION_FAILURE',
@@ -21,6 +23,10 @@ export const FermentationActions = {
   createMeasurement: (measurement: CreateFermentationMeasurement) => ({type: FermentationActionTypes.CREATE_MEASUREMENT, payload: {measurement}}),
   createMeasurementSuccess: (brewId: string, measurement: FermentationMeasurement) => ({type: FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS, payload: {brewId, measurement}}),
   createMeasurementFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.CREATE_MEASUREMENT_FAILURE, payload: {brewId, error}}),
+  requestTemperature: (brewId: string) => ({type: FermentationActionTypes.REQUEST_TEMPERATURE, payload: {brewId}}),
+  temperatureRequestFinished: (brewId: string, result: {measurement: FermentationMeasurement} | {error: string}) => ({
+    type: FermentationActionTypes.TEMPERATURE_REQUEST_FINISHED, payload: {brewId, ...result},
+  }),
   completeAction: (brewId: string, actionId: string) => ({type: FermentationActionTypes.COMPLETE_ACTION, payload: {brewId, actionId}}),
   completeActionSuccess: (brewId: string, action: FermentationAction) => ({type: FermentationActionTypes.COMPLETE_ACTION_SUCCESS, payload: {brewId, actionId: action.actionId, action}}),
   completeActionFailure: (brewId: string, actionId: string, error: string) => ({type: FermentationActionTypes.COMPLETE_ACTION_FAILURE, payload: {brewId, actionId, error}}),
@@ -46,7 +52,9 @@ export const FermentationActions = {
   gatewayDataChanged: (beerId: string, change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE') => ({type: FermentationActionTypes.GATEWAY_DATA_CHANGED, payload: {beerId, change}}),
   measurementsReceived: (brewId: string, measurements: FermentationMeasurement[]) => ({type: FermentationActionTypes.MEASUREMENTS_RECEIVED, payload: {brewId, measurements}}),
   bubbleActivityReceived: (brewId: string, activity: BubbleActivity) => ({type: FermentationActionTypes.BUBBLE_ACTIVITY_RECEIVED, payload: {brewId, activity}}),
-  recoverMeasurements: (brewId: string, afterId: string) => ({type: FermentationActionTypes.RECOVER_MEASUREMENTS, payload: {brewId, afterId}}),
+  recoverMeasurements: (brewId: string, afterId?: string, afterTimestamp?: string) => ({
+    type: FermentationActionTypes.RECOVER_MEASUREMENTS, payload: {brewId, afterId, afterTimestamp},
+  }),
   loadBubbleActivity: (brewId: string, range: BubbleActivityRange) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY, payload: {brewId, range}}),
   loadBubbleActivitySuccess: (brewId: string, range: BubbleActivityRange, activity: BubbleActivity[]) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_SUCCESS, payload: {brewId, range, activity}}),
   loadBubbleActivityFailure: (brewId: string, range: BubbleActivityRange, error: string) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_FAILURE, payload: {brewId, range, error}}),

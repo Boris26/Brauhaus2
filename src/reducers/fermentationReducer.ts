@@ -2,8 +2,9 @@ import {FermentationActionTypes} from '../actions/fermentation.actions';
 import {BubbleActivity, BubbleActivityRange, FermentationDetails, FermentationGatewaySensorStatus, FermentationMeasurement} from '../model/Fermentation';
 
 export interface BubbleActivityState {activity: BubbleActivity[]; loading: boolean; error?: string; selectedRange: BubbleActivityRange;}
-export interface FermentationState { byBrewId: Record<string, FermentationDetails>; bubbleActivityByBrewId: Record<string, BubbleActivityState>; loadingIds: string[]; savingMeasurementIds: string[]; completingActionIds: string[]; completeActionErrors: Record<string, string>; skippingActionIds: string[]; assigningDeviceIds: string[]; unassigningDeviceIds: string[]; updatingDeviceDisplayNameIds: string[]; deviceDisplayNameErrors: Record<string, string>; assignmentErrors: Record<string, string>; unassignmentErrors: Record<string, string>; errors: Record<string, string>; gatewayConnected: boolean; sensorsByDeviceUid: Record<string, FermentationGatewaySensorStatus>; }
-export const initialFermentationState: FermentationState = {byBrewId: {}, bubbleActivityByBrewId: {}, loadingIds: [], savingMeasurementIds: [], completingActionIds: [], completeActionErrors: {}, skippingActionIds: [], assigningDeviceIds: [], unassigningDeviceIds: [], updatingDeviceDisplayNameIds: [], deviceDisplayNameErrors: {}, assignmentErrors: {}, unassignmentErrors: {}, errors: {}, gatewayConnected: false, sensorsByDeviceUid: {}};
+export interface TemperatureRequestState {pending: boolean; error?: string;}
+export interface FermentationState { byBrewId: Record<string, FermentationDetails>; bubbleActivityByBrewId: Record<string, BubbleActivityState>; loadingIds: string[]; savingMeasurementIds: string[]; temperatureRequestsByBrewId: Partial<Record<string, TemperatureRequestState>>; completingActionIds: string[]; completeActionErrors: Record<string, string>; skippingActionIds: string[]; assigningDeviceIds: string[]; unassigningDeviceIds: string[]; updatingDeviceDisplayNameIds: string[]; deviceDisplayNameErrors: Record<string, string>; assignmentErrors: Record<string, string>; unassignmentErrors: Record<string, string>; errors: Record<string, string>; gatewayConnected: boolean; sensorsByDeviceUid: Record<string, FermentationGatewaySensorStatus>; }
+export const initialFermentationState: FermentationState = {byBrewId: {}, bubbleActivityByBrewId: {}, loadingIds: [], savingMeasurementIds: [], temperatureRequestsByBrewId: {}, completingActionIds: [], completeActionErrors: {}, skippingActionIds: [], assigningDeviceIds: [], unassigningDeviceIds: [], updatingDeviceDisplayNameIds: [], deviceDisplayNameErrors: {}, assignmentErrors: {}, unassignmentErrors: {}, errors: {}, gatewayConnected: false, sensorsByDeviceUid: {}};
 const add = (xs: string[], id: string) => xs.includes(id) ? xs : [...xs, id];
 const remove = (xs: string[], id: string) => xs.filter(value => value !== id);
 const appendMeasurements = (current: FermentationMeasurement[], incoming: FermentationMeasurement[]) => {
@@ -16,7 +17,10 @@ export const fermentationReducer = (state = initialFermentationState, action: an
   const p = action.payload || {};
   switch (action.type) {
     case FermentationActionTypes.LOAD: return {...state, loadingIds: add(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: ''}};
-    case FermentationActionTypes.LOAD_SUCCESS: return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: p.details}};
+    case FermentationActionTypes.LOAD_SUCCESS: {
+      const measurements = appendMeasurements(p.details.measurements, state.byBrewId[p.brewId]?.measurements ?? []);
+      return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: {...p.details, measurements}}};
+    }
     case FermentationActionTypes.LOAD_FAILURE: return {...state, loadingIds: remove(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
     case FermentationActionTypes.CREATE_MEASUREMENT: return {...state, savingMeasurementIds: add(state.savingMeasurementIds, p.measurement.finishedBeerId), errors: {...state.errors, [p.measurement.finishedBeerId]: ''}};
     case FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS: {
@@ -24,6 +28,20 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       return {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId), byBrewId: details ? {...state.byBrewId, [p.brewId]: {...details, measurements: appendMeasurements(details.measurements, [p.measurement])}} : state.byBrewId};
     }
     case FermentationActionTypes.CREATE_MEASUREMENT_FAILURE: return {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
+    case FermentationActionTypes.REQUEST_TEMPERATURE:
+      if (state.temperatureRequestsByBrewId[p.brewId]?.pending) return state;
+      return {...state, temperatureRequestsByBrewId: {...state.temperatureRequestsByBrewId, [p.brewId]: {pending: true}}};
+    case FermentationActionTypes.TEMPERATURE_REQUEST_FINISHED: {
+      const details = state.byBrewId[p.brewId];
+      const measurements = details && p.measurement ? appendMeasurements(details.measurements, [p.measurement]) : details?.measurements;
+      return {
+        ...state,
+        temperatureRequestsByBrewId: {...state.temperatureRequestsByBrewId, [p.brewId]: {pending: false, error: p.error}},
+        byBrewId: details && measurements && measurements !== details.measurements
+          ? {...state.byBrewId, [p.brewId]: {...details, measurements}}
+          : state.byBrewId,
+      };
+    }
     case FermentationActionTypes.COMPLETE_ACTION: {
       const requestId = fermentationActionRequestId(p.brewId, p.actionId); const completeActionErrors = {...state.completeActionErrors}; delete completeActionErrors[requestId];
       return {...state, completingActionIds: add(state.completingActionIds, requestId), completeActionErrors};

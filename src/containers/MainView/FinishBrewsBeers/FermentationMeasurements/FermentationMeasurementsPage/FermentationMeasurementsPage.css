@@ -119,6 +119,17 @@
   overflow-wrap: anywhere;
 }
 
+.fermentation-temperature-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.fermentation-temperature-heading .MuiIconButton-root {
+  padding: .125rem;
+  color: var(--text-secondary);
+}
+
 .fermentation-runtime-status {
   color: var(--text-secondary);
 }

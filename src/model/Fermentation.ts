@@ -8,6 +8,7 @@ export interface FermentationMeasurement {
   id: string;
   finishedBeerId: string;
   measuredAt: string;
+  createdAt?: string;
   beerTemperatureC?: number | null;
   ambientTemperatureC?: number | null;
   plato?: number | null;
@@ -17,17 +18,25 @@ export interface FermentationMeasurement {
   note?: string;
 }
 
-export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'source' | 'sensorId' | 'sourceId'>;
+export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'source' | 'sensorId' | 'sourceId' | 'createdAt'>;
 
 /** Wire DTO. `temperatureC` is retained only as a read alias for older responses. */
-export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'beerTemperatureC'> {
+export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'beerTemperatureC' | 'id' | 'finishedBeerId'> {
+  id: string | number;
+  beerId?: string;
+  finishedBeerId?: string;
   beerTemperatureC?: number | null;
   temperatureC?: number | null;
 }
 
 export const mapFermentationMeasurement = (dto: FermentationMeasurementDTO): FermentationMeasurement => {
-  const {temperatureC, ...measurement} = dto;
-  return {...measurement, beerTemperatureC: measurement.beerTemperatureC ?? temperatureC};
+  const {temperatureC, beerId, ...measurement} = dto;
+  return {
+    ...measurement,
+    id: String(measurement.id),
+    finishedBeerId: measurement.finishedBeerId ?? beerId ?? '',
+    beerTemperatureC: measurement.beerTemperatureC ?? temperatureC,
+  };
 };
 
 export interface FermentationAction {
@@ -126,6 +135,7 @@ export interface FermentationGatewaySensorStatus {
   updatedAt: string;
   beerId?: string;
   measurementState?: FermentationMeasurementRuntimeState;
+  supportsTemperatureRequest?: boolean;
 }
 
 export interface SensorMeasurement {

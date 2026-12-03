@@ -5,13 +5,21 @@ export type FermentationGatewayMessage =
   | {type: 'FERMENTATION_SENSOR_STATUS_CHANGED'; sensor: FermentationGatewaySensorStatus}
   | {type: 'FERMENTATION_SENSOR_RUNTIME_CHANGED'; deviceUid: string; measurementState: FermentationMeasurementRuntimeState; updatedAt: string}
   | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE'}
-  | {type: 'FERMENTATION_MEASUREMENT_RECORDED'; beerId: string; measurement: FermentationMeasurementDTO}
+  | {type: 'FERMENTATION_MEASUREMENT_RECORDED' | 'FERMENTATION_MEASUREMENT_CREATED'; beerId: string; measurement: FermentationMeasurementDTO}
   | {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED'; beerId: string; activity: BubbleActivityDTO};
+
+type TemperatureRequestResult = {type: 'FERMENTATION_TEMPERATURE_REQUEST_RESULT'; beerId: string; requestId: string}
+  & ({measurement: FermentationMeasurementDTO} | {error: string});
+
+type PendingTemperatureRequest = {
+  beerId: string;
+  finish: (result: {measurement: FermentationMeasurementDTO} | {error: string}) => void;
+};
 
 export const buildFermentationGatewayWebSocketUrl = (location: Pick<Location, 'protocol' | 'host'> = window.location): string =>
   `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/fermentation/ui`;
 
-export const parseFermentationGatewayMessage = (data: unknown): FermentationGatewayMessage | undefined => {
+export const parseFermentationGatewayMessage = (data: unknown): FermentationGatewayMessage | TemperatureRequestResult | undefined => {
   try {
     const value = typeof data === 'string' ? JSON.parse(data) : data;
     if (value?.type === 'FERMENTATION_GATEWAY_SNAPSHOT' && Array.isArray(value.sensors)) return value;
@@ -26,8 +34,15 @@ export const parseFermentationGatewayMessage = (data: unknown): FermentationGate
       && typeof value.beerId === 'string'
       && value.beerId.length > 0
       && ['MEASUREMENT', 'BUBBLE_ACTIVITY', 'STATE'].includes(value.change)) return value;
-    if (value?.type === 'FERMENTATION_MEASUREMENT_RECORDED' && typeof value.beerId === 'string' && value.measurement?.id) return value;
+    if (['FERMENTATION_MEASUREMENT_RECORDED', 'FERMENTATION_MEASUREMENT_CREATED'].includes(value?.type)
+      && typeof value.beerId === 'string' && value.measurement?.id) return value;
     if (value?.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED' && typeof value.beerId === 'string' && value.activity?.deviceId && Number.isFinite(value.activity?.sequence)) return value;
+    if (value?.type === 'FERMENTATION_TEMPERATURE_REQUEST_RESULT'
+      && typeof value.beerId === 'string' && typeof value.requestId === 'string'
+      && (typeof value.error === 'string' || (value.measurement?.id
+        && value.measurement.source === 'SENSOR'
+        && Number.isFinite(value.measurement.beerTemperatureC)
+        && Number.isFinite(Date.parse(value.measurement.measuredAt))))) return value;
   } catch (_) {
     // Malformed and unknown gateway messages are deliberately non-fatal.
   }
@@ -35,12 +50,14 @@ export const parseFermentationGatewayMessage = (data: unknown): FermentationGate
 };
 
 const reconnectDelays = [2000, 5000, 10000, 20000, 30000];
+const temperatureRequestTimeoutMs = 25_000;
 
 export class FermentationGatewayWebSocketController {
   private socket?: WebSocket;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private reconnectAttempt = 0;
   private stopped = true;
+  private readonly temperatureRequests = new Map<string, PendingTemperatureRequest>();
 
   constructor(
     private readonly onMessage: (message: FermentationGatewayMessage) => void,
@@ -60,8 +77,37 @@ export class FermentationGatewayWebSocketController {
     this.reconnectTimer = undefined;
     const socket = this.socket;
     this.socket = undefined;
+    this.failTemperatureRequests();
     socket?.close();
     this.onConnectionChanged(false);
+  }
+
+  requestTemperature(beerId: string): Promise<FermentationMeasurementDTO> {
+    return new Promise((resolve, reject) => {
+      const socket = this.socket;
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        reject(new Error('GATEWAY_DISCONNECTED'));
+        return;
+      }
+      const requestId = crypto.randomUUID();
+      const finish: PendingTemperatureRequest['finish'] = result => {
+        clearTimeout(timer);
+        this.temperatureRequests.delete(requestId);
+        if ('error' in result) reject(new Error(result.error));
+        else resolve(result.measurement);
+      };
+      const timer = setTimeout(() => finish({error: 'TEMPERATURE_TIMEOUT'}), temperatureRequestTimeoutMs);
+      this.temperatureRequests.set(requestId, {beerId, finish});
+      try {
+        socket.send(JSON.stringify({type: 'REQUEST_TEMPERATURE_MEASUREMENT', beerId, requestId}));
+      } catch (_) {
+        finish({error: 'GATEWAY_DISCONNECTED'});
+      }
+    });
+  }
+
+  private failTemperatureRequests(): void {
+    this.temperatureRequests.forEach(request => request.finish({error: 'GATEWAY_DISCONNECTED'}));
   }
 
   private openSocket(): void {
@@ -74,14 +120,19 @@ export class FermentationGatewayWebSocketController {
       this.onConnectionChanged(true);
     };
     socket.onmessage = event => {
+      if (this.socket !== socket) return;
       const message = parseFermentationGatewayMessage(event.data);
-      if (message) this.onMessage(message);
+      if (message?.type === 'FERMENTATION_TEMPERATURE_REQUEST_RESULT') {
+        const request = this.temperatureRequests.get(message.requestId);
+        if (request?.beerId === message.beerId) request.finish(message);
+      } else if (message) this.onMessage(message);
       else if (process.env.NODE_ENV === 'development') console.debug('Unbekannte Nachricht vom Gärsensor-Gateway ignoriert.');
     };
     socket.onerror = () => socket.close();
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.socket = undefined;
+      this.failTemperatureRequests();
       this.onConnectionChanged(false);
       if (!this.stopped) this.scheduleReconnect();
     };
