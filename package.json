@@ -61,8 +61,8 @@
   "scripts": {
     "start": "node scripts/build-with-version.js start",
     "build": "node scripts/build-with-version.js build",
-    "build-deploy": "npm run build && rsync -az --delete build/ boris@192.168.178.72:/home/boris/Brewmaster/App/Brauhaus/",
-    "deploy": "rsync -az --delete build/ boris@192.168.178.72:/home/boris/Brewmaster/App/Brauhaus/",
+    "build-deploy": "npm run build && npm run deploy",
+    "deploy": "python3 scripts/deploy-ui.py",
     "test": "node scripts/build-with-version.js test",
     "eject": "react-scripts eject",
     "storybook": "start-storybook -p 6006",
