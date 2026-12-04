@@ -36,6 +36,12 @@ BeerDatabase 2.x returns `RecipeImportResult`, including `replayed`; a replay is
 
 Needs verification: backend ordering of `GET beers`, because the UI treats the last item as default selection.
 
+## Ingredient master-data lists
+
+`IngredientsFormPage` loads `malts`, `hops`, `yeasts`, and `additionalingredients` on mount. The list epics pass every record with a valid ID to Redux in API order. The connected page maps each complete list to table rows. A successful create triggers a fresh GET for that category. Only the latest GET can update the list, so an older response cannot overwrite the refreshed list after a create.
+
+The seven-row symptom was reproduced with all 26 hop rows present in the DOM. Each table had a 400 px maximum height, and the shared `.app-table-container` rule forced `overflow: hidden`, clipping the remaining rows. The auto-height wrapper also prevented `PageLayout` from sizing its scroll area to the available viewport. The ingredient page now sits directly in the height-bounded app shell and uses the existing `PageLayout` for vertical scrolling. The four tables use their natural height and retain horizontal scrolling for wide content.
+
 ## Production start flow
 
 - Production view reads `beerDataReducer.beerToBrew` as `selectedBeer`.

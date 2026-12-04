@@ -30,13 +30,11 @@ describe('lazy route CSS ownership', () => {
 
         expect(css).toContain('.main-view');
         expect(css).not.toContain('.simplebar-');
-        expect(css).not.toContain('.ingredients-wrapper');
     });
 
-    it('owns the ingredients wrapper and loading fallback in the eager app shell', () => {
+    it('owns the loading fallback in the eager app shell', () => {
         const css = readContainerFile('App.css');
 
-        expect(css).toContain('.ingredients-wrapper');
         expect(css).toContain('.view-loading');
     });
 

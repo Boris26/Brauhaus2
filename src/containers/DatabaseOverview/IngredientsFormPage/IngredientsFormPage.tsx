@@ -33,8 +33,6 @@ import {PageLayout} from '../../../components/PageLayout/PageLayout';
 
 export class IngredientsFormPage extends React.Component<any, any> {
 
-    simpleBarRef: any = null;
-
     constructor(props: any) {
         super(props);
 
@@ -69,9 +67,6 @@ export class IngredientsFormPage extends React.Component<any, any> {
         const kind = this.state.editingKind as IngredientKind | null;
         if (kind && aPrevProps.updateStates[kind].isUpdating && !this.props.updateStates[kind].isUpdating && !this.props.updateStates[kind].error) {
             this.setState({editingKind: null, editingValue: null});
-        }
-        if (this.simpleBarRef && this.simpleBarRef.recalculate) {
-            this.simpleBarRef.recalculate();
         }
     }
 
@@ -204,8 +199,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewMaltRow: true })}><AddIcon fontSize="small" />Neues Malz</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container">
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -252,8 +247,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewHopRow: true })}><AddIcon fontSize="small" />Neuer Hopfen</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container">
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -303,8 +298,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewYeastRow: true })}><AddIcon fontSize="small" />Neue Hefe</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container">
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -354,8 +349,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewAdditionalIngredientRow: true, additionalIngredientError: "" })}><AddIcon fontSize="small" />Neue Zutat</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container">
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
