@@ -27,6 +27,7 @@ import { AdditionalIngredient } from "../../../model/AdditionalIngredient";
 import EditIcon from "@mui/icons-material/Edit";
 import {AppAccordion, AppAccordionHeader} from "../../../components/AppAccordion/AppAccordion";
 import {IngredientEditDialog, IngredientEditValue, IngredientKind} from "./IngredientEditDialog/IngredientEditDialog";
+import {IngredientCatalogActions} from "./IngredientCatalog/IngredientCatalogActions";
 import {PageLayout} from '../../../components/PageLayout/PageLayout';
 
 
@@ -54,11 +55,15 @@ export class IngredientsFormPage extends React.Component<any, any> {
     }
 
     componentDidMount() {
+        this.refreshIngredients();
+    }
+
+    refreshIngredients = () => {
         this.props.getMalt(true);
         this.props.getHop(true);
         this.props.getYeast(true);
         this.props.getAdditionalIngredients(true);
-    }
+    };
 
     componentDidUpdate(aPrevProps: any) {
         const kind = this.state.editingKind as IngredientKind | null;
@@ -377,7 +382,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                             {additionalIngredients.map((aIngredient: AdditionalIngredient) => (
                                 <TableRow key={aIngredient.id}>
                                     <TableCell>{aIngredient.name}</TableCell>
-                                    <TableCell><span className="ingredient-description" title={aIngredient.description}>{aIngredient.description}</span></TableCell>
+                                    <TableCell><span className="ingredient-description" title={aIngredient.description ?? undefined}>{aIngredient.description}</span></TableCell>
                                     <TableCell className="action-cell"><div className="action-buttons app-table-actions"><button className="ingredient-action app-table-action" aria-label={aIngredient.name + " bearbeiten"} onClick={() => this.handleOpenEdit("additional", aIngredient)}><EditIcon fontSize="small" /></button><button className="ingredient-action app-table-action app-table-action--danger" onClick={() => this.handleDeleteAdditionalIngredient(aIngredient)} title="Zutat löschen" aria-label={aIngredient.name + " löschen"}><DeleteOutlineIcon fontSize="small" /></button></div></TableCell>
                                 </TableRow>
                             ))}
@@ -391,7 +396,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
     render() {
         return (
             <>
-            <PageLayout icon={<Inventory2OutlinedIcon />} title="Zutatenverwaltung" subtitle="Malze, Hopfen, Hefen und weitere Zutaten zentral pflegen." contentClassName="containerIngredientsForm">
+            <PageLayout icon={<Inventory2OutlinedIcon />} title="Zutatenverwaltung" subtitle="Malze, Hopfen, Hefen und weitere Zutaten zentral pflegen." contentClassName="containerIngredientsForm"
+                actions={<IngredientCatalogActions refresh={this.refreshIngredients}/>}>
                 <div className='app-accordion-group'>
                     {this.renderIngredientAccordion("malz", "Malz", this.renderMaltContent())}
                     {this.renderIngredientAccordion("hopfen", "Hopfen", this.renderHopContent())}

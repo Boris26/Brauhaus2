@@ -114,6 +114,12 @@ Finished beer response shape:
 - `GET /hops` -> `[{ id, name, description, alpha }]`.
 - `GET /yeasts` -> `[{ id, name, evg, temperature, type, description }]`.
 - `GET /additionalingredients` -> `[{ id, name, description }]`, sorted by `name` case-insensitively.
+
+Catalog transfer uses the same `/api/database` access as recipe import and
+ingredient management. `POST /ingredients/catalog/validate` previews the
+selected files. `POST /ingredients/catalog/import` revalidates and applies
+the import transactionally. `GET /ingredients/catalog/export` downloads the
+ZIP catalog.
 - POST and DELETE routes exist for each master data type; see `docs/codex/interfaces.md` for caveats.
 
 ## Sorting/filtering/pagination/polling
