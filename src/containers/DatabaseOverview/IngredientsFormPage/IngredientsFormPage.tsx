@@ -46,7 +46,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
             newAdditionalIngredient: { name: "", description: "" },
             showNewAdditionalIngredientRow: false,
             additionalIngredientError: "",
-            expandedAccordion: "malz",
+            expandedAccordions: { malz: true },
             editingKind: null,
             editingValue: null
         };
@@ -71,14 +71,13 @@ export class IngredientsFormPage extends React.Component<any, any> {
     }
 
     handleAccordionChange = (aAccordionKey: string) => (_aEvent: React.SyntheticEvent, aIsExpanded: boolean) => {
-        // Es bleibt immer genau ein Bereich geöffnet.
-        if (aIsExpanded) {
-            this.setState({ expandedAccordion: aAccordionKey });
-        }
+        this.setState((aState: any) => ({
+            expandedAccordions: { ...aState.expandedAccordions, [aAccordionKey]: aIsExpanded }
+        }));
     };
 
     renderIngredientAccordion = (aAccordionKey: string, aTitle: string, aContent: React.ReactNode) => {
-        const { expandedAccordion } = this.state;
+        const { expandedAccordions } = this.state;
         const icons: Record<string, React.ReactNode> = {
             malz: <GrainIcon />,
             hopfen: <LocalFloristOutlinedIcon />,
@@ -88,7 +87,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
 
         return (
             <AppAccordion
-                expanded={expandedAccordion === aAccordionKey}
+                expanded={Boolean(expandedAccordions[aAccordionKey])}
                 onChange={this.handleAccordionChange(aAccordionKey)}
                 className="ingredients-accordion"
                 summary={<AppAccordionHeader icon={icons[aAccordionKey]} title={aTitle} />}
@@ -199,7 +198,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewMaltRow: true })}><AddIcon fontSize="small" />Neues Malz</button>
                 </div>
-                <TableContainer className="ingredients-table-container">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Malzliste" tabIndex={0}>
                     <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
@@ -247,7 +246,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewHopRow: true })}><AddIcon fontSize="small" />Neuer Hopfen</button>
                 </div>
-                <TableContainer className="ingredients-table-container">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Hopfenliste" tabIndex={0}>
                     <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
@@ -298,7 +297,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewYeastRow: true })}><AddIcon fontSize="small" />Neue Hefe</button>
                 </div>
-                <TableContainer className="ingredients-table-container">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Hefeliste" tabIndex={0}>
                     <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
@@ -349,7 +348,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewAdditionalIngredientRow: true, additionalIngredientError: "" })}><AddIcon fontSize="small" />Neue Zutat</button>
                 </div>
-                <TableContainer className="ingredients-table-container">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Liste weiterer Zutaten" tabIndex={0}>
                     <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
