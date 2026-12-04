@@ -47,6 +47,19 @@ Brauhaus uses relative API routes:
 
 The actual targets are configured outside the React build.
 
+### Ingredient catalog transfer
+
+The **Zutaten** page uses the same application access as recipe import and
+ingredient management. Import preview, confirmation, and ZIP export are
+available by default through the existing Caddy route at
+`/api/database/ingredients/catalog`.
+
+For acceptance, upload the approved ZIP or JSON files and use **Vorschau prüfen**.
+Check the category counts and row details before choosing **Import bestätigen**.
+Conflicts or invalid records block confirmation. After a successful import,
+verify that the ingredient lists refresh and that the downloaded ZIP contains
+the five catalog JSON files with the original IDs and properties.
+
 The development server forwards the complete `/api` namespace, without a path rewrite, to the HTTPS reverse proxy configured in `src/setupProxy.js`. Consequently, a response such as HTTP 405 for `/api/audio/test` is an upstream response: the CRA development server does not handle that route itself. The reverse proxy must preserve `/api/audio/test` and route it to the service that implements `POST /api/audio/test`.
 
 This avoids embedding installation-specific server addresses in the application.
@@ -135,3 +148,32 @@ Use environment variables or external configuration where appropriate.
 - [API documentation](API.md)
 - [Troubleshooting](TROUBLESHOOTING.md)
 - [Web Push](WEB_PUSH.md)
+
+### Publish and roll back
+
+`npm run build-deploy` builds and publishes the committed checkout. `npm run
+deploy` publishes an existing `build/` from that exact checkout. Set the SSH
+target alias in `BRAUHAUS_DEPLOY_HOST`, the canonical existing Caddy document root (for example `/srv/sites/braumeister`) in `BRAUHAUS_DEPLOY_ROOT`, and the HTTPS site origin reachable
+from the deploy host in `BRAUHAUS_DEPLOY_ORIGIN`.
+
+The build writes `version.json` with the full Git SHA, display version,
+worktree status and SHA-256 digests of the static artifact. Publishing checks
+the artifact, locks the document root, and creates a fresh release in the
+sibling directory `.<root-name>-releases`. The current root must be a dedicated
+CRA directory or a link into that release directory. On first adoption, the
+existing directory is atomically exchanged with the release link and preserved as `legacy` on the same filesystem. Inventory
+local files and adjacent service directories before first adoption. Files that
+must remain independently accessible belong outside the Caddy document root.
+
+The active document root switches to the verified release. The deployment
+fetches the HTML, version file, service worker, asset manifest and assets
+through the configured origin and verifies their bytes. HTTP failure or stale
+content restores the previous document root. To publish a prior verified
+release, run `npm run deploy -- --rollback <release-directory>`. The first static release can be restored using `npm run deploy -- --rollback legacy` under the same deployment lock.
+
+Check that the existing Caddy instance serves the configured root and
+revalidates HTML, version metadata and the service worker. Hashed asset
+filenames may be cached. The service worker forwards fetches to the browser
+and network, so open tabs can retain their loaded UI until reload. No proxy
+changes are required for the release switch. The cause of the originally
+reported stale UI still requires evidence from the installation.
