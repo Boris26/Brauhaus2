@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {ChangeEvent, FormEvent} from "react";
 import {Malts} from "../../../../model/Malt";
-import {isEqual} from "lodash";
+import isEqual from "lodash/isEqual";
 
 interface MaltFormState {
     id: string;

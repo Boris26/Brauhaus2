@@ -7,6 +7,7 @@ from threading import Thread
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.request import urlopen
 
 
 spec = importlib.util.spec_from_file_location("deploy_ui", Path(__file__).with_name("deploy-ui.py"))
@@ -38,6 +39,7 @@ class ArtifactTest(unittest.TestCase):
                 "index.html": b"index-v1",
                 "service-worker.js": b"worker-v1",
                 "static/js/main.js": b"payload-v1",
+                "static/js/101.1234abcd.chunk.js": b"lazy-v1",
             }
 
             def artifact(directory):
@@ -64,10 +66,18 @@ class ArtifactTest(unittest.TestCase):
                         self.assertEqual((root / "index.html").read_bytes(), b"old")
                         ui.remote("publish", str(root), origin, COMMIT)
                         first = root.resolve()
+                        del image["static/js/101.1234abcd.chunk.js"]
+                        image["static/js/102.abcd1234.chunk.js"] = b"lazy-v2"
                         ui.remote("publish", str(root), origin, COMMIT)
                         self.assertNotEqual(root.resolve(), first)
+                        with urlopen(origin + "/static/js/101.1234abcd.chunk.js") as response:
+                            self.assertEqual(response.read(), b"lazy-v1")
+                        with self.assertRaisesRegex(ValueError, "manifest"):
+                            ui.verify_release(root.resolve(), COMMIT)
                         ui.remote("rollback", str(root), origin, first.name)
                         self.assertEqual(root.resolve(), first)
+                        with urlopen(origin + "/static/js/102.abcd1234.chunk.js") as response:
+                            self.assertEqual(response.read(), b"lazy-v2")
                         with patch.object(ui, "verify_served", side_effect=ValueError("old HTTP response")):
                             with self.assertRaisesRegex(ValueError, "old HTTP response"):
                                 ui.remote("publish", str(root), origin, COMMIT)
@@ -76,7 +86,7 @@ class ArtifactTest(unittest.TestCase):
                         self.assertEqual((root / "index.html").read_bytes(), b"old")
                     (first / "static/js/main.js").write_text("changed")
                     with self.assertRaisesRegex(ValueError, "artifact"):
-                        ui.verify_release(first, COMMIT)
+                        ui.verify_release(first, COMMIT, installed=True)
                 finally:
                     server.shutdown()
                     thread.join()

@@ -171,9 +171,17 @@ through the configured origin and verifies their bytes. HTTP failure or stale
 content restores the previous document root. To publish a prior verified
 release, run `npm run deploy -- --rollback <release-directory>`. The first static release can be restored using `npm run deploy -- --rollback legacy` under the same deployment lock.
 
+Before a publish or rollback switches the document root, the deployment carries
+forward content-hashed files under `static/js`, `static/css`, and `static/media`
+from the current root. This lets open tabs load chunks from their original release.
+The deployment verifies the uploaded artifact against its original manifest
+before adding those files and rejects different bytes at the same hashed path.
+Retained assets accumulate with releases. Account for them when sizing the
+release directory or planning cleanup.
+
 Check that the existing Caddy instance serves the configured root and
 revalidates HTML, version metadata and the service worker. Hashed asset
 filenames may be cached. The service worker forwards fetches to the browser
-and network, so open tabs can retain their loaded UI until reload. No proxy
-changes are required for the release switch. The cause of the originally
-reported stale UI still requires evidence from the installation.
+and network. Open tabs can continue using their loaded release after the switch.
+The new version is loaded when a tab is opened or reloaded. Validate the public
+Caddy origin in the deployment environment.

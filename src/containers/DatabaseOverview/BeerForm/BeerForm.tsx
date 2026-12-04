@@ -6,7 +6,7 @@ import { HopTimeUnit } from "../../../enums/eHopTimeUnit";
 import { hopTimeUnitsByUsage, normalizeHopDto, updateHopUsage, validateHopDto } from "./hopDefaults";
 import { createDefaultFermentationSteps, createMashStepId, decoctionRequiresRastError, fixedProcedureTypes, getFermentationStepValidationErrors, isValidExecutionMode, normalizeFermentationStep, normalizeMashPlan, numberMashSteps, positionDecoctionAfterRast } from "./fermentationDefaults";
 import { ProcedureType } from "../../../enums/eProcedureType";
-import {isEqual} from "lodash";
+import isEqual from "lodash/isEqual";
 
 import {RestExecutionMode} from "../../../enums/eRestExecutionMode";
 import './BeerForm.css'

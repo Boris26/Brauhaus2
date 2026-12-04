@@ -1,6 +1,8 @@
 import {ApplicationActions} from '../actions/actions';
 import {Views} from '../enums/eViews';
 import { resolveInitialView } from '../utils/viewRoutes';
+import {resolveAllowedView} from '../utils/viewConfig';
+import {getUiMode} from '../utils/uiMode';
 import { getStoredDebugMode } from '../utils/debugMode';
 import AllApplicationActions = ApplicationActions.AllApplicationActions;
 import ActionTypes = ApplicationActions.ActionTypes;
@@ -31,7 +33,7 @@ const applicationReducer = (
 ) => {
     switch (aAction.type) {
         case ApplicationActions.ActionTypes.SET_VIEW: {
-            return { ...aState, view: aAction.payload.view };
+            return { ...aState, view: resolveAllowedView(aAction.payload.view, getUiMode()) };
         }
         case ApplicationActions.ActionTypes.OPEN_ERROR_DIALOG: {
             return {

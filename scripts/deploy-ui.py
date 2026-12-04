@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 COMMIT = re.compile(r"[0-9a-f]{40}")
 RELEASE = re.compile(r"release-[0-9a-f]{40}-[a-z0-9_]+")
 REQUIRED = {"index.html", "version.json", "asset-manifest.json", "service-worker.js"}
+HASHED_STATIC = re.compile(r"static/(?:js|css|media)/[^/]+\.[0-9a-f]{8,}(?:\.chunk)?\.[a-z0-9]+")
 
 
 def static_path(name):
@@ -46,17 +47,25 @@ def deployment_paths(value):
     return root, releases
 
 
-def verify_release(directory, commit):
+def is_compatible_asset(name):
+    return static_path(name) and HASHED_STATIC.fullmatch(name) is not None
+
+
+def verify_release(directory, commit, *, installed=False):
     metadata = json.loads((directory / "version.json").read_text())
     if not COMMIT.fullmatch(commit) or metadata["commit"] != commit or metadata["dirty"] is not False:
         raise ValueError("Build revision differs from the requested clean commit")
     hashes = metadata["files"]
     if not REQUIRED - {"version.json"} <= hashes.keys():
         raise ValueError("Incomplete CRA artifact")
-    if set(hashes) != {
+    actual = {
         path.relative_to(directory).as_posix()
         for path in directory.rglob("*") if path.is_file() and path.name != "version.json"
-    }:
+    }
+    if not hashes.keys() <= actual or any(
+        not installed or not is_compatible_asset(name) or (directory / name).resolve() != directory / name
+        for name in actual - hashes.keys()
+    ):
         raise ValueError("Files differ from the build manifest")
     for name, digest in hashes.items():
         path = directory / name
@@ -71,7 +80,7 @@ def verify_release(directory, commit):
 def verified_hashes(directory, commit):
     if commit is None:
         return legacy_hashes(directory)
-    hashes = verify_release(directory, commit)
+    hashes = verify_release(directory, commit, installed=True)
     hashes["version.json"] = hashlib.sha256((directory / "version.json").read_bytes()).hexdigest()
     return hashes
 
@@ -114,6 +123,29 @@ def unpack(release):
             with archive.extractfile(member) as source, path.open("xb") as target:
                 shutil.copyfileobj(source, target)
             path.chmod(0o644)
+
+
+def carry_static_assets(previous, release):
+    # An open tab keeps the webpack runtime and hashed URLs from its original release.
+    for source in (previous / "static").rglob("*"):
+        name = source.relative_to(previous).as_posix()
+        if not is_compatible_asset(name) or not source.is_file():
+            continue
+        target = release / name
+        if source.resolve() != source or target.resolve() != target:
+            raise ValueError(f"Unexpected symlink for static asset: {name}")
+        if source == target:
+            continue
+        if target.exists():
+            if source.read_bytes() != target.read_bytes():
+                raise ValueError(f"Different content at hashed static asset: {name}")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            staged = Path(temp) / target.name
+            shutil.copyfile(source, staged)
+            staged.chmod(0o644)
+            staged.replace(target)
 
 
 def switch(root, release):
@@ -185,6 +217,10 @@ def remote(action, root_value, origin, revision):
                 raise ValueError("Unexpected release symlink")
             commit = None if revision == "legacy" else revision.split("-")[1]
             verified_hashes(release, commit)
+        if previous is not None:
+            previous_commit = None if previous.name == "legacy" else previous.name.split("-")[1]
+            verified_hashes(previous, previous_commit)
+        carry_static_assets(previous or root, release)
         if previous is None:
             adopt_legacy(root, releases / "legacy", release, origin, commit)
         else:

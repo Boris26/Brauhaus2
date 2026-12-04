@@ -1,7 +1,3 @@
-import pdfMake from "pdfmake/build/pdfmake";
-import pdfFonts from "pdfmake/build/vfs_fonts";
-pdfMake.vfs = pdfFonts.vfs;
-
 export interface PdfRenderStrategy<T> {
     buildContent(data: T): object[];
     getStyles(): object;
@@ -16,6 +12,11 @@ export class PdfGenerator<T> {
     }
 
     async generatePdf(data: T, filename: string = "download"): Promise<void> {
+        const [{default: pdfMake}, {default: pdfFonts}] = await Promise.all([
+            import("pdfmake/build/pdfmake"),
+            import("pdfmake/build/vfs_fonts"),
+        ]);
+        pdfMake.addVirtualFileSystem(pdfFonts);
         const content = this.strategy.buildContent(data);
         const styles = this.strategy.getStyles();
         const docDefinition = { content, styles };

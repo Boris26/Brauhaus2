@@ -1,7 +1,7 @@
 import { Views } from '../enums/eViews';
 import { UiMode } from '../enums/eUiMode';
 import { getUiMode } from './uiMode';
-import { CONTROLLER_HOME_VIEW, isViewAllowed } from './viewConfig';
+import { CONTROLLER_HOME_VIEW, isViewAllowed, resolveAllowedView } from './viewConfig';
 
 const viewToPath: Record<Views, string> = {
   [Views.DASHBOARD]: '/dashboard',
@@ -58,7 +58,7 @@ export const resolveInitialView = (): Views => {
 export const pushViewPath = (view: Views): void => {
   if (typeof window === 'undefined' || !window.history?.pushState) return;
   const mode = getUiMode();
-  const allowedView = isViewAllowed(view, mode) ? view : CONTROLLER_HOME_VIEW;
+  const allowedView = resolveAllowedView(view, mode);
   const nextPath = mode === UiMode.CONTROLLER && allowedView === Views.MAIN
     ? '/beers'
     : getPathForView(allowedView);

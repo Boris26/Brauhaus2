@@ -32,10 +32,10 @@ describe('lazy route CSS ownership', () => {
         expect(css).not.toContain('.simplebar-');
     });
 
-    it('owns the loading fallback in the eager app shell', () => {
+    it('owns view feedback in the eager app shell', () => {
         const css = readContainerFile('App.css');
 
-        expect(css).toContain('.view-loading');
+        expect(css).toContain('.view-feedback');
     });
 
     it('keeps scrolling route-local to Settings without changing the Production shell', () => {

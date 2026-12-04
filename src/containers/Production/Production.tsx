@@ -1,9 +1,8 @@
 import {MashQuantities} from '../../model/MashQuantities';
 import {parseProcessTimelineHistory} from '../../model/ProcessTimeline';
 import React from 'react';
-import {isUndefined} from 'lodash';
+import isUndefined from "lodash/isUndefined";
 import {Beer} from "../../model/Beer";
-import '@fortawesome/fontawesome-free/css/all.css'; // Stile
 import './Production.css'
 
 import WaterControl, {WaterStatus} from "../../components/Controlls/WaterControll/WaterControl";

@@ -11,7 +11,7 @@ import HistoryIcon from '@mui/icons-material/History';
 import SimpleBar from 'simplebar-react';
 import './FinishedBrewsTable.css';
 import {FinishedBrew, FinishedBrewCreatePayload} from "../../../../model/FinishedBrew";
-import {isNil} from "lodash";
+import isNil from "lodash/isNil";
 import { eBrewState, BrewStateGerman, brewStateLabel } from '../../../../enums/eBrewState';
 import {createFinishedBrewId} from '../../../../utils/finishedBrewCreateId';
 import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalDialog';
