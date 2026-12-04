@@ -45,9 +45,7 @@ export class Index extends React.Component<indexMainProps> {
                 {activeView === Views.MAIN && <Main/>}
                 {activeView === Views.PRODUCTION && <Production/>}
                 {activeView === Views.DATABASE && <DatabaseOverview></DatabaseOverview>}
-                <div className="ingredients-wrapper">
-                    {activeView === Views.INGREDIENTS && <IngredientsFormPage />}
-                </div>
+                {activeView === Views.INGREDIENTS && <IngredientsFormPage />}
                 {activeView === Views.SETTINGS && <SettingsPage />}
                 {activeView === Views.FINISHED_BREWS && <FinishedBrewsTable />}
                 {activeView === Views.BREWING_CALCULATIONS && <BrewingCalculations />}

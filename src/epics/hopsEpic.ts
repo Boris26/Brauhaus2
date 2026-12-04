@@ -1,6 +1,6 @@
 import {ofType} from "redux-observable";
 import {ApplicationActions} from "../actions/actions";
-import {catchError, map, mergeMap} from "rxjs/operators";
+import {catchError, map, mergeMap, switchMap} from "rxjs/operators";
 import {from} from "rxjs";
 import {getIngredientUpdateError} from "./ingredientUpdateError";
 import {HopsActions} from "../actions/hops.actions";
@@ -15,7 +15,7 @@ import {validIngredientMasterData} from "../utils/ingredientId";
 export const getHopsEpic = (action$: any) =>
     action$.pipe(
         ofType(HopsActions.ActionTypes.GET_HOPS),
-        mergeMap(() =>
+        switchMap(() =>
             from(HopRepository.getHops()).pipe(map((hops: Hops[]) => HopsActions.getHopsSuccess(validIngredientMasterData(hops))
                 ),
                 catchError((aError: Error)=>
