@@ -359,3 +359,7 @@ Kalibrierungsexporte übernehmen optionale Umgebungsdaten mit getrennter
 Herkunft und Gültigkeit. Ein fehlender Umgebungssensor ist unabhängig von der
 Heizfreigabe. Bedienung und Abhängigkeiten stehen unter
 [Temperaturregelung](../thermal-control.md).
+
+## Serverseitige PDF-Berichte
+
+Die PDF-Exporte verwenden die additiven BeerDataStore-Routen unter dem bestehenden Caddy-Präfix `/api/database`. Das Backend muss vor Brauhaus2 ausgerollt werden. Der bestehende JSON-Vertrag unterstützt währenddessen die zuvor ausgelieferte UI. [Migration und Prüfwerte](../server-pdf-migration.md)

@@ -97,20 +97,39 @@ def legacy_hashes(directory):
     return hashes
 
 
-def verify_served(directory, origin, commit):
+def site_origin(origin):
     parsed = urlsplit(origin)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.path not in {"", "/"} or (
         parsed.username or parsed.password or parsed.query or parsed.fragment
     ):
         raise ValueError("Use the existing Caddy site origin")
+    return origin.rstrip("/")
+
+
+def verify_served(directory, origin, commit):
+    origin = site_origin(origin)
     hashes = verified_hashes(directory, commit)
     hashes[""] = hashes["index.html"]
     for name, digest in hashes.items():
-        url = origin.rstrip("/") + "/" + quote(name)
+        url = origin + "/" + quote(name)
         headers = {"Cache-Control": "no-cache", "Accept-Encoding": "identity"}
         with urlopen(Request(url, headers=headers), timeout=15) as result:
             if result.geturl() != url or hashlib.sha256(result.read()).hexdigest() != digest:
                 raise ValueError(f"Caddy served different content for /{name}")
+
+
+def verify_backend(release, origin, commit):
+    if commit is None or not json.loads((release / "version.json").read_text()).get("requiresPdfReports"):
+        return
+    endpoint = site_origin(origin) + "/api/database/openapi.json"
+    with urlopen(Request(endpoint, headers={"Cache-Control": "no-cache"}), timeout=10) as result:
+        if result.geturl() != endpoint:
+            raise ValueError("The PDF backend check must use the configured Caddy origin")
+        paths = json.load(result).get("paths", {})
+    for path in ("/reports/shopping-list/{beer_id}/pdf", "/reports/finished-brews/pdf"):
+        content = paths.get(path, {}).get("get", {}).get("responses", {}).get("200", {}).get("content", {})
+        if "application/pdf" not in content:
+            raise ValueError("Deploy BeerDataStore with PDF reports before publishing this UI")
 
 
 def unpack(release):
@@ -123,6 +142,9 @@ def unpack(release):
             with archive.extractfile(member) as source, path.open("xb") as target:
                 shutil.copyfileobj(source, target)
             path.chmod(0o644)
+    for path in release.rglob("*"):
+        if path.is_dir():
+            path.chmod(0o755)
 
 
 def carry_static_assets(previous, release):
@@ -141,6 +163,9 @@ def carry_static_assets(previous, release):
                 raise ValueError(f"Different content at hashed static asset: {name}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
+        for parent in target.relative_to(release).parents:
+            if parent != PurePosixPath("."):
+                (release / parent).chmod(0o755)
         with tempfile.TemporaryDirectory(dir=target.parent) as temp:
             staged = Path(temp) / target.name
             shutil.copyfile(source, staged)
@@ -196,10 +221,36 @@ def active_release(root, releases):
 
 def remote(action, root_value, origin, revision):
     root, releases = deployment_paths(root_value)
-    active_release(root, releases)
-    releases.mkdir(mode=0o755, exist_ok=True)
+    if action != "bootstrap":
+        active_release(root, releases)
+    try:
+        releases.mkdir(mode=0o755)
+        releases.chmod(0o755)
+    except FileExistsError:
+        if not releases.is_dir():
+            raise
     with (releases / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if action == "bootstrap":
+            if root.exists() or root.is_symlink() or any(path.name != ".lock" for path in releases.iterdir()):
+                raise ValueError("Bootstrap requires an unused document root and release directory")
+            if not COMMIT.fullmatch(revision):
+                raise ValueError("Expected the full Git SHA")
+            release = Path(tempfile.mkdtemp(prefix=f"release-{revision}-", dir=releases))
+            try:
+                unpack(release)
+                verify_release(release, revision)
+                verify_backend(release, origin, revision)
+                release.chmod(0o755)
+                switch(root, release)
+                verify_served(release, origin, revision)
+            except BaseException:
+                if root.is_symlink() and root.readlink() == release:
+                    root.unlink()
+                shutil.rmtree(release)
+                raise
+            print(f"Serving {revision} ({release.name})")
+            return
         previous = active_release(root, releases)
         if action == "publish":
             if not COMMIT.fullmatch(revision):
@@ -217,6 +268,7 @@ def remote(action, root_value, origin, revision):
                 raise ValueError("Unexpected release symlink")
             commit = None if revision == "legacy" else revision.split("-")[1]
             verified_hashes(release, commit)
+        verify_backend(release, origin, commit)
         if previous is not None:
             previous_commit = None if previous.name == "legacy" else previous.name.split("-")[1]
             verified_hashes(previous, previous_commit)
@@ -242,13 +294,13 @@ def local(arguments):
         raise ValueError("Invalid SSH hostname/alias")
     if len(arguments) == 2 and arguments[0] == "--rollback":
         action, revision = "rollback", arguments[1]
-    elif not arguments:
-        action = "publish"
+    elif not arguments or arguments == ["--bootstrap"]:
+        action = "bootstrap" if arguments else "publish"
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain"]):
             raise ValueError("Publish requires a clean checkout")
     else:
-        raise ValueError("Usage: deploy-ui.py [--rollback <release-directory>]")
+        raise ValueError("Usage: deploy-ui.py [--bootstrap | --rollback <release-directory>]")
     command = shlex.join(["python3", "-c", Path(__file__).read_text(), action, root, origin, revision])
     if action == "rollback":
         subprocess.run(["ssh", "--", host, command], check=True)
@@ -271,7 +323,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGHUP, terminate)
     try:
-        if len(sys.argv) == 5 and sys.argv[1] in {"publish", "rollback"}:
+        if len(sys.argv) == 5 and sys.argv[1] in {"publish", "bootstrap", "rollback"}:
             remote(*sys.argv[1:])
         else:
             local(sys.argv[1:])

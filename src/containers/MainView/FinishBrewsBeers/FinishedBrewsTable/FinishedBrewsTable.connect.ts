@@ -1,3 +1,4 @@
+import type {FinishedBrewsReport} from '../../../../model/PdfReport';
 import {connect} from "react-redux";
 import {FinishedBrew, FinishedBrewCreatePayload} from "../../../../model/FinishedBrew";
 import {finishedBrewsTestData} from "../../../../model/finishedBrewsTestData";
@@ -8,6 +9,7 @@ import {withFinishedBrewCreateId} from '../../../../utils/finishedBrewCreateId';
 const mapStateToProps = (state: any) => ({
     brews: state.beerDataReducer.finishedBrews || finishedBrewsTestData,
     beers: state.beerDataReducer.beers || [],
+    finishedBrewsPdf: state.beerDataReducer.finishedBrewsPdf,
     savingFinishedBrewIds: state.beerDataReducer.savingFinishedBrewIds || [],
     finishedBrewUpdateErrors: state.beerDataReducer.finishedBrewUpdateErrors || {},
     isAddingFinishedBrew: Boolean(state.beerDataReducer.isAddingFinishedBrew),
@@ -22,8 +24,8 @@ const mapDispatchToProps = (dispatch: any) => ({
     onCreate: (brew: FinishedBrewCreatePayload) => {
         dispatch(BeerActions.addFinishedBrew(withFinishedBrewCreateId(brew)));
     },
-    exportPdf: (brews: FinishedBrew[]) => {
-        dispatch(BeerActions.generateFinishedBrewsPdf(brews));
+    exportPdf: (params: FinishedBrewsReport) => {
+        dispatch(BeerActions.generateFinishedBrewsPdf(params));
     },
     getFinishedBrews: (isFetching: boolean) => {
         dispatch(BeerActions.getFinishedBeers(isFetching));

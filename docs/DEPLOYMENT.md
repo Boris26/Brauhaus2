@@ -153,8 +153,16 @@ Use environment variables or external configuration where appropriate.
 
 `npm run build-deploy` builds and publishes the committed checkout. `npm run
 deploy` publishes an existing `build/` from that exact checkout. Set the SSH
-target alias in `BRAUHAUS_DEPLOY_HOST`, the canonical existing Caddy document root (for example `/srv/sites/braumeister`) in `BRAUHAUS_DEPLOY_ROOT`, and the HTTPS site origin reachable
+target alias in `BRAUHAUS_DEPLOY_HOST`, the canonical Caddy document root (for example `/srv/brauhaus-ui/current`) in `BRAUHAUS_DEPLOY_ROOT`, and the site origin reachable
 from the deploy host in `BRAUHAUS_DEPLOY_ORIGIN`.
+
+For an unused document root created by the BeerDataStore installer, set
+the WebStorm profile's first-run arguments to `-- --bootstrap` or run
+`npm run build-deploy -- --bootstrap`. The first publish checks the backend
+and verifies the served release. A failed bootstrap leaves the root
+available for retry. Subsequent releases use `npm run build-deploy`.
+Builds with server-side PDF export require both PDF routes in the
+BeerDataStore OpenAPI response through Caddy.
 
 The build writes `version.json` with the full Git SHA, display version,
 worktree status and SHA-256 digests of the static artifact. Publishing checks
@@ -178,6 +186,16 @@ The deployment verifies the uploaded artifact against its original manifest
 before adding those files and rejects different bytes at the same hashed path.
 Retained assets accumulate with releases. Account for them when sizing the
 release directory or planning cleanup.
+
+For manual cleanup, coordinate with the deployment user and hold the release
+directory's `.lock` throughout inspection and removal. Resolve the current
+document root and keep it along with the required rollback releases and
+`legacy` while that rollback is still needed. Before removing an inactive
+directory, verify its hashed assets against their copies in the active root.
+Remove only inactive release directories. Keep the inherited assets inside
+the active release so that previously opened tabs can still fetch their
+chunks. Cleanup of inherited assets requires a separate maintenance decision
+based on how long those tabs can remain open.
 
 Check that the existing Caddy instance serves the configured root and
 revalidates HTML, version metadata and the service worker. Hashed asset

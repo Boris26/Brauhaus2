@@ -1,3 +1,4 @@
+import type {FinishedBrewsReport, PdfExportState} from '../../../../model/PdfReport';
 import React from 'react';
 import { Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
@@ -23,7 +24,8 @@ interface FinishedBrewsTableProps {
     brews: FinishedBrew[];
     onSave: (brew: FinishedBrew) => void;
     onCreate: (brew: FinishedBrewCreatePayload) => void;
-    exportPdf: (brews: FinishedBrew[]) => void;
+    exportPdf: (params: FinishedBrewsReport) => void;
+    finishedBrewsPdf?: PdfExportState;
     getFinishedBrews: (isFetching: boolean) => void;
     beers: { id: string; name: string }[]; // id als string (UUID)
     onDelete: (id: string) => void;
@@ -121,11 +123,10 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
     };
 
     handleExportPdf = () => {
-        // Filter brews wie in render()
-        const { brews, exportPdf } = this.props;
-        const { filterYear, showOnlyActive, filterOutActive } = this.state;
-        const filteredBrews = this.filterBrewsByYearAndActive(brews, filterYear, showOnlyActive, filterOutActive);
-        exportPdf(filteredBrews);
+        const {exportPdf, finishedBrewsPdf} = this.props;
+        if (finishedBrewsPdf?.pending) return;
+        const {filterYear, showOnlyActive, filterOutActive} = this.state;
+        exportPdf({year: filterYear || undefined, active: showOnlyActive ? 'active' : filterOutActive ? 'inactive' : 'all'});
     };
 
     handleDelete = (id: string) => {
@@ -312,9 +313,14 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
             <ModalDialog type={DialogType.CONFIRM} open={Boolean(this.state.brewPendingDelete)} header="Sud löschen" content={`Soll ${this.state.brewPendingDelete?.name ?? 'dieser Sud'} endgültig gelöscht werden?`} onConfirm={this.confirmDelete} onCancel={() => this.setState({brewPendingDelete: undefined})} showCancelButton={true} actionsDisabled={Boolean(this.state.brewPendingDelete && this.props.deletingFinishedBrewIds.includes(this.state.brewPendingDelete.id))} />
             {this.state.measurementBeerId && <ManualMeasurementDialog open beerId={this.state.measurementBeerId} onClose={() => this.setState({measurementBeerId: undefined})} />}
             <PageLayout icon={<HistoryIcon />} title="Biere / Sudhistorie" subtitle="Abgeschlossene und laufende Sude im Überblick." scroll={false} contentClassName="finished-brews-page" actions={<>
-                <button className="brauhaus-button brauhaus-button-secondary" onClick={this.handleExportPdf}><PictureAsPdfIcon fontSize="small" /> PDF exportieren</button>
+                <button type="button" className="brauhaus-button brauhaus-button-secondary"
+                        disabled={this.props.finishedBrewsPdf?.pending} onClick={this.handleExportPdf}>
+                    <PictureAsPdfIcon fontSize="small" />
+                    {this.props.finishedBrewsPdf?.pending ? <span role="status">PDF wird erstellt …</span> : 'PDF exportieren'}
+                </button>
                 <button className="brauhaus-button brauhaus-button-primary" onClick={() => this.setState({newRowActive: true, newRowData: {id: createFinishedBrewId()}})}><AddIcon fontSize="small" /> Neuer Eintrag</button>
             </>}>
+                {this.props.finishedBrewsPdf?.error && <p role="alert">{this.props.finishedBrewsPdf.error}</p>}
                 {this.renderFilterControls(years)}
                 {this.renderNewBrewForm(beers)}
                 <div className="finished-brews-table-area">{this.renderTable(filteredBrews, beers)}</div>

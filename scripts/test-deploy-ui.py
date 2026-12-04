@@ -22,6 +22,65 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 class ArtifactTest(unittest.TestCase):
+    def test_bootstrap_rolls_back_until_http_and_pdf_contract_pass(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary) / "App"
+            parent.mkdir()
+            root = parent / "brauhaus"
+            releases = parent / ".brauhaus-releases"
+            paths = {}
+            files = {
+                "asset-manifest.json": b'{"entrypoints":["static/js/main.js"]}',
+                "index.html": b"initial",
+                "service-worker.js": b"worker",
+                "static/js/main.js": b"application",
+            }
+
+            class Handler(QuietHandler):
+                def do_GET(self):
+                    if self.path != "/api/database/openapi.json":
+                        return super().do_GET()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"paths": paths}).encode())
+
+            def artifact(directory):
+                for name, value in files.items():
+                    path = directory / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(value)
+                (directory / "version.json").write_text(json.dumps({
+                    "commit": COMMIT, "dirty": False, "requiresPdfReports": True,
+                    "files": {name: ui.hashlib.sha256(value).hexdigest() for name, value in files.items()},
+                }))
+
+            with ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=root)) as server:
+                thread = Thread(target=server.serve_forever)
+                thread.start()
+                origin = f"http://127.0.0.1:{server.server_port}"
+                try:
+                    with patch.object(ui, "unpack", artifact):
+                        with self.assertRaisesRegex(ValueError, "PDF reports"):
+                            ui.remote("bootstrap", str(root), origin, COMMIT)
+                        self.assertFalse(root.exists())
+                        self.assertEqual({path.name for path in releases.iterdir()}, {".lock"})
+                        for path in ("/reports/shopping-list/{beer_id}/pdf", "/reports/finished-brews/pdf"):
+                            paths[path] = {"get": {"responses": {"200": {"content": {"application/pdf": {}}}}}}
+                        with patch.object(ui, "verify_served", side_effect=ValueError("old HTTP response")):
+                            with self.assertRaisesRegex(ValueError, "old HTTP response"):
+                                ui.remote("bootstrap", str(root), origin, COMMIT)
+                        self.assertFalse(root.is_symlink())
+                        ui.remote("bootstrap", str(root), origin, COMMIT)
+                        self.assertTrue(root.is_symlink())
+                        with self.assertRaisesRegex(ValueError, "unused document root"):
+                            ui.remote("bootstrap", str(root), origin, COMMIT)
+                        with urlopen(origin) as response:
+                            self.assertEqual(response.read(), files["index.html"])
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_release_verify_http_failure_and_rollback_preserve_adjacent_data(self):
         with tempfile.TemporaryDirectory() as temporary:
             parent = Path(temporary) / "App"

@@ -1,3 +1,4 @@
+import type {FinishedBrewsReport, ShoppingListReport} from '../model/PdfReport';
 import {MashQuantities} from '../model/MashQuantities';
 import {Beer} from "../model/Beer";
 import {Views} from "../enums/eViews";
@@ -210,7 +211,7 @@ export namespace BeerActions {
 
     export interface GenerateFinishedBrewsPdf {
         readonly type: ActionTypes.GENERATE_FINISHED_BREWS_PDF;
-        payload: { finishedBrews: FinishedBrew[] };
+        payload: FinishedBrewsReport;
     }
 
     export interface GenerateFinishedBrewsPdfSuccess {
@@ -219,12 +220,12 @@ export namespace BeerActions {
 
     export interface GenerateFinishedBrewsPdfFailure {
         readonly type: ActionTypes.GENERATE_FINISHED_BREWS_PDF_FAILURE;
-        payload: { error: any };
+        payload: { error: string };
     }
 
     export interface GenerateShoppingListPdf {
         readonly type: ActionTypes.GENERATE_SHOPPING_LIST_PDF;
-        payload: { beer: Beer };
+        payload: ShoppingListReport;
     }
 
     export interface GenerateShoppingListPdfSuccess {
@@ -233,7 +234,7 @@ export namespace BeerActions {
 
     export interface GenerateShoppingListPdfFailure {
         readonly type: ActionTypes.GENERATE_SHOPPING_LIST_PDF_FAILURE;
-        payload: { error: any };
+        payload: { error: string };
     }
 
     export interface ImportBeer {
@@ -364,10 +365,10 @@ export namespace BeerActions {
         }
     }
 
-    export function generateFinishedBrewsPdf(finishedBrews: FinishedBrew[]): GenerateFinishedBrewsPdf {
+    export function generateFinishedBrewsPdf(params: FinishedBrewsReport): GenerateFinishedBrewsPdf {
         return {
             type: ActionTypes.GENERATE_FINISHED_BREWS_PDF,
-            payload: {finishedBrews}
+            payload: params
         };
     }
 
@@ -377,17 +378,17 @@ export namespace BeerActions {
         };
     }
 
-    export function generateFinishedBrewsPdfFailure(error: any): GenerateFinishedBrewsPdfFailure {
+    export function generateFinishedBrewsPdfFailure(error: string): GenerateFinishedBrewsPdfFailure {
         return {
             type: ActionTypes.GENERATE_FINISHED_BREWS_PDF_FAILURE,
             payload: {error}
         };
     }
 
-    export function generateShoppingListPdf(beer: Beer): GenerateShoppingListPdf {
+    export function generateShoppingListPdf(params: ShoppingListReport): GenerateShoppingListPdf {
         return {
             type: ActionTypes.GENERATE_SHOPPING_LIST_PDF,
-            payload: {beer}
+            payload: params
         };
     }
 
@@ -397,7 +398,7 @@ export namespace BeerActions {
         };
     }
 
-    export function generateShoppingListPdfFailure(error: any): GenerateShoppingListPdfFailure {
+    export function generateShoppingListPdfFailure(error: string): GenerateShoppingListPdfFailure {
         return {
             type: ActionTypes.GENERATE_SHOPPING_LIST_PDF_FAILURE,
             payload: {error}

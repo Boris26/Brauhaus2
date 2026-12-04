@@ -42,3 +42,24 @@ describe('FinishedBrewsTable measurement action', () => {
     expect(screen.queryByRole('button', {name: 'Messung für Test IPA erfassen'})).not.toBeInTheDocument();
   });
 });
+
+it('sends the visible report filters, blocks duplicate clicks and supports a retry after failure', () => {
+  const exportPdf = jest.fn();
+  const {rerender} = render(<FinishedBrewsTable {...props} exportPdf={exportPdf} />);
+  fireEvent.change(screen.getByLabelText('Jahr filtern:'), {target: {value: '2026'}});
+  fireEvent.click(screen.getByLabelText('Nur aktive anzeigen'));
+  fireEvent.click(screen.getByRole('button', {name: 'PDF exportieren'}));
+  expect(exportPdf).toHaveBeenLastCalledWith({year: '2026', active: 'active'});
+
+  rerender(<FinishedBrewsTable {...props} exportPdf={exportPdf} finishedBrewsPdf={{pending: true}} />);
+  const pending = screen.getByRole('button', {name: 'PDF wird erstellt …'});
+  expect(pending).toBeDisabled();
+  fireEvent.click(pending);
+  expect(exportPdf).toHaveBeenCalledTimes(1);
+
+  rerender(<FinishedBrewsTable {...props} exportPdf={exportPdf}
+                            finishedBrewsPdf={{pending: false, error: 'Das PDF konnte nicht erstellt werden.'}} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Das PDF konnte nicht erstellt werden.');
+  fireEvent.click(screen.getByRole('button', {name: 'PDF exportieren'}));
+  expect(exportPdf).toHaveBeenCalledTimes(2);
+});

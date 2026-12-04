@@ -8,7 +8,7 @@ Core dependencies observed in `package.json`:
 - Redux stack: `redux`, `@reduxjs/toolkit`, `react-redux`, `redux-observable`, `rxjs`, `redux-thunk`.
 - HTTP/realtime: `axios`, `socket.io-client`; local development proxy: `http-proxy-middleware` as a direct development dependency for CRA `src/setupProxy.js`.
 - UI: MUI v5 packages, Material UI v4 core, React Bootstrap/Bootstrap, Font Awesome, SimpleBar, react-switch, react-dial-knob, react-thermometer-component, Recharts, React Google Charts, Konva/react-konva, gantt-task-react.
-- PDF/export: `pdfmake`, `pdf-lib`, `file-saver`.
+- Exports: PDF generation in BeerDataStore, browser downloads in the UI. `file-saver` is used by other file exports.
 - Utilities: lodash, fuse.js.
 
 Needs verification: the app mixes Material UI v4 and MUI v5 packages, which can affect theming/bundle size.

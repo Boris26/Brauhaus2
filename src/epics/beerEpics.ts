@@ -1,3 +1,5 @@
+import {PdfReportRepository} from '../repositorys/PdfReportRepository';
+import {downloadPdf} from '../utils/downloadPdf';
 import { ofType } from 'redux-observable';
 import {of, from} from 'rxjs';
 import { catchError, concatMap, exhaustMap, groupBy, map, mergeMap, switchMap } from 'rxjs/operators';
@@ -6,9 +8,6 @@ import { BeerRepository } from '../repositorys/BeerRepository';
 import {Beer} from "../model/Beer";
 import { extractBeerErrorMessage, resolveSubmittedBeer } from "../utils/beerSubmission";
 import {FinishedBrew} from "../model/FinishedBrew";
-import { FinishedBrewListPdfStrategy } from '../utils/pdf/finishedBrewStrategy';
-import {PdfGenerator} from "../utils/pdf/PdfGenerator";
-import { BeerPdfStrategy } from '../utils/pdf/shoppingListPdfStrategy';
 import {FinishedBeerRepository} from "../repositorys/FinishedBeerRepository";
 import {getRecipeImportErrorMessage} from '../utils/recipeImport';
 import {lifecycleErrorMessage} from '../utils/brewLifecycle';
@@ -165,31 +164,36 @@ export const sendNewFinishedBeerEpic = (action$: any) =>
         )
     );
 
+const pdfErrorMessage = (error: unknown) =>
+    error instanceof Error ? error.message : 'Das PDF konnte nicht heruntergeladen werden.';
+
 export const generateFinishedBrewsPdfEpic = (action$: any) =>
-  action$.pipe(
-    ofType(BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF),
-    mergeMap((action: any) => {
-      const pdfGenerator = new PdfGenerator(new FinishedBrewListPdfStrategy());
-      return from(pdfGenerator.generatePdf(action.payload.finishedBrews, 'Fertig Gebraute'))
-        .pipe(
-          map(() => BeerActions.generateFinishedBrewsPdfSuccess()),
-          catchError((error) => of(BeerActions.generateFinishedBrewsPdfFailure(error)))
-        );
-    })
-  );
+    action$.pipe(
+        ofType(BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF),
+        exhaustMap((action: BeerActions.GenerateFinishedBrewsPdf) =>
+            from(PdfReportRepository.finishedBrews(action.payload)).pipe(
+                map(({blob, filename}) => {
+                    downloadPdf(blob, filename);
+                    return BeerActions.generateFinishedBrewsPdfSuccess();
+                }),
+                catchError(error => of(BeerActions.generateFinishedBrewsPdfFailure(pdfErrorMessage(error))))
+            )
+        )
+    );
 
 export const generateShoppingListPdfEpic = (action$: any) =>
-  action$.pipe(
-    ofType(BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF),
-    mergeMap((action: any) => {
-      const pdfGenerator = new PdfGenerator(new BeerPdfStrategy());
-      return from(pdfGenerator.generatePdf(action.payload.beer, action.payload.beer.name))
-        .pipe(
-          map(() => BeerActions.generateShoppingListPdfSuccess()),
-          catchError((error) => of(BeerActions.generateShoppingListPdfFailure(error)))
-        );
-    })
-  );
+    action$.pipe(
+        ofType(BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF),
+        exhaustMap((action: BeerActions.GenerateShoppingListPdf) =>
+            from(PdfReportRepository.shoppingList(action.payload)).pipe(
+                map(({blob, filename}) => {
+                    downloadPdf(blob, filename);
+                    return BeerActions.generateShoppingListPdfSuccess();
+                }),
+                catchError(error => of(BeerActions.generateShoppingListPdfFailure(pdfErrorMessage(error))))
+            )
+        )
+    );
 
 export const importBeerEpic = (aAction$: any) =>
     aAction$.pipe(

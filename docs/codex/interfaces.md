@@ -219,3 +219,7 @@ persistence, recovery identity and versioned archive contract. Existing local
 `elapsedTime` fields retain their meaning. No deployment or product database
 migration is performed. Target-Pi rendering, disk latency and real sensor behavior
 remain **Needs verification**.
+
+## PDF-Downloads
+
+`GET reports/shopping-list/{beer_id}/pdf` übergibt optional `volume` in Litern und `efficiency` in Prozent als Paar. `GET reports/finished-brews/pdf` akzeptiert das optionale Startjahr `year` und den Aktivfilter `active=all|active|inactive`. Beide Routen liegen unter `DatabaseURL` und liefern Attachments als `application/pdf`. [Migration und Messwerte](server-pdf-migration.md)

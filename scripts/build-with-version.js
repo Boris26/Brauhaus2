@@ -41,7 +41,13 @@ const result = spawnSync(process.platform === 'win32' ? 'node_modules/.bin/react
 if (script === 'build' && result.status === 0) {
   const build = process.env.BUILD_PATH || 'build';
   const unchanged = commit === git(['rev-parse', 'HEAD']) && git(['status', '--porcelain']) === '';
-  const metadata = { version: appVersion, commit, dirty: dirty || !unchanged, files: assetDigests(build) };
+  const metadata = {
+    version: appVersion,
+    commit,
+    dirty: dirty || !unchanged,
+    requiresPdfReports: true,
+    files: assetDigests(build),
+  };
   fs.writeFileSync(path.join(build, 'version.json'), JSON.stringify(metadata, null, 2) + '\n');
 }
 
