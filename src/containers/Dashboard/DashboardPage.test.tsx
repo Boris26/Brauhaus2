@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DashboardPage } from './DashboardPage';
 import { Beer } from '../../model/Beer';
 import { FinishedBrew } from '../../model/FinishedBrew';
+import { TriggerType } from '../../model/FermentationRecipeAction';
 import { eBrewState } from '../../enums/eBrewState';
 import { BrewingStatus, ProcessMode, ProcessPhase, ProcessState, WaitingFor } from '../../model/brewingStatus.types';
 
@@ -96,6 +97,25 @@ describe('DashboardPage', () => {
     fireEvent.keyDown(row, {key: 'Enter'});
     expect(openMeasurements).toHaveBeenCalledTimes(2);
     expect(openMeasurements).toHaveBeenLastCalledWith('finished-1');
+  });
+
+  it('rounds gram amounts for pending additional ingredients without changing their unit display', () => {
+    const brewWithPendingIngredient: FinishedBrew = {
+      ...brew,
+      fermentationActions: [{
+        actionId: 'action-1',
+        sourceType: 'ADDITIONAL_INGREDIENT',
+        name: 'Koriander',
+        amount: 100.38,
+        unit: 'GRAMS',
+        triggerType: TriggerType.MANUAL,
+        status: 'PENDING',
+      }],
+    };
+
+    renderDashboard({finishedBrews: [brewWithPendingIngredient]});
+
+    expect(screen.getByText(/100 GRAMS Koriander/)).toBeInTheDocument();
   });
 
   it('projects timed-step progress locally and accepts authoritative resync', () => {

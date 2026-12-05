@@ -37,7 +37,7 @@ describe('BeerRecipeScaler', () => {
             brewhouseEfficiency: BeerRecipeScaler.DEFAULT_PLANNED_BREWHOUSE_EFFICIENCY,
         });
 
-        expect(scaled.malts[0].quantity).toBe(8307.69);
+        expect(scaled.malts[0].quantity).toBeCloseTo(8307.692307692307, 10);
         expect(scaled.plannedVolume).toBe(30);
         expect(scaled.plannedBrewhouseEfficiency).toBe(52);
         expect(original.malts[0].quantity).toBe(6000);
@@ -67,5 +67,29 @@ describe('BeerRecipeScaler', () => {
     it('uses legacy reference fallbacks while no recipe is loaded yet', () => {
         expect(BeerRecipeScaler.getReferenceVolume(undefined)).toBe(10);
         expect(BeerRecipeScaler.getReferenceEfficiency(undefined)).toBe(52);
+    });
+
+    it('keeps full precision for all scaled ingredient quantities', () => {
+        const scaled = BeerRecipeScaler.scale({
+            beer: recipe({
+                referenceVolume: 10,
+                referenceBrewhouseEfficiency: 52,
+                malts: [{id: 'm1', quantity: 1505.775}],
+                wortBoiling: {totalTime: 60, hops: [{id: 'h1', quantity: 2509.62, usage: 'BOIL' as any}]},
+                fermentationMaturation: {
+                    fermentationTemperature: 20,
+                    carbonation: 5,
+                    yeast: [{id: 'y1', quantity: 50.19}],
+                },
+                additionalIngredients: [{id: 'a1', quantity: 83.655, unit: 'g', phase: AdditionalIngredientPhase.BOIL}],
+            }),
+            volume: 20,
+            brewhouseEfficiency: 52,
+        });
+
+        expect(scaled.malts[0].quantity).toBe(3011.55);
+        expect(scaled.wortBoiling.hops[0].quantity).toBe(5019.24);
+        expect(scaled.fermentationMaturation.yeast[0].quantity).toBe(100.38);
+        expect(scaled.additionalIngredients?.[0].quantity).toBe(167.31);
     });
 });

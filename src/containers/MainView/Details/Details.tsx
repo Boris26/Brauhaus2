@@ -3,6 +3,7 @@ import {Tab, Tabs} from '@mui/material';
 import './Details.css';
 import {Beer, FermentationSteps} from '../../../model/Beer';
 import {BeerRecipeScaler, scalingValues} from '../../../utils/BeerScaler/ScalingBeerRecipe';
+import {roundIngredientQuantityForDisplay} from '../../../utils/format/ingredientQuantity';
 
 interface DetailsProps {
     selectedBeer?: Beer;
@@ -107,7 +108,7 @@ export class Details extends React.Component<DetailsProps, DetailsState> {
     renderMalts() {
         const malts = this.props.selectedBeer?.malts || [];
         return <section className="recipe-section recipe-card"><h2>Schüttung</h2>{malts.length ? <ul className="ingredient-list">{malts.map((malt, index) =>
-            <li key={`${malt.id}-${index}`}><strong>{this.ingredientName(this.props.malts, malt.id, 'Zutat', malt.name)}</strong><span>{malt.quantity} g</span></li>)}</ul> : <p className="recipe-empty">Keine Malze hinterlegt.</p>}</section>;
+            <li key={`${malt.id}-${index}`}><strong>{this.ingredientName(this.props.malts, malt.id, 'Zutat', malt.name)}</strong><span>{roundIngredientQuantityForDisplay(malt.quantity, 'g')} g</span></li>)}</ul> : <p className="recipe-empty">Keine Malze hinterlegt.</p>}</section>;
     }
 
     renderBoiling() {
@@ -117,7 +118,7 @@ export class Details extends React.Component<DetailsProps, DetailsState> {
         return <section className="recipe-section recipe-card"><h2>Würzekochen</h2><dl className="recipe-data-grid recipe-data-grid--compact">
             <div className="recipe-data-item"><dt>Kochdauer</dt><dd>{beer.cookingTime} min</dd></div><div className="recipe-data-item"><dt>Zieltemperatur</dt><dd>{beer.cookingTemperatur} °C</dd></div>
         </dl><div className="recipe-subsection"><h3>Hopfengaben</h3>{hops.length ? <ul className="ingredient-list">{hops.map((hop, index) => <li key={`${hop.id}-${index}`}>
-            <strong>{this.ingredientName(this.props.hops, hop.id, 'Zutat', hop.name)}</strong><span>{[`${hop.quantity} g`, hop.additionTime != null ? `${hop.additionTime} min` : undefined, hop.usage].filter(Boolean).join(' · ')}</span>
+            <strong>{this.ingredientName(this.props.hops, hop.id, 'Zutat', hop.name)}</strong><span>{[`${roundIngredientQuantityForDisplay(hop.quantity, 'g')} g`, hop.additionTime != null ? `${hop.additionTime} min` : undefined, hop.usage].filter(Boolean).join(' · ')}</span>
         </li>)}</ul> : <p className="recipe-empty">Keine Hopfengaben hinterlegt.</p>}</div></section>;
     }
 
@@ -128,7 +129,7 @@ export class Details extends React.Component<DetailsProps, DetailsState> {
         return <section className="recipe-section recipe-card"><h2>Gärung &amp; Reifung</h2><dl className="recipe-data-grid recipe-data-grid--compact">
             <div className="recipe-data-item"><dt>Gärtemperatur</dt><dd>{fm.fermentationTemperature != null ? `${fm.fermentationTemperature} °C` : '—'}</dd></div><div className="recipe-data-item"><dt>Karbonisierung</dt><dd>{fm.carbonation ?? '—'}</dd></div>
         </dl><div className="recipe-subsection"><h3>Hefe</h3>{yeasts.length ? <ul className="ingredient-list">{yeasts.map((yeast, index) => <li key={`${yeast.id}-${index}`}>
-            <strong>{this.ingredientName(this.props.yeasts, yeast.id, 'Hefe', yeast.name)}</strong><span>{yeast.quantity}</span>
+            <strong>{this.ingredientName(this.props.yeasts, yeast.id, 'Hefe', yeast.name)}</strong><span>{roundIngredientQuantityForDisplay(yeast.quantity, 'g')} g</span>
         </li>)}</ul> : <p className="recipe-empty">Keine Hefe hinterlegt.</p>}</div></section>;
     }
 
