@@ -30,6 +30,7 @@ it('updates the thermal preview from the loaded settings and persists only on sa
         temperatureControlDefaults: {...saved, hysteresisWidth: 1},
     });
     render(<SettingsPage debug={false} setDebug={jest.fn()}/>);
+    fireEvent.click(await screen.findByText('Temperaturregelung'));
     const hysteresis = await screen.findByLabelText('Hysteresebreite');
     expect(hysteresis).toHaveValue(0.8);
     expect(screen.getByText('64.00 °C')).toBeInTheDocument();
