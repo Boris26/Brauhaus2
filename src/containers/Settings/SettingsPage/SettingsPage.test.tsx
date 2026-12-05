@@ -6,7 +6,7 @@ import { SettingsPage } from './SettingsPage';
 import { AudioRepository } from '../../../repositorys/AudioRepository';
 import { SoundType } from '../../../enums/eSoundType';
 import {AgitatorSettingsRepository} from '../../../repositorys/AgitatorSettingsRepository';
-import {PushService} from '../../../utils/pushService';
+import {getPermissionState, isPushSupported, PushService} from '../../../utils/pushService';
 import {OperationalSettingsRepository} from '../../../repositorys/OperationalSettingsRepository';
 import {FermentationNotificationSettingsRepository} from '../../../repositorys/FermentationNotificationSettingsRepository';
 
@@ -218,6 +218,38 @@ describe('Settings agitator defaults', () => {
         expect(screen.getByText(/extern geändert/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: 'Externe Werte übernehmen'}));
         expect(screen.getByDisplayValue('75')).toBeInTheDocument();
+    });
+});
+
+describe('Settings push feedback', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.mocked(isPushSupported).mockReturnValue(true);
+        jest.mocked(getPermissionState).mockReturnValue('granted');
+        mockedGetAgitatorSettings.mockResolvedValue({speed: 32, intervalOnMinutes: 2.5, intervalOffMinutes: 7});
+    });
+
+    it('waits for the browser subscription before enabling actions and preserves HTTP diagnostics', async () => {
+        const subscription = deferred<PushSubscription>();
+        mockedPushService.getSubscription.mockReturnValue(subscription.promise);
+        mockedPushService.sendTestNotification.mockRejectedValueOnce(Object.assign(
+            new Error('Request failed with status code 503'),
+            {isAxiosError: true, code: 'ERR_BAD_RESPONSE', response: {status: 503}},
+        ));
+        renderSettings(false, jest.fn(), 'notifications');
+        const test = screen.getByRole('button', {name: 'Testnachricht senden'});
+        expect(test).toBeDisabled();
+        expect(screen.getByRole('button', {name: /aktivieren/})).toBeDisabled();
+        expect(screen.getByText('Wird geprüft…')).toBeVisible();
+
+        await act(async () => subscription.resolve({} as PushSubscription));
+        expect(test).toBeEnabled();
+        fireEvent.click(test);
+        expect(await screen.findByRole('alert')).toHaveTextContent('Der Push-Dienst ist momentan nicht verfügbar (HTTP 503).');
+        fireEvent.click(screen.getByText('Technische Details'));
+        expect(screen.getByText(/Request failed with status code 503/)).toBeVisible();
+        expect(test).toBeEnabled();
+        expect(mockedPushService.getSubscription).toHaveBeenCalledTimes(1);
     });
 });
 

@@ -5,7 +5,7 @@ import type {ThermalModelStatus} from '../../../model/ThermalForecast';
 
 export const ThermalModelSummary = ({model}: {model: ThermalModelStatus}) => {
     const [download, setDownload] = useState<'idle' | 'loading' | 'error'>('idle');
-    return <details className="settings-model settings-stack">
+    return <details className="settings-model settings-card-surface">
         <summary>Thermisches Anlagenmodell</summary>
         {Object.entries(model.rampSegmentsByContext).map(([context, count]) => <p key={context}>
             {context === 'WATER_HEATING' ? 'Wasser aufheizen' : 'Maische aufheizen'} · {count} aktuelle Messfenster</p>)}

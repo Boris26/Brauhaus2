@@ -19,18 +19,19 @@ interface Entry {
     description: string;
     icon: SvgIconComponent;
     wide?: boolean;
+    separateCards?: boolean;
 }
 
 export const settingsNavigation: {title: string; entries: Entry[]}[] = [
     {title: 'Allgemein', entries: [
         {id: 'appearance', title: 'Oberfläche', description: 'Darstellung und Funktionsumfang dieses Browsers.', icon: PaletteOutlined},
-        {id: 'notifications', title: 'Benachrichtigungen', description: 'Systemmeldungen und Push-Hinweise aus der Brausteuerung.', icon: NotificationsNoneOutlined},
+        {id: 'notifications', title: 'Benachrichtigungen', description: 'Systemmeldungen und Push-Hinweise aus der Brausteuerung.', icon: NotificationsNoneOutlined, separateCards: true},
     ]},
     {title: 'Brauanlage', entries: [
         {id: 'status', title: 'Systemstatus', description: 'Verbindung und Live-Diagnose der Brausteuerung.', icon: SensorsOutlined},
-        {id: 'temperatureControl', title: 'Temperaturregelung', description: 'Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.', icon: ThermostatOutlined, wide: true},
-        {id: 'sensors', title: 'Temperatursensoren', description: 'Messwerte prüfen und Prozess- sowie Umgebungssensor zuordnen.', icon: DeviceThermostatOutlined},
-        {id: 'calibration', title: 'Temperaturkalibrierung', description: 'Wasser ohne Rezept vermessen und Heizzyklen auswerten.', icon: ScienceOutlined, wide: true},
+        {id: 'temperatureControl', title: 'Temperaturregelung', description: 'Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.', icon: ThermostatOutlined, wide: true, separateCards: true},
+        {id: 'sensors', title: 'Temperatursensoren', description: 'Messwerte prüfen und Prozess- sowie Umgebungssensor zuordnen.', icon: DeviceThermostatOutlined, separateCards: true},
+        {id: 'calibration', title: 'Temperaturkalibrierung', description: 'Wasser ohne Rezept vermessen und Heizzyklen auswerten.', icon: ScienceOutlined, wide: true, separateCards: true},
         {id: 'waterFilling', title: 'Wasserfüllung', description: 'Durchflusssensor und Impulszählung der automatischen Wasserfüllung.', icon: WaterDropOutlined},
         {id: 'agitator', title: 'Rührwerk', description: 'Persistente Standardwerte der Brausteuerung.', icon: PrecisionManufacturingOutlined},
         {id: 'safety', title: 'Sicherheit', description: 'Überwachung der Heizung und Zeitgrenzen im Brauprozess.', icon: HealthAndSafetyOutlined},

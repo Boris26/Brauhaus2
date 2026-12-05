@@ -1,5 +1,6 @@
 import React, {useMemo, useState} from 'react';
 import {CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
+import {SettingsCard} from '../components/SettingsSection';
 import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNumberField';
 
 export const thermalContexts = {
@@ -35,8 +36,7 @@ export const TemperatureControlPreview = React.memo(({draft}: {draft: Record<str
     const holding = context.endsWith('HoldingLead');
     const model = useMemo(() => valid ? temperaturePreview(targetValue, width, lead, holding) : undefined,
         [targetValue, width, lead, holding, valid]);
-    return <section className="settings-stack" aria-label="Vorschau der Temperaturregelung">
-        <h3>Schematische Vorschau</h3>
+    return <SettingsCard title="Schematische Vorschau">
         <p className="setting-description">Die Beispielkurve zeigt Schaltgrenzen und Nachlauf. Sie ändert keinen Prozesssollwert.</p>
         <div className="settings-fields settings-preview-fields">
             <label className="settings-select-field">Regelungskontext <select className="settings-select" value={context} onChange={event => setContext(event.target.value as Context)}>
@@ -71,5 +71,5 @@ export const TemperatureControlPreview = React.memo(({draft}: {draft: Record<str
         </ul>
         {model && lead + width >= 2 && <p className="settings-warning">Ein großer Vorlauf oder ein breites Schaltband kann die Temperatur beim Halten deutlich unter das Soll sinken lassen.</p>}
         {!model && <p role="status">Für die Vorschau gültige Zahlen für Sollwert, Hysterese und Vorlauf eingeben.</p>}
-    </section>;
+    </SettingsCard>;
 });

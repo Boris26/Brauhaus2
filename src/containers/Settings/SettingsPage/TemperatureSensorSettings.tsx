@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {SensorCandidate, SensorSetupMode, TemperatureSensorRole, TemperatureSensorsSnapshot, sensorSetupActive} from '../../../model/TemperatureSensors';
 import {TemperatureSensorsRepository} from '../../../repositorys/TemperatureSensorsRepository';
 import {formatTemperature, getTemperatureSensorHealthMessage} from '../../../utils/temperatureSensor';
-import {SettingsActionBar, SettingsFieldGroup} from '../components/SettingsSection';
+import {SettingsActionBar, SettingsCard} from '../components/SettingsSection';
 import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNumberField';
 
 const problems: Record<string, string> = {
@@ -22,14 +22,23 @@ const problems: Record<string, string> = {
 const time = (value: string | null) => value && Number.isFinite(Date.parse(value))
     ? new Date(value).toLocaleString('de-DE') : '–';
 
-const RoleStatus = ({title, role, connected}: {title: string; role: TemperatureSensorRole; connected: boolean}) =>
-    <dl className="settings-metrics sensor-metrics" aria-label={title}>
-        <div><dt>{title}</dt><dd>{connected ? getTemperatureSensorHealthMessage(role.health) : 'Status veraltet'}</dd></div>
-        <div><dt>ID</dt><dd>{role.sensorId ?? '—'}</dd></div>
-        <div><dt>Aktuelle Temperatur</dt><dd>{formatTemperature(connected && role.health === 'OK' ? role.current : null)}</dd></div>
-        {Number.isFinite(role.readingIntervalSeconds) && <div><dt>Messintervall</dt><dd>{role.readingIntervalSeconds} s</dd></div>}
-        <div><dt>Letzte gültige Messung</dt><dd>{time(role.lastValidAt)}</dd></div>
-    </dl>;
+const RoleStatus = ({title, role, connected}: {title: string; role: TemperatureSensorRole; connected: boolean}) => {
+    const current = connected && role.health === 'OK' ? role.current : null;
+    return <SettingsCard title={title}>
+        <p className="settings-sensor-temperature">
+            <strong>{formatTemperature(current)}</strong>
+            <span>Aktuelle Temperatur</span>
+        </p>
+        <p className={`settings-sensor-health${connected && role.health === 'OK' ? ' settings-sensor-health--ok' : ''}`}>
+            {connected ? getTemperatureSensorHealthMessage(role.health) : 'Status veraltet'}
+        </p>
+        <dl className="settings-facts">
+            <div><dt>Sensor-ID</dt><dd className="settings-sensor-id">{role.sensorId ?? '—'}</dd></div>
+            {Number.isFinite(role.readingIntervalSeconds) && <div><dt>Messintervall</dt><dd>{role.readingIntervalSeconds} s</dd></div>}
+            <div><dt>Letzte gültige Messung</dt><dd>{time(role.lastValidAt)}</dd></div>
+        </dl>
+    </SettingsCard>;
+};
 
 const Candidate = ({title, candidate}: {title: string; candidate: SensorCandidate}) =>
     <p>{title} {candidate.sensorId} · {formatTemperature(candidate.current)} · {time(candidate.measuredAt)}</p>;
@@ -83,62 +92,69 @@ export const TemperatureSensorSettings = ({snapshot, connected, onStatusChange}:
         }
     };
 
-    return <div className="sensor-role-settings settings-stack">
-        <SettingsFieldGroup title="Aktuelle Messwerte">
-        <div className="settings-fields">
-        <RoleStatus title="Prozesssensor" role={current.process} connected={connected}/>
-        <RoleStatus title="Umgebungssensor" role={current.ambient} connected={connected}/>
+    return <div className="settings-card-stack">
+        <div className="settings-cards-pair">
+            <RoleStatus title="Prozesssensor" role={current.process} connected={connected}/>
+            <RoleStatus title="Umgebungssensor" role={current.ambient} connected={connected}/>
         </div>
-        </SettingsFieldGroup>
         {connected && settings.ambientEnabled && current.ambient.health !== 'OK' &&
-            <p role="status">Die Umgebungsmessung fehlt. Mit funktionsfähigem Prozesssensor kann weiter gebraut und kalibriert werden.</p>}
-        <SettingsFieldGroup title="Messkonfiguration">
-        <label className="settings-checks"><input type="checkbox" checked={enabled} disabled={!editable} onChange={event => setEnabledDraft(event.target.checked)}/> Umgebungssensor vorhanden</label>
-        <SettingsNumberField label="Messintervall des Umgebungssensors" unit="s" step={1} min={5} max={3600}
-            value={interval} disabled={!editable || !enabled} invalid={!intervalValid} onChange={setIntervalDraft}/>
-        {confirmedLegacy && <p>Beim Speichern wird der bisherige Prozesssensor {confirmedLegacy} für diese Rolle festgehalten.</p>}
-        <SettingsActionBar dirty={dirty}>
-            <button type="button" className="settings-secondary" disabled={!editable || !dirty} onClick={() => {
-                setEnabledDraft(undefined);
-                setIntervalDraft(undefined);
-                setError('');
-            }}>Änderungen verwerfen</button>
-            <button type="button" className="settings-primary" disabled={!editable || !intervalValid || !dirty}
-            onClick={() => void send('save', () => TemperatureSensorsRepository.configure(enabled, Number(interval), confirmedLegacy))}>Sensorkonfiguration speichern</button>
-        </SettingsActionBar>
-        </SettingsFieldGroup>
-        {!active && <>
-            <label className="settings-select-field">Zuordnung <select className="settings-select" value={mode} disabled={!editable} onChange={event => setMode(event.target.value as SensorSetupMode)}>
-                <option value="SINGLE">Prozesssensor einzeln zuordnen</option>
-                {settings.ambientEnabled && <option value="PAIR">Beide Sensoren zuordnen</option>}
-                {settings.ambientEnabled && settings.ambientSensorId && <option value="PROCESS">Prozesssensor im Paar austauschen</option>}
-                {settings.ambientEnabled && current.process.sensorId && <option value="AMBIENT">Umgebungssensor austauschen</option>}
-            </select></label>
-            <button type="button" className="settings-secondary" disabled={!editable}
-                onClick={() => void send('start', () => TemperatureSensorsRepository.start(mode))}>Sensorinitialisierung starten</button>
-            {setup?.phase === 'COMPLETED' && <p role="status">Sensorrollen gespeichert. Der Controller prüft die Prozessmessung erneut.</p>}
-            {setup?.phase === 'ABORTED' && <p role="status">Initialisierung abgebrochen. Die gespeicherten Rollen gelten weiter.</p>}
-        </>}
-        {active && <section aria-label="Sensorinitialisierung">
-            {setup.phase === 'WAIT_DISCONNECT' && <p>Prozesssensor abziehen. Den Umgebungssensor angeschlossen lassen.</p>}
-            {setup.phase === 'WAIT_CONNECT' && <p>{setup.mode === 'SINGLE'
-                ? 'Nur den vorgesehenen Prozesssensor anschließen. Weitere Sensoren für die Prüfung trennen.'
-                : 'Prozesssensor wieder anschließen. Den Umgebungssensor angeschlossen lassen.'}</p>}
-            {(setup.phase === 'WAIT_DISCONNECT' || setup.phase === 'WAIT_CONNECT') &&
-                <button type="button" className="settings-primary" disabled={!connected || !!action}
-                    onClick={() => void send('scan', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'scan'))}>
-                    {setup.phase === 'WAIT_DISCONNECT' ? 'Prozesssensor ist abgezogen' : 'Prozesssensor ist angeschlossen'}</button>}
-            {(setup.phase === 'SCAN_AMBIENT' || setup.phase === 'SCAN_PROCESS' || setup.phase === 'VERIFY') &&
-                <p role="status">Controller prüft den Bus · {setup.stableScans} von {setup.requiredScans} stabilen Scans</p>}
-            {setup.ambient && <Candidate title="Umgebungssensor" candidate={setup.ambient}/>}
-            {setup.process && <Candidate title="Prozesssensor" candidate={setup.process}/>}
-            {setup.phase === 'REVIEW' && <button type="button" className="settings-primary" disabled={!connected || !!action}
-                onClick={() => void send('confirm', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'confirm'))}>Zuordnung bestätigen</button>}
-            <button type="button" className="settings-secondary" disabled={!!action}
-                onClick={() => void send('abort', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'abort'))}>Initialisierung abbrechen</button>
-            {!connected && <p role="status">Verbindung unterbrochen. Der Controller hält die Heizsperre bis zum Abbruch oder Zeitlimit aufrecht.</p>}
-        </section>}
-        {setup?.issue && <p role="alert">{problems[setup.issue] ?? 'Sensorprüfung fehlgeschlagen.'}</p>}
+            <p className="settings-warning" role="status">Die Umgebungsmessung fehlt. Mit funktionsfähigem Prozesssensor kann weiter gebraut und kalibriert werden.</p>}
+        <div className="settings-cards-pair">
+            <SettingsCard title="Messkonfiguration">
+                <label className="settings-checks">
+                    <input type="checkbox" checked={enabled} disabled={!editable} onChange={event => setEnabledDraft(event.target.checked)}/>
+                    Umgebungssensor vorhanden
+                </label>
+                <SettingsNumberField label="Messintervall des Umgebungssensors" unit="s" step={1} min={5} max={3600}
+                    value={interval} disabled={!editable || !enabled} invalid={!intervalValid} onChange={setIntervalDraft}/>
+                {confirmedLegacy && <p>Beim Speichern wird der bisherige Prozesssensor {confirmedLegacy} für diese Rolle festgehalten.</p>}
+                <SettingsActionBar dirty={dirty}>
+                    <button type="button" className="settings-secondary" disabled={!editable || !dirty} onClick={() => {
+                        setEnabledDraft(undefined);
+                        setIntervalDraft(undefined);
+                        setError('');
+                    }}>Änderungen verwerfen</button>
+                    <button type="button" className="settings-primary" disabled={!editable || !intervalValid || !dirty}
+                        onClick={() => void send('save', () => TemperatureSensorsRepository.configure(enabled, Number(interval), confirmedLegacy))}>Sensorkonfiguration speichern</button>
+                </SettingsActionBar>
+            </SettingsCard>
+            <SettingsCard title="Sensorzuordnung">
+                {!active && <>
+                    <label className="settings-select-field settings-card-select">Zuordnung <select className="settings-select" value={mode} disabled={!editable} onChange={event => setMode(event.target.value as SensorSetupMode)}>
+                        <option value="SINGLE">Prozesssensor einzeln zuordnen</option>
+                        {settings.ambientEnabled && <option value="PAIR">Beide Sensoren zuordnen</option>}
+                        {settings.ambientEnabled && settings.ambientSensorId && <option value="PROCESS">Prozesssensor im Paar austauschen</option>}
+                        {settings.ambientEnabled && current.process.sensorId && <option value="AMBIENT">Umgebungssensor austauschen</option>}
+                    </select></label>
+                    <div className="settings-actions">
+                        <button type="button" className="settings-secondary" disabled={!editable}
+                            onClick={() => void send('start', () => TemperatureSensorsRepository.start(mode))}>Sensorinitialisierung starten</button>
+                    </div>
+                    {setup?.phase === 'COMPLETED' && <p role="status">Sensorrollen gespeichert. Der Controller prüft die Prozessmessung erneut.</p>}
+                    {setup?.phase === 'ABORTED' && <p role="status">Initialisierung abgebrochen. Die gespeicherten Rollen gelten weiter.</p>}
+                </>}
+                {active && <section className="settings-stack" aria-label="Sensorinitialisierung">
+                    {setup.phase === 'WAIT_DISCONNECT' && <p>Prozesssensor abziehen. Den Umgebungssensor angeschlossen lassen.</p>}
+                    {setup.phase === 'WAIT_CONNECT' && <p>{setup.mode === 'SINGLE'
+                        ? 'Nur den vorgesehenen Prozesssensor anschließen. Weitere Sensoren für die Prüfung trennen.'
+                        : 'Prozesssensor wieder anschließen. Den Umgebungssensor angeschlossen lassen.'}</p>}
+                    {(setup.phase === 'WAIT_DISCONNECT' || setup.phase === 'WAIT_CONNECT') &&
+                        <button type="button" className="settings-primary" disabled={!connected || !!action}
+                            onClick={() => void send('scan', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'scan'))}>
+                            {setup.phase === 'WAIT_DISCONNECT' ? 'Prozesssensor ist abgezogen' : 'Prozesssensor ist angeschlossen'}</button>}
+                    {(setup.phase === 'SCAN_AMBIENT' || setup.phase === 'SCAN_PROCESS' || setup.phase === 'VERIFY') &&
+                        <p role="status">Controller prüft den Bus · {setup.stableScans} von {setup.requiredScans} stabilen Scans</p>}
+                    {setup.ambient && <Candidate title="Umgebungssensor" candidate={setup.ambient}/>}
+                    {setup.process && <Candidate title="Prozesssensor" candidate={setup.process}/>}
+                    {setup.phase === 'REVIEW' && <button type="button" className="settings-primary" disabled={!connected || !!action}
+                        onClick={() => void send('confirm', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'confirm'))}>Zuordnung bestätigen</button>}
+                    <button type="button" className="settings-secondary" disabled={!!action}
+                        onClick={() => void send('abort', () => TemperatureSensorsRepository.advance(setup.id, setup.revision, 'abort'))}>Initialisierung abbrechen</button>
+                    {!connected && <p role="status">Verbindung unterbrochen. Der Controller hält die Heizsperre bis zum Abbruch oder Zeitlimit aufrecht.</p>}
+                </section>}
+                {setup?.issue && <p role="alert">{problems[setup.issue] ?? 'Sensorprüfung fehlgeschlagen.'}</p>}
+            </SettingsCard>
+        </div>
         {error && <p className="settings-error" role="alert">{error}</p>}
     </div>;
 };

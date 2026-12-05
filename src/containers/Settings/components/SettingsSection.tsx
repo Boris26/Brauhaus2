@@ -21,8 +21,8 @@ export function SettingsStatusIndicator({status, compact = false}: {status: Sett
     </span>;
 }
 
-export function SettingsSection({title, description, statuses, children}: {
-    title: string; description: string; statuses: SettingsStatus[]; children: React.ReactNode;
+export function SettingsSection({title, description, statuses, children, separateCards = false}: {
+    title: string; description: string; statuses: SettingsStatus[]; children: React.ReactNode; separateCards?: boolean;
 }) {
     const headingId = useId();
     return <section className="settings-section" aria-labelledby={headingId}>
@@ -36,7 +36,17 @@ export function SettingsSection({title, description, statuses, children}: {
                     <SettingsStatusIndicator key={status} status={status}/>)}
             </div>
         </header>
-        <div className="settings-section-body">{children}</div>
+        <div className={`settings-section-body${separateCards ? ' settings-section-body--cards' : ' settings-card-surface'}`}>{children}</div>
+    </section>;
+}
+
+export function SettingsCard({title, className = '', children}: {
+    title: string; className?: string; children: React.ReactNode;
+}) {
+    const headingId = useId();
+    return <section className={`settings-card-surface settings-card ${className}`.trim()} aria-labelledby={headingId}>
+        <h2 id={headingId}>{title}</h2>
+        {children}
     </section>;
 }
 

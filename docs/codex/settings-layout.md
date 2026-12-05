@@ -35,9 +35,19 @@ Wasserfüllung speichert `pulsesPerLiter` und `sensorStartDelaySeconds` gemeinsa
 
 ## Responsive Darstellung
 
-Desktop-Navigation ist 252 px breit und im Icon-Modus 62 px. Sie animiert über 180 ms mit Berücksichtigung von `prefers-reduced-motion`. Die Desktop-Präferenz liegt unter `brauhaus.settingsNavigationCollapsed` im Local Storage. Tablet startet kompakt und merkt das Umschalten für die laufende Ansicht. Mobil öffnet der Hamburger die Kategorien über dem Inhaltsbereich. Escape stellt den Fokus auf den Hamburger zurück. Nach einer Auswahl schließt der Drawer, und die Bereichsüberschrift erhält den Fokus. Navigation und Inhalt haben unabhängige Scrollbereiche. Kurze Formulare bleiben auf 800 px begrenzt, Chart-Bereiche nutzen bis zu 1360 px.
+Desktop-Navigation ist 252 px breit und im Icon-Modus 62 px. Sie animiert über 180 ms mit Berücksichtigung von `prefers-reduced-motion`. Die Desktop-Präferenz liegt unter `brauhaus.settingsNavigationCollapsed` im Local Storage. Tablet startet kompakt und merkt das Umschalten für die laufende Ansicht. Mobil öffnet der Hamburger die Kategorien über dem Inhaltsbereich. Escape stellt den Fokus auf den Hamburger zurück. Nach einer Auswahl schließt der Drawer, und die Bereichsüberschrift erhält den Fokus. Navigation und Inhalt haben unabhängige Scrollbereiche. Der Inhaltsbereich richtet alle Titel links aus. Einfache Seiten nutzen bis zu 1200 px, Chart-Bereiche bis zu 1600 px.
 
 Der Browser verwendet auf Mobilgeräten die Gerätebreite mit normaler Initialskalierung. Die bestehenden vier mobilen Hauptnavigationseinträge passen bei den geprüften Breiten vollständig in die Leiste.
+
+### Layout der Inhaltsseiten
+
+`SettingsCard` bündelt Überschrift und Inhalt in einer gemeinsamen Kartenoberfläche. Temperatursensoren zeigen zwei Sensorkarten sowie separate Karten für Messkonfiguration und Zuordnung. Temperaturregelung verteilt die sichtbare Breite ungefähr im Verhältnis 45:55 auf Einstellungen und Vorschau. Die Aktionsleiste steht vor den Formularkarten im normalen Dokumentfluss.
+
+Die Temperaturkalibrierung zeigt Parameter, Controller-Freigabe und den aktuellen Status. Der Hinweis am Startknopf beruht auf den bestehenden Startbedingungen. Messkurven und Auswertung erscheinen bei vorliegenden Daten in einer eigenen Karte. Systemmeldungen und Push belegen eigene Karten. HTTP-Fehler werden mit dem tatsächlichen Status angezeigt. Aufklappbare technische Details enthalten den ursprünglichen Fehlertext.
+
+Die Folgeoptimierung wurde gegenüber `aade13d` in Chromium bei 100 % geprüft. Die vier Seiten wurden bei 1920 × 1080, 1600 × 900, 1366 × 768 und 1024 × 768 in beiden Sidebar-Zuständen sowie bei 390 × 844 mit mobilem Drawer aufgenommen. Die Titel stehen pro Ansichtsgröße an derselben Kante. Die Prüfungen bestätigen fehlenden horizontalen Überlauf, stabile Chart-Instanzen und identische Settings-Abfragen beim Sidebar-Wechsel. Der Produktionsbuild sowie die TypeScript-Prüfung sind erfolgreich. Im gezielten Jest-Lauf bestehen 96 Tests. Die fünf fehlschlagenden Tests wurden bereits auf dem Ausgangsstand beobachtet.
+
+Das initiale `/settings` lädt 284.354 statt 283.129 gzip-Bytes. Temperaturregelung und Kalibrierung bleiben separat geladen. Das Vergleichsarchiv enthält 79 Screenshots und die Prüfprotokolle unter `/workspace/shared/downloads/settings-inhaltsseiten.zip`.
 
 ## Visuelle Abnahme
 

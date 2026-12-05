@@ -24,6 +24,7 @@ import {AgitatorDraft, AgitatorSettingsSection} from '../Sections/AgitatorSettin
 import {OperationalSection} from '../Sections/OperationalSection';
 import {SoundTests} from '../Sections/SoundTests';
 import {invalidOperationalNumber} from '../state/operationalFields';
+import {formatPushError, PushFeedback, PushSubscriptionState} from '../state/pushFeedback';
 import {getSettingsArea, isSettingsPath, settingsPaths, SettingsArea} from '../../../utils/settingsRoutes';
 import {pushAppPath} from '../../../utils/viewRoutes';
 import {confirmLeavingSettings, registerSettingsLeaveGuard} from '../../../utils/settingsLeaveGuard';
@@ -56,9 +57,9 @@ interface SettingsPageState {
     statusMessage: string | null;
     pushSupported: boolean;
     pushPermission: NotificationPermission;
-    pushSubscribed: boolean;
+    pushSubscription: PushSubscriptionState;
     pushLoading: boolean;
-    pushError: string | null;
+    pushError: PushFeedback | null;
     soundPlaying: SoundType | null;
     soundError: string | null;
     agitatorSettings?: AgitatorSettings;
@@ -90,6 +91,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     constructor(props: SettingsPageProps) {
         super(props);
 
+        const pushSupported = isPushSupported();
         this.state = {
             area: getSettingsArea(window.location.pathname),
             formStatuses: {},
@@ -97,9 +99,9 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             notificationsEnabled: false,
             temperatureUnit: 'celsius',
             statusMessage: null,
-            pushSupported: isPushSupported(),
+            pushSupported,
             pushPermission: getPermissionState(),
-            pushSubscribed: false,
+            pushSubscription: pushSupported ? 'checking' : 'unknown',
             pushLoading: false,
             pushError: null,
             soundPlaying: null,
@@ -508,34 +510,28 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             this.setStateWhileMounted({
                 pushSupported: false,
                 pushPermission: getPermissionState(),
-                pushSubscribed: false,
+                pushSubscription: 'unknown',
             });
             return;
         }
 
+        this.setStateWhileMounted({pushSupported, pushSubscription: 'checking'});
         try {
             const subscription = await PushService.getSubscription();
             this.setStateWhileMounted({
                 pushSupported,
                 pushPermission: getPermissionState(),
-                pushSubscribed: Boolean(subscription),
+                pushSubscription: subscription ? 'subscribed' : 'unsubscribed',
                 pushError: null,
             });
         } catch (error) {
             this.setStateWhileMounted({
                 pushSupported,
                 pushPermission: getPermissionState(),
-                pushSubscribed: false,
-                pushError: this.formatPushError(error),
+                pushSubscription: 'unknown',
+                pushError: formatPushError(error),
             });
         }
-    };
-
-    formatPushError = (error: unknown): string => {
-        if (error instanceof Error) {
-            return error.message;
-        }
-        return 'Push-Benachrichtigungen konnten nicht aktualisiert werden.';
     };
 
     get permissionLabel(): string {
@@ -550,9 +546,10 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     }
 
     handlePushToggle = async () => {
+        const unsubscribing = this.state.pushSubscription === 'subscribed';
         this.setState({ pushLoading: true, pushError: null, statusMessage: null });
         try {
-            if (this.state.pushSubscribed) {
+            if (unsubscribing) {
                 await PushService.unsubscribe();
                 this.setStateWhileMounted({ statusMessage: 'Push-Benachrichtigungen deaktiviert.' });
             } else {
@@ -561,8 +558,9 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             }
             if (this.isMountedComponent) await this.refreshPushState();
         } catch (error) {
+            if (unsubscribing && this.isMountedComponent) await this.refreshPushState();
             this.setStateWhileMounted({
-                pushError: this.formatPushError(error),
+                pushError: formatPushError(error),
                 pushPermission: getPermissionState(),
             });
         } finally {
@@ -576,7 +574,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             await PushService.sendTestNotification();
             this.setStateWhileMounted({ statusMessage: 'Testnachricht wurde an den Controller übergeben.' });
         } catch (error) {
-            this.setStateWhileMounted({ pushError: this.formatPushError(error) });
+            this.setStateWhileMounted({ pushError: formatPushError(error) });
         } finally {
             this.setStateWhileMounted({ pushLoading: false });
         }
@@ -696,7 +694,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         ];
         const statuses: Partial<Record<SettingsArea, SettingsStatus[]>> = {
             status: [socketConnected ? 'ready' : 'unavailable'],
-            notifications: [!state.pushSupported ? 'unsupported' : state.pushError ? 'error' : state.pushLoading ? 'loading' : 'ready'],
+            notifications: [!state.pushSupported ? 'unsupported' : state.pushError ? 'error' : state.pushLoading || state.pushSubscription === 'checking' ? 'loading' : 'ready'],
             temperatureControl: sectionStatuses('temperatureControl'),
             calibration: [calibrationStatus, ...(calibration && !calibrationTerminal(calibration.phase) ? ['active' as const] : [])],
             sensors: [sensorStatus],
@@ -725,9 +723,9 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                         return <AppearanceSettings temperatureUnit={state.temperatureUnit} changeUnit={this.handleTemperatureUnitChange} changeMode={this.handleUiModeChange}/>;
                     case 'notifications':
                         return <NotificationSettings notificationsEnabled={state.notificationsEnabled} changeNotifications={this.handleNotificationChange}
-                            pushSubscribed={state.pushSubscribed} pushSupported={state.pushSupported} pushLoading={state.pushLoading}
+                            pushSubscription={state.pushSubscription} pushSupported={state.pushSupported} pushLoading={state.pushLoading}
                             pushPermission={state.pushPermission} permissionLabel={this.permissionLabel} pushError={state.pushError}
-                            togglePush={this.handlePushToggle} testPush={this.handlePushTest}/>;
+                            togglePush={this.handlePushToggle} testPush={this.handlePushTest} refreshPush={this.refreshPushState}/>;
                     case 'status':
                         return <SystemDiagnostics socketConnected={socketConnected} temperatureSensor={temperatureSensor}
                             autoConnect={state.autoConnect} changeAutoConnect={this.handleAutoConnectChange}/>;
@@ -747,6 +745,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                             <LazyView view="Temperaturkalibrierung" load={loadCalibration} viewProps={{
                                 available: calibrationStatus === 'ready', socketId, realtime: calibration,
                                 ambient: socketConnected && temperatureSensorsFresh ? temperatureSensors?.ambient : undefined,
+                                process: socketConnected && temperatureSensorsFresh ? temperatureSensors?.process : undefined,
                                 sensorSetupInProgress: sensorSetupActive(temperatureSensors?.setup),
                                 onProfileChange: this.refreshLearning, onStatusChange: this.reportCalibration,
                             }}/>

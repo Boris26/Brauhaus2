@@ -116,14 +116,16 @@ export function SettingsLayout({active, select, statuses, message, renderArea}: 
             </nav>
         </aside>
         <div ref={content} className="settings-content" aria-hidden={drawerOpen || undefined}>
-            {message && <div className="settings-message" role="status">{message}</div>}
-            {settingsEntries.filter(entry => visited.current.has(entry.id)).map(entry =>
-                <div key={entry.id} className={`settings-panel${entry.wide ? ' settings-panel--wide' : ''}`}
-                    aria-hidden={entry.id !== active || undefined} data-inactive={entry.id !== active || undefined}>
-                    <SettingsSection title={entry.title} description={entry.description} statuses={statuses[entry.id] ?? []}>
-                        {renderArea(entry.id)}
-                    </SettingsSection>
-                </div>)}
+            <div className="settings-panel-frame">
+                {message && <div className="settings-message" role="status">{message}</div>}
+                {settingsEntries.filter(entry => visited.current.has(entry.id)).map(entry =>
+                    <div key={entry.id} className={`settings-panel${entry.wide ? ' settings-panel--wide' : ''}`}
+                        aria-hidden={entry.id !== active || undefined} data-inactive={entry.id !== active || undefined}>
+                        <SettingsSection title={entry.title} description={entry.description} statuses={statuses[entry.id] ?? []} separateCards={entry.separateCards}>
+                            {renderArea(entry.id)}
+                        </SettingsSection>
+                    </div>)}
+            </div>
         </div>
     </div>;
 }

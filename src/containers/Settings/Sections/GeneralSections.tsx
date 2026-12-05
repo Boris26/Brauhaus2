@@ -3,7 +3,8 @@ import {UiMode} from '../../../enums/eUiMode';
 import {getUiMode} from '../../../utils/uiMode';
 import {TemperatureSensorRealtimeState} from '../../../model/RealtimeControllerState';
 import {getTemperatureSensorMessage} from '../../../utils/temperatureSensor';
-import {SettingsFieldGroup} from '../components/SettingsSection';
+import type {PushFeedback, PushSubscriptionState} from '../state/pushFeedback';
+import {SettingsActionBar, SettingsCard, SettingsFieldGroup} from '../components/SettingsSection';
 
 export function AppearanceSettings({temperatureUnit, changeUnit, changeMode}: {
     temperatureUnit: 'celsius' | 'fahrenheit';
@@ -74,47 +75,61 @@ export function DeveloperSettings({debug, setDebug}: {debug: boolean; setDebug: 
     );
 }
 
-export function NotificationSettings({notificationsEnabled, changeNotifications, pushSubscribed, pushSupported,
-    pushLoading, pushPermission, permissionLabel, pushError, togglePush, testPush}: {
+const subscriptionLabels: Record<PushSubscriptionState, string> = {
+    subscribed: 'Vorhanden',
+    unsubscribed: 'Kein Abonnement',
+    checking: 'Wird geprüft…',
+    unknown: 'Nicht ermittelt',
+};
+
+export function NotificationSettings({notificationsEnabled, changeNotifications, pushSubscription, pushSupported,
+    pushLoading, pushPermission, permissionLabel, pushError, togglePush, testPush, refreshPush}: {
     notificationsEnabled: boolean;
     changeNotifications: React.ChangeEventHandler<HTMLInputElement>;
-    pushSubscribed: boolean; pushSupported: boolean; pushLoading: boolean;
-    pushPermission: NotificationPermission; permissionLabel: string; pushError: string | null;
-    togglePush: () => void; testPush: () => void;
+    pushSubscription: PushSubscriptionState; pushSupported: boolean; pushLoading: boolean;
+    pushPermission: NotificationPermission; permissionLabel: string; pushError: PushFeedback | null;
+    togglePush: () => void; testPush: () => void; refreshPush: () => void;
 }) {
-    return <>
-        <div className="setting-row">
-            <div className="setting-label-group">
-                <label htmlFor="notifications">Systemmeldungen</label>
-                <span className="setting-description">Hinweise direkt in der Statusleiste anzeigen.</span>
-            </div>
-            <label className="settings-toggle">
-                <input id="notifications" type="checkbox" checked={notificationsEnabled} onChange={changeNotifications} />
-                <span aria-hidden="true"></span>
-            </label>
-        </div>
-
-        <div className="push-section">
-            <div className="push-heading">
-                <div>
-                    <h3>Push-Benachrichtigungen</h3>
-                    <p>Informiert dich, wenn der Brauvorgang eine Bestätigung benötigt.</p>
+    const subscribed = pushSubscription === 'subscribed';
+    const knownSubscription = subscribed || pushSubscription === 'unsubscribed';
+    const canToggle = pushSupported && knownSubscription && !pushLoading && (subscribed || pushPermission !== 'denied');
+    const canTest = pushSupported && subscribed && pushPermission === 'granted' && !pushLoading;
+    return <div className="settings-cards-pair settings-notification-layout">
+        <SettingsCard title="Systemmeldungen">
+            <div className="setting-row">
+                <div className="setting-label-group">
+                    <label htmlFor="notifications">In der Statusleiste anzeigen</label>
+                    <span className="setting-description">Hinweise der Brausteuerung im Browser einblenden.</span>
                 </div>
-                <span className={`push-state ${pushSubscribed ? 'active' : ''}`}><i aria-hidden="true"></i>{pushSubscribed ? 'Aktiv' : 'Inaktiv'}</span>
+                <label className="settings-toggle">
+                    <input id="notifications" type="checkbox" checked={notificationsEnabled} onChange={changeNotifications} />
+                    <span aria-hidden="true"></span>
+                </label>
             </div>
-            <dl className="push-status-list">
-                <div><dt>Browser</dt><dd>{pushSupported ? 'Unterstützt' : 'Nicht unterstützt'}</dd></div>
-                <div><dt>Berechtigung</dt><dd>{permissionLabel}</dd></div>
-                <div><dt>Subscription</dt><dd>{pushSubscribed ? 'Verbunden' : 'Nicht verbunden'}</dd></div>
+        </SettingsCard>
+        <SettingsCard title="Push-Benachrichtigungen">
+            <p className="settings-card-description">Informiert dich, wenn der Brauvorgang eine Bestätigung benötigt.</p>
+            <dl className="settings-facts">
+                <div><dt>Browser-Unterstützung</dt><dd>{pushSupported ? 'Unterstützt' : 'Nicht unterstützt'}</dd></div>
+                <div><dt>Browser-Berechtigung</dt><dd>{pushSupported ? permissionLabel : 'Nicht verfügbar'}</dd></div>
+                <div><dt>Browser-Abonnement</dt><dd>{pushSupported ? subscriptionLabels[pushSubscription] : 'Nicht verfügbar'}</dd></div>
             </dl>
-            {pushPermission === 'denied' && <p className="settings-warning">Die Berechtigung ist blockiert. Bitte Push in den Browser- oder App-Einstellungen wieder erlauben.</p>}
-            {pushError && <p className="settings-error" role="alert">{pushError}</p>}
-            <div className="settings-actions">
-                <button className="settings-primary" type="button" onClick={togglePush} disabled={!pushSupported || pushLoading || pushPermission === 'denied'}>
-                    {pushSubscribed ? 'Push-Benachrichtigungen deaktivieren' : 'Push-Benachrichtigungen aktivieren'}
+            {pushSupported && pushPermission === 'denied' && <p className="settings-warning">Die Berechtigung ist blockiert. Bitte Push in den Browser- oder App-Einstellungen wieder erlauben.</p>}
+            {pushError && <>
+                <p className="settings-error" role="alert">{pushError.message}</p>
+                {pushError.details && <details className="settings-diagnostic-details">
+                    <summary>Technische Details</summary>
+                    <p>{pushError.details}</p>
+                </details>}
+            </>}
+            <SettingsActionBar>
+                <button className="settings-primary" type="button" onClick={togglePush} disabled={!canToggle}>
+                    {subscribed ? 'Push-Benachrichtigungen deaktivieren' : 'Push-Benachrichtigungen aktivieren'}
                 </button>
-                <button className="settings-secondary" type="button" onClick={testPush} disabled={!pushSubscribed || pushLoading}>Testnachricht senden</button>
-            </div>
-        </div>
-    </>;
+                <button className="settings-secondary" type="button" onClick={testPush} disabled={!canTest}>Testnachricht senden</button>
+                {pushSupported && pushSubscription === 'unknown' && <button className="settings-secondary" type="button"
+                    onClick={refreshPush} disabled={pushLoading}>Abonnement erneut prüfen</button>}
+            </SettingsActionBar>
+        </SettingsCard>
+    </div>;
 }

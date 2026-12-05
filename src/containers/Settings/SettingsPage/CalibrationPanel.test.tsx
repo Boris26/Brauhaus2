@@ -43,11 +43,26 @@ it('requires confirmation of the actual fill and submits the controller values',
     fireEvent.change(screen.getByLabelText('Tatsächliche Wassermenge'), {target: {value: '20'}});
     fireEvent.change(screen.getByLabelText('Umgebungstemperatur (optional)'), {target: {value: '-2'}});
     expect(start).toBeDisabled();
+    expect(screen.getByText('Bitte Wassermenge und Anwesenheit bestätigen.')).toBeVisible();
     fireEvent.click(screen.getByRole('checkbox', {name: /Wassermenge ist eingefüllt/}));
     fireEvent.click(start);
     expect(repository.start).toHaveBeenCalledWith(session.parameters, 'operator');
     expect(await screen.findByRole('button', {name: 'Kalibrierung abbrechen'})).toBeEnabled();
-    expect(await screen.findByLabelText('Messkurven der Kalibrierung')).toBeInTheDocument();
+    expect(await screen.findByRole('region', {name: 'Messdaten und Auswertung'})).toContainElement(
+        await screen.findByLabelText('Messkurven der Kalibrierung'));
+    expect(screen.getByText('Eine Kalibrierung läuft bereits.')).toBeVisible();
+});
+
+it('explains an explicit controller block without guessing its cause or enabling start', async () => {
+    repository.overview.mockResolvedValue({capabilities: {...capabilities, ready: false}, session: null, sessions: []});
+    render(<CalibrationPanel socketId="operator"/>);
+    const start = await screen.findByRole('button', {name: 'Kalibrierung starten'});
+    fireEvent.change(screen.getByLabelText('Tatsächliche Wassermenge'), {target: {value: '20'}});
+    fireEvent.click(screen.getByRole('checkbox', {name: /Wassermenge ist eingefüllt/}));
+    expect(screen.getByText('Die Steuerung meldet derzeit keine Startfreigabe.')).toBeVisible();
+    expect(start).toBeDisabled();
+    expect(repository.start).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', {name: 'Messdaten und Auswertung'})).not.toBeInTheDocument();
 });
 
 it('reconciles an operator reconnect with the saved state and exports both original formats', async () => {

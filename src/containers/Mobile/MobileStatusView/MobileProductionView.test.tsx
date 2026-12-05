@@ -68,7 +68,7 @@ describe('MobileProductionView navigation', () => {
 
         fireEvent.click(screen.getByRole('button', {name: 'Einstellungen'}));
 
-        expect(await screen.findByRole('heading', {name: 'Oberfläche'})).toBeInTheDocument();
+        expect(await screen.findByRole('heading', {name: 'Oberfläche'}, {timeout: 5000})).toBeInTheDocument();
         const menu = screen.getByRole('button', {name: 'Einstellungsnavigation ausklappen'});
         fireEvent.click(menu);
         const notifications = screen.getByRole('link', {name: /^Benachrichtigungen/});

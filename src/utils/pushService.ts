@@ -110,7 +110,7 @@ export const unsubscribe = async (): Promise<void> => {
     await subscription.unsubscribe();
 
     if (backendError) {
-        throw new Error('Die lokale Subscription wurde entfernt, aber der Controller konnte nicht aktualisiert werden.');
+        throw new Error('Das Browser-Abonnement wurde entfernt. Die Aktualisierung beim Controller ist fehlgeschlagen.', {cause: backendError});
     }
 };
 
