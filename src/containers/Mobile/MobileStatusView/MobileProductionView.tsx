@@ -6,7 +6,7 @@ import { BrewingStatus } from '../../../model/brewingStatus.types';
 import { TimeFormatter } from "../../../utils/TimeFormatter";
 import MobileBrewingCalculationsView from '../MobileBrewingCalculationsView/MobileBrewingCalculationsView';
 import {getBrewingStatusLabel, getConfirmationRequestViewModel, getStatusChangeKey, isStepWaiting} from '../../../utils/brewingStatus/selectors';
-import SettingsPage from '../../Settings/SettingsPage/SettingsPage.connect';
+import {LazyView} from '../../../components/ViewBoundary';
 import {ConfirmStates} from '../../../enums/eConfirmStates';
 import {ControlConfirmationNotice} from '../../Production/components/InlineProcessNotice/InlineProcessNotice';
 import {getAgitatorActive, getHeatingActive} from '../../Production/utils/productionStatus';
@@ -14,6 +14,8 @@ import {RealtimeControllerState} from '../../../model/RealtimeControllerState';
 import {formatTemperature, getTemperatureSensorMessage} from '../../../utils/temperatureSensor';
 import {Warning} from '../../../model/Warning';
 import {getWarningHeaderText} from '../../../utils/warningDisplay';
+
+const loadSettings = () => import('../../Settings/SettingsPage/SettingsPage.connect');
 
 interface MobileProductionViewProps {
     temperature: number;
@@ -28,6 +30,8 @@ interface MobileProductionViewProps {
     socketConnected?: boolean;
     warnings?: Warning[];
     warningsReceived?: boolean;
+    settingsRoute?: boolean;
+    navigateSettings?: (open: boolean) => boolean;
 }
 
 interface MobileProductionViewState {
@@ -42,7 +46,15 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
         this.state = { activeTab: 'status' };
     }
 
+    private get activeTab(): MobileTab {
+        if (this.props.settingsRoute) return 'settings';
+        return this.props.navigateSettings && this.state.activeTab === 'settings' ? 'status' : this.state.activeTab;
+    }
+
     handleTabChange = (tab: MobileTab) => {
+        if (tab === 'settings' || this.props.settingsRoute) {
+            if (this.props.navigateSettings?.(tab === 'settings') === false) return;
+        }
         this.setState({ activeTab: tab });
     };
 
@@ -80,11 +92,11 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
         if (Math.abs(deltaX) > 50) {
             // Swipe nach links: nächste Seite, nach rechts: vorherige Seite
             const tabOrder: MobileTab[] = ['status', 'finishedBrew', 'calculations', 'settings'];
-            const currentIdx = tabOrder.indexOf(this.state.activeTab);
+            const currentIdx = tabOrder.indexOf(this.activeTab);
             if (deltaX < 0 && currentIdx < tabOrder.length - 1) {
-                this.setState({ activeTab: tabOrder[currentIdx + 1] });
+                this.handleTabChange(tabOrder[currentIdx + 1]);
             } else if (deltaX > 0 && currentIdx > 0) {
-                this.setState({ activeTab: tabOrder[currentIdx - 1] });
+                this.handleTabChange(tabOrder[currentIdx - 1]);
             }
         }
         this.touchStartX = null;
@@ -93,7 +105,7 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
 
     render() {
         const { brewingStatus } = this.props;
-        const { activeTab } = this.state;
+        const activeTab = this.activeTab;
         const statusText = this.props.isBrewingStatusStale ? 'Status veraltet – Controller nicht erreichbar' : getBrewingStatusLabel(brewingStatus);
         const confirmationRequest = getConfirmationRequestViewModel(brewingStatus);
         const warningText = this.props.socketConnected && this.props.warningsReceived
@@ -108,9 +120,9 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
         return (
             <div
                 className="mobile-production-container"
-                onTouchStart={this.handleTouchStart}
-                onTouchMove={this.handleTouchMove}
-                onTouchEnd={this.handleTouchEnd}
+                onTouchStart={activeTab === 'settings' ? undefined : this.handleTouchStart}
+                onTouchMove={activeTab === 'settings' ? undefined : this.handleTouchMove}
+                onTouchEnd={activeTab === 'settings' ? undefined : this.handleTouchEnd}
             >
                 {globalWarningText && (
                     <div className="mobile-global-warning" role="status">
@@ -124,7 +136,7 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
                     <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => this.handleTabChange('settings')}>Einstellungen</button>
                 </div>
                 <hr className="mobile-tabs-separator" />
-                <main className="mobile-content" data-testid="mobile-scroll-content">
+                <main className={`mobile-content${activeTab === 'settings' ? ' mobile-content--settings' : ''}`} data-testid="mobile-scroll-content">
                 {activeTab === 'status' && (
                     <>
                         <div className="mobile-info-list">
@@ -181,7 +193,7 @@ export class MobileProductionView extends React.Component<MobileProductionViewPr
                     <MobileBrewingCalculationsView />
                 )}
                 {activeTab === 'settings' && (
-                    <SettingsPage />
+                    <LazyView view="Settings" load={loadSettings} viewProps={{}} />
                 )}
                 </main>
             </div>

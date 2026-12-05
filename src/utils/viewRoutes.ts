@@ -1,5 +1,7 @@
 import { Views } from '../enums/eViews';
 import { UiMode } from '../enums/eUiMode';
+import { canonicalSettingsPath, isSettingsPath } from './settingsRoutes';
+import { confirmLeavingSettings } from './settingsLeaveGuard';
 import { getUiMode } from './uiMode';
 import { CONTROLLER_HOME_VIEW, isViewAllowed, resolveAllowedView } from './viewConfig';
 
@@ -31,6 +33,7 @@ export const getPathForView = (view: Views): string => viewToPath[view];
 
 export const getViewForPath = (path: string, mode: UiMode = getUiMode()): Views => {
   const normalized = path.toLowerCase().replace(/\/$/, '') || '/';
+  if (isSettingsPath(normalized)) return Views.SETTINGS;
   if (measurementPathPattern.test(normalized)) return mode === UiMode.DESKTOP ? Views.MEASUREMENT_DATA : CONTROLLER_HOME_VIEW;
   if (mode === UiMode.CONTROLLER && normalized === '/beers') return Views.MAIN;
   const match = (Object.entries(viewToPath) as Array<[string, string]>).find(([, route]) => route === normalized);
@@ -48,6 +51,11 @@ export const resolveInitialView = (): Views => {
   const mode = getUiMode();
   if (typeof window === 'undefined') return mode === UiMode.CONTROLLER ? CONTROLLER_HOME_VIEW : Views.MAIN;
   const view = getViewForPath(window.location.pathname, mode);
+  if (view === Views.SETTINGS) {
+    const path = canonicalSettingsPath(window.location.pathname);
+    if (path !== window.location.pathname) window.history.replaceState(window.history.state, '', path);
+    return view;
+  }
   const resolvedPath = mode === UiMode.CONTROLLER && view === Views.MAIN ? '/beers' : getPathForView(view);
   if (mode === UiMode.CONTROLLER && window.location.pathname !== resolvedPath) {
     window.history?.replaceState?.(null, '', resolvedPath);
@@ -55,14 +63,55 @@ export const resolveInitialView = (): Views => {
   return view;
 };
 
-export const pushViewPath = (view: Views): void => {
-  if (typeof window === 'undefined' || !window.history?.pushState) return;
+const historyKey = 'brauhausViewPosition';
+let acceptedPosition = 0;
+let acceptedUrl = '';
+let restoring = false;
+
+export function pushAppPath(path: string): void {
+  if (window.location.pathname === path) return;
+  window.history.pushState({[historyKey]: ++acceptedPosition}, '', path);
+  acceptedUrl = window.location.href;
+}
+
+export function startViewHistory(onView: (view: Views) => void): void {
+  acceptedPosition = window.history.state?.[historyKey] ?? 0;
+  acceptedUrl = window.location.href;
+  window.history.replaceState({...window.history.state, [historyKey]: acceptedPosition}, '');
+
+  window.addEventListener('popstate', event => {
+    const nextPosition = event.state?.[historyKey] as number | undefined;
+    if (restoring) {
+      restoring = false;
+      return;
+    }
+    const previousPath = new URL(acceptedUrl).pathname;
+    const path = window.location.pathname;
+    if (isSettingsPath(previousPath) && !isSettingsPath(path) && !confirmLeavingSettings()) {
+      if (nextPosition !== undefined && acceptedPosition !== nextPosition) {
+        restoring = true;
+        window.history.go(acceptedPosition - nextPosition);
+      } else {
+        window.history.pushState({[historyKey]: acceptedPosition}, '', acceptedUrl);
+      }
+      return;
+    }
+    acceptedPosition = nextPosition ?? acceptedPosition;
+    if (isSettingsPath(path) && canonicalSettingsPath(path) !== path) {
+      window.history.replaceState(event.state, '', canonicalSettingsPath(path));
+    }
+    acceptedUrl = window.location.href;
+    onView(getViewForPath(path));
+  });
+}
+
+export const pushViewPath = (view: Views): Views => {
   const mode = getUiMode();
   const allowedView = resolveAllowedView(view, mode);
-  const nextPath = mode === UiMode.CONTROLLER && allowedView === Views.MAIN
-    ? '/beers'
-    : getPathForView(allowedView);
-  if (window.location.pathname !== nextPath) {
-    window.history.pushState(null, '', nextPath);
+  if (typeof window === 'undefined' || !window.history?.pushState) return allowedView;
+  if (isSettingsPath(window.location.pathname)) {
+    if (allowedView === Views.SETTINGS || !confirmLeavingSettings()) return Views.SETTINGS;
   }
+  pushAppPath(mode === UiMode.CONTROLLER && allowedView === Views.MAIN ? '/beers' : getPathForView(allowedView));
+  return allowedView;
 };

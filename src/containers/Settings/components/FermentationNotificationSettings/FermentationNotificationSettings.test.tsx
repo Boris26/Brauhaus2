@@ -17,7 +17,6 @@ describe('FermentationNotificationSettings', () => {
     const open = async () => {
         render(<FermentationNotificationSettings/>);
         expect(repository.getSettings).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByRole('button', {name: /Gärungsbenachrichtigungen/}));
         await screen.findByDisplayValue('3');
     };
 
@@ -45,7 +44,7 @@ describe('FermentationNotificationSettings', () => {
         fireEvent.change(screen.getByLabelText('Erinnerungsintervall'), {target: {value: '30'}});
         fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
         await waitFor(() => expect(repository.update).toHaveBeenCalledWith({fermentationActionReminderIntervalSeconds: 1800}));
-        expect(screen.getByLabelText('Vorwarnzeit')).toHaveValue(4);
+        await waitFor(() => expect(screen.getByLabelText('Vorwarnzeit')).toHaveValue(4));
         expect(screen.getByLabelText('Erinnerungsintervall')).toHaveValue(30);
     });
 
@@ -62,7 +61,6 @@ describe('FermentationNotificationSettings', () => {
         const onSaved = jest.fn();
         repository.update.mockRejectedValueOnce({response: {data: {error: {message: 'Backend-Validierung'}}}});
         render(<FermentationNotificationSettings onSaved={onSaved}/>);
-        fireEvent.click(screen.getByRole('button', {name: /Gärungsbenachrichtigungen/}));
         fireEvent.change(await screen.findByLabelText('Vorwarnzeit'), {target: {value: '6'}});
         fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
         expect(await screen.findByRole('alert')).toHaveTextContent('Backend-Validierung');
@@ -73,7 +71,6 @@ describe('FermentationNotificationSettings', () => {
     it('offers retry after a failed load and never renders invented values', async () => {
         repository.getSettings.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(backendSettings);
         render(<FermentationNotificationSettings/>);
-        fireEvent.click(screen.getByRole('button', {name: /Gärungsbenachrichtigungen/}));
         const alert = await screen.findByRole('alert');
         expect(within(alert.closest('div')!).queryByRole('spinbutton')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: 'Erneut versuchen'}));

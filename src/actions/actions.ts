@@ -13,7 +13,9 @@ import {FinishedBrew, FinishedBrewCreatePayload} from "../model/FinishedBrew";
 import {BackendAvailable} from "../reducers/productionReducer";
 import {scalingValues} from "../utils/BeerScaler/ScalingBeerRecipe";
 import {RecipeImportRequest, RecipeImportResult} from '../model/RecipeImport';
-import { getMeasurementDataPath, pushViewPath } from "../utils/viewRoutes";
+import { isSettingsPath } from "../utils/settingsRoutes";
+import { confirmLeavingSettings } from "../utils/settingsLeaveGuard";
+import { getMeasurementDataPath, pushAppPath, pushViewPath } from "../utils/viewRoutes";
 import { setStoredDebugMode } from "../utils/debugMode";
 import {AgitatorRealtimeState, AlarmRealtimeState, HeatingRunningState, TemperatureSensorRealtimeState} from '../model/RealtimeControllerState';
 import {CalibrationSession} from '../model/ThermalCalibration';
@@ -602,22 +604,20 @@ export namespace ApplicationActions {
         return {type: ActionTypes.APPLICATION_START};
     }
 
-    export function setViewState(aView: Views): SetView {
-        pushViewPath(aView);
-        return {
-            type: ActionTypes.SET_VIEW,
-            payload: {view: aView},
-        };
+    export function viewFromLocation(view: Views): SetView {
+        return {type: ActionTypes.SET_VIEW, payload: {view}};
+    }
+
+    export function setViewState(view: Views): SetView {
+        return viewFromLocation(pushViewPath(view));
     }
 
     export function openMeasurementData(finishedBeerId: string): SetView {
-        if (typeof window !== 'undefined' && window.history?.pushState) {
-            window.history.pushState(null, '', getMeasurementDataPath(finishedBeerId));
+        if (typeof window !== 'undefined') {
+            if (isSettingsPath(window.location.pathname) && !confirmLeavingSettings()) return viewFromLocation(Views.SETTINGS);
+            pushAppPath(getMeasurementDataPath(finishedBeerId));
         }
-        return {
-            type: ActionTypes.SET_VIEW,
-            payload: {view: Views.MEASUREMENT_DATA},
-        };
+        return viewFromLocation(Views.MEASUREMENT_DATA);
     }
 
     export function openErrorDialog(aOpen: boolean, aHeader: string, aContent: string): OpenDialog {

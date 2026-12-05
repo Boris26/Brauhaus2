@@ -47,6 +47,10 @@ const renderMobileView = (overrides: Partial<React.ComponentProps<typeof MobileP
 
 describe('MobileProductionView navigation', () => {
     beforeEach(() => {
+        const desktop = {matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn()};
+        const mobile = {...desktop, matches: true};
+        Object.defineProperty(window, 'matchMedia', {configurable: true, value: (query: string) => query.includes('max-width: 767px') ? mobile : desktop});
+        window.history.replaceState(null, '', '/');
         jest.spyOn(pushService, 'isPushSupported').mockReturnValue(false);
         jest.spyOn(pushService, 'getPermissionState').mockReturnValue('default');
         jest.spyOn(pushService.PushService, 'getSubscription').mockResolvedValue(null);
@@ -64,10 +68,18 @@ describe('MobileProductionView navigation', () => {
 
         fireEvent.click(screen.getByRole('button', {name: 'Einstellungen'}));
 
-        expect(await screen.findByRole('heading', {name: 'Einstellungen'})).toBeInTheDocument();
+        expect(await screen.findByRole('heading', {name: 'Oberfläche'})).toBeInTheDocument();
+        const menu = screen.getByRole('button', {name: 'Einstellungsnavigation ausklappen'});
+        fireEvent.click(menu);
+        const notifications = screen.getByRole('link', {name: /^Benachrichtigungen/});
+        expect(screen.getByRole('link', {name: 'Oberfläche'})).toHaveFocus();
+        fireEvent.keyDown(notifications, {key: 'Escape'});
+        expect(menu).toHaveFocus();
+        fireEvent.click(menu);
+        fireEvent.click(screen.getByRole('link', {name: /^Benachrichtigungen/}));
+        expect(screen.getByRole('heading', {name: 'Benachrichtigungen', exact: true})).toHaveFocus();
         expect(screen.getByRole('heading', {name: 'Push-Benachrichtigungen'})).toBeInTheDocument();
-        expect(screen.getByText(/Browser unterstützt Push:/)).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'Push-Benachrichtigungen aktivieren'})).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'Push-Benachrichtigungen aktivieren'})).toBeDisabled();
         expect(screen.getByRole('button', {name: 'Testnachricht senden'})).toBeDisabled();
     });
 

@@ -3,10 +3,10 @@ import {saveAs} from 'file-saver';
 import {CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {CalibrationOverview, CalibrationParameters, CalibrationSample, CalibrationSession, calibrationTerminal} from '../../../model/ThermalCalibration';
 import {ThermalRepository} from '../../../repositorys/ThermalRepository';
-import {ThermalModelStatus} from '../../../model/ThermalForecast';
 import type {TemperatureSensorRole} from '../../../model/TemperatureSensors';
 import {ambientReadingText, formatTemperature} from '../../../utils/temperatureSensor';
 import {TimeFormatter} from '../../../utils/TimeFormatter';
+import {SettingsActionBar} from '../components/SettingsSection';
 import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNumberField';
 
 const phases: Record<string, string> = {
@@ -34,29 +34,6 @@ const errorMessage = (error: unknown, fallback: string) => {
 };
 const updateSession = (previous: CalibrationSession | undefined, next: CalibrationSession) => previous
     && (previous.id === next.id ? previous.revision > next.revision : previous.startedAt > next.startedAt) ? previous : next;
-
-export const ThermalModelSummary = ({model}: {model: ThermalModelStatus}) => {
-    const [download, setDownload] = useState<'idle' | 'loading' | 'error'>('idle');
-    return <details className="settings-model settings-stack">
-        <summary>Thermisches Anlagenmodell</summary>
-        {Object.entries(model.rampSegmentsByContext).map(([context, count]) => <p key={context}>
-            {context === 'WATER_HEATING' ? 'Wasser aufheizen' : 'Maische aufheizen'} · {count} aktuelle Messfenster</p>)}
-        {model.profiles.map(profile => <p key={profile.id}>
-            {new Date(profile.observedAt).toLocaleDateString('de-DE')} · {profile.parameters.waterLiters} L Wasser ·
-            {profile.parameters.targetTemperature} °C · {profile.quality.rampSegments} Aufheizfenster · {profile.quality.validCycles} gültige Zyklen
-        </p>)}
-        <p>{model.comparedPhases} Aufheizzeiten verglichen
-            {model.meanAbsoluteErrorSeconds !== null && ` · mittlere absolute Abweichung ${model.meanAbsoluteErrorSeconds} s`}</p>
-        <button type="button" className="settings-secondary" disabled={download === 'loading'} onClick={() => {
-            setDownload('loading');
-            void ThermalRepository.modelExport().then(file => {
-                saveAs(file, 'thermisches-anlagenmodell.json');
-                setDownload('idle');
-            }).catch(() => setDownload('error'));
-        }}>Anlagenmodell exportieren</button>
-        {download === 'error' && <p role="alert">Das Anlagenmodell konnte nicht heruntergeladen werden.</p>}
-    </details>;
-};
 
 const calibrationSeries = [
     {axis: 'temperature', key: 'temperature', name: 'Isttemperatur (°C)', stroke: 'var(--color-warning)'},
@@ -123,9 +100,10 @@ const fields: {key: keyof Draft; label: string; unit: string; step: number}[] = 
     {key: 'maxSeconds', label: 'Zeitlimit', unit: 's', step: 60},
 ];
 
-export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, sensorSetupInProgress}: {
+export const CalibrationPanel = ({available = true, socketId, realtime, onProfileChange, ambient, sensorSetupInProgress, onStatusChange}: {
     socketId?: string; realtime?: CalibrationSession | null; onProfileChange?: () => void;
-    ambient?: TemperatureSensorRole; sensorSetupInProgress?: boolean;
+    ambient?: TemperatureSensorRole; sensorSetupInProgress?: boolean; available?: boolean;
+    onStatusChange?: (status: {dirty: boolean; busy: boolean; error: boolean; active: boolean; loading: boolean}) => void;
 }) => {
     const [overview, setOverview] = useState<CalibrationOverview>();
     const [current, setCurrent] = useState<CalibrationSession>();
@@ -144,6 +122,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
     const terminalRevision = realtime && calibrationTerminal(realtime.phase) ? `${realtime.id}:${realtime.phase}` : '';
 
     useEffect(() => {
+        if (!available) return;
         let active = true;
         void ThermalRepository.overview().then(result => {
             if (!active) return;
@@ -161,7 +140,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
             if (active) setError(errorMessage(error, 'Kalibrierungsstatus konnte nicht geladen werden.'));
         });
         return () => {active = false;};
-    }, [socketId, refresh, terminalRevision]);
+    }, [available, socketId, refresh, terminalRevision]);
 
     useEffect(() => {
         if (realtime) setCurrent(previous => updateSession(previous, realtime));
@@ -174,7 +153,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
     const cursor = displayed?.cursor;
     const lastSample = displayed?.lastSample;
     useEffect(() => {
-        if (!displayedId || (displayedId === series.id && cursor !== undefined && cursor <= sequence)) return;
+        if (!available || !displayedId || (displayedId === series.id && cursor !== undefined && cursor <= sequence)) return;
         if (cursor === sequence + 1 && lastSample?.sequence === cursor && displayedId === series.id) {
             setSeries(previous => ({id: displayedId, samples: [...previous.samples, lastSample]}));
             return;
@@ -190,19 +169,28 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
             if (active) setError(errorMessage(error, 'Messdaten konnten nicht geladen werden.'));
         });
         return () => {active = false;};
-    }, [displayedId, cursor, lastSample, sequence, series.id, refresh]);
+    }, [available, displayedId, cursor, lastSample, sequence, series.id, refresh]);
 
     const active = current !== undefined && !calibrationTerminal(current.phase);
     const limits = overview?.capabilities;
     const range = limits?.waterLiters;
-    const ready = Boolean(socketId && limits?.ready && range && filled && draft.waterLiters
+    const ready = Boolean(available && socketId && limits?.ready && range && filled && draft.waterLiters
         && draft.targetTemperature && draft.cycles && draft.maxSeconds && !active && !request && !sensorSetupInProgress);
+    const dirty = !active && (Boolean(draft.waterLiters || draft.ambientTemperatureC || filled) || mode !== 'OFF' ||
+        Boolean(limits && (draft.targetTemperature !== String(limits.defaults.targetTemperature)
+            || draft.cycles !== String(limits.defaults.cycles) || draft.maxSeconds !== String(limits.defaults.maxSeconds))));
+    const busy = Boolean(request) || stopping;
+    const hasError = Boolean(error);
+    const loading = available && !limits && !hasError;
+    useEffect(() => onStatusChange?.({dirty, busy, error: hasError, active, loading}),
+        [dirty, busy, hasError, active, loading, onStatusChange]);
+
     const counts = displayed?.thermalCycles ?? [];
     const validCycles = counts.filter(cycle => cycle.valid).length;
     const peak = [...counts].reverse().find(cycle => cycle.valid && cycle.peakTemperature !== undefined);
 
     const act = async (label: string, operation: () => Promise<void>, fallback: string) => {
-        if (request) return;
+        if (request || !available) return;
         setRequest(label);
         setError('');
         try {
@@ -216,7 +204,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
 
     return <div className="settings-split calibration-panel">
         <div className="settings-stack">
-            <h3>Kalibrierungsparameter</h3>
+            <h2>Kalibrierungsparameter</h2>
             {limits && <><div className="settings-fields">
                 {fields.map(({key, label, unit, step}) => {
                     const range = limits[key];
@@ -233,7 +221,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
             <p>{range ? `Freigegebene Füllmenge ${range[0]}–${range[1]} L` : 'Für diese Anlage ist kein Füllmengenbereich freigegeben.'}</p>
             <p>Hysterese {limits.temperatureControl.hysteresisWidth} K · Vorlauf Wasser {limits.temperatureControl.waterHeatingLead} K beim Aufheizen, {limits.temperatureControl.waterHoldingLead} K beim Halten</p>
             <label className="settings-checks"><input type="checkbox" checked={filled} disabled={active} onChange={event => setFilled(event.target.checked)}/> Die eingetragene Wassermenge ist eingefüllt und ich bleibe an der Anlage.</label>
-            <div className="settings-actions">
+            <SettingsActionBar>
                 <button type="button" className="settings-primary" disabled={!ready} onClick={() => void act('start', async () => {
                     const session = await ThermalRepository.start({
                         waterLiters: Number(draft.waterLiters), targetTemperature: Number(draft.targetTemperature),
@@ -245,8 +233,8 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
                     setFilled(false);
                 }, 'Kalibrierung konnte nicht gestartet werden.')}>Kalibrierung starten</button>
                 <button type="button" className="settings-secondary" onClick={() => {setError(''); setRefresh(value => value + 1);}}>Status aktualisieren</button>
-            </div></>}
-            {active && <button type="button" className="settings-secondary" disabled={stopping} onClick={() => {
+            </SettingsActionBar></>}
+            {active && <button type="button" className="settings-secondary" disabled={stopping || !available} onClick={() => {
                 setStopping(true);
                 setError('');
                 void ThermalRepository.stop(current!.id).then(result => {
@@ -257,7 +245,7 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
             }}>Kalibrierung abbrechen</button>}
         </div>
         <div className="settings-stack settings-preview-column">
-            <h3>Kalibrierungsstatus</h3>
+            <h2>Kalibrierungsstatus</h2>
             {!socketId && <p role="status">Die Bedienerverbindung ist unterbrochen. Der angezeigte Status kann veraltet sein.</p>}
             {!!overview?.sessions.length && <label className="settings-select-field">Gespeicherte Kalibrierung <select className="settings-select" value={selected} onChange={event => {
                 setSelected(event.target.value); setProfileStatus(undefined); setError('');
@@ -311,3 +299,5 @@ export const CalibrationPanel = ({socketId, realtime, onProfileChange, ambient, 
         </div>
     </div>;
 };
+
+export default CalibrationPanel;

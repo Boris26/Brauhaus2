@@ -1,35 +1,37 @@
 import React from 'react';
 import './SettingsPage.css';
-import {TemperatureControlPreview, thermalContexts} from './TemperatureControlPreview';
-import { PushService, getPermissionState, isPushSupported } from '../../../utils/pushService';
-import { AudioRepository } from '../../../repositorys/AudioRepository';
-import { SOUND_LABELS, SOUND_TYPES, SoundType } from '../../../enums/eSoundType';
-import { UiMode } from '../../../enums/eUiMode';
-import { getUiMode, setUiMode } from '../../../utils/uiMode';
-import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined';
-import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
-import WaterDropOutlinedIcon from '@mui/icons-material/WaterDropOutlined';
-import VolumeUpOutlinedIcon from '@mui/icons-material/VolumeUpOutlined';
-import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
-import PrecisionManufacturingOutlinedIcon from '@mui/icons-material/PrecisionManufacturingOutlined';
-import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
+import {PushService, getPermissionState, isPushSupported} from '../../../utils/pushService';
+import {AudioRepository} from '../../../repositorys/AudioRepository';
+import {SoundType} from '../../../enums/eSoundType';
+import {UiMode} from '../../../enums/eUiMode';
+import {getUiMode, setUiMode} from '../../../utils/uiMode';
 import {AgitatorSettings} from '../../../model/AgitatorSettings';
 import {AgitatorSettingsRepository} from '../../../repositorys/AgitatorSettingsRepository';
 import {OperationalSettings, OperationalSettingsSection, TemperatureLearningStatus} from '../../../model/OperationalSettings';
 import {OperationalSettingsRepository} from '../../../repositorys/OperationalSettingsRepository';
 import {TemperatureSensorRealtimeState} from '../../../model/RealtimeControllerState';
-import {getTemperatureSensorMessage} from '../../../utils/temperatureSensor';
-import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNumberField';
-import {SettingsAccordion} from '../components/SettingsAccordion/SettingsAccordion';
 import {ControllerSection, ControllerSectionStatus, DEFAULT_CONTROLLER_STATUS_MESSAGES} from '../components/ControllerSection/ControllerSection';
 import {classifyLoadFailure, createOperationalDrafts, dirtySections, InvalidResponseError, normalizeOperationalSettings, OperationalDrafts, OperationalFailure, OperationalInvalid, thermalDraft} from './operationalSettingsState';
 import {FermentationNotificationSettings} from '../components/FermentationNotificationSettings/FermentationNotificationSettings';
-import {PageHeader} from '../../../components/PageLayout/PageLayout';
-import {CalibrationSession} from '../../../model/ThermalCalibration';
-import {CalibrationPanel, ThermalModelSummary} from './CalibrationPanel';
+import {CalibrationSession, calibrationTerminal} from '../../../model/ThermalCalibration';
 import {TemperatureSensorSettings} from './TemperatureSensorSettings';
 import {sensorSetupActive, TemperatureSensorsSnapshot} from '../../../model/TemperatureSensors';
+import {LazyView} from '../../../components/ViewBoundary';
+import {SettingsLayout} from '../Navigation/SettingsLayout';
+import {SettingsActionBar, SettingsFieldGroup, SettingsStatus} from '../components/SettingsSection';
+import {AppearanceSettings, DeveloperSettings, NotificationSettings, SystemDiagnostics} from '../Sections/GeneralSections';
+import {AgitatorDraft, AgitatorSettingsSection} from '../Sections/AgitatorSettingsSection';
+import {OperationalSection} from '../Sections/OperationalSection';
+import {SoundTests} from '../Sections/SoundTests';
+import {invalidOperationalNumber} from '../state/operationalFields';
+import {getSettingsArea, isSettingsPath, settingsPaths, SettingsArea} from '../../../utils/settingsRoutes';
+import {pushAppPath} from '../../../utils/viewRoutes';
+import {confirmLeavingSettings, registerSettingsLeaveGuard} from '../../../utils/settingsLeaveGuard';
+
+const loadTemperatureControl = () => import('../Sections/TemperatureControlSection');
+const loadCalibration = () => import('./CalibrationPanel');
+
+type FormStatus = {dirty: boolean; busy?: boolean; error?: boolean; active?: boolean; loading?: boolean};
 
 export const SENSOR_SNAPSHOT_TIMEOUT_MS = 10000;
 
@@ -46,6 +48,8 @@ interface SettingsPageProps {
 }
 
 interface SettingsPageState {
+    area: SettingsArea;
+    formStatuses: Partial<Record<SettingsArea, FormStatus>>;
     autoConnect: boolean;
     notificationsEnabled: boolean;
     temperatureUnit: 'celsius' | 'fahrenheit';
@@ -58,7 +62,7 @@ interface SettingsPageState {
     soundPlaying: SoundType | null;
     soundError: string | null;
     agitatorSettings?: AgitatorSettings;
-    agitatorDraft?: {speed: string; intervalOnMinutes: string; intervalOffMinutes: string};
+    agitatorDraft?: AgitatorDraft;
     pendingAgitatorSnapshot?: AgitatorSettings;
     agitatorLoading: boolean;
     agitatorSaving: boolean;
@@ -72,6 +76,7 @@ interface SettingsPageState {
     operationalStale: boolean;
     operationalFailure: OperationalFailure | null;
     operationalInvalid: OperationalInvalid;
+    thermalUnsupported: boolean;
     sensorSnapshotTimedOut: boolean;
     temperatureLearning?: TemperatureLearningStatus;
     resettingLearning?: boolean;
@@ -86,6 +91,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         super(props);
 
         this.state = {
+            area: getSettingsArea(window.location.pathname),
+            formStatuses: {},
             autoConnect: true,
             notificationsEnabled: false,
             temperatureUnit: 'celsius',
@@ -112,6 +119,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             operationalStale: false,
             operationalFailure: null,
             operationalInvalid: {},
+            thermalUnsupported: false,
             sensorSnapshotTimedOut: false,
             sectionSaving: null,
             operationalError: null,
@@ -122,11 +130,50 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     private soundRequestActive = false;
     private agitatorInFlight = false;
     private agitatorReloadQueued = false;
+    private agitatorVersion = 0;
     private operationalInFlight = false;
     private operationalReloadQueued = false;
     private operationalVersion = 0;
     private sensorTimer?: ReturnType<typeof setTimeout>;
     private isMountedComponent = false;
+    private unregisterLeaveGuard?: () => void;
+
+    private hasPendingChanges = () => this.isAgitatorDirty() || this.state.agitatorSaving
+        || this.state.sectionSaving !== null
+        || dirtySections(this.state.operationalSettings, this.state.operationalDrafts).length > 0
+        || Object.values(this.state.formStatuses).some(form => form.dirty || form.busy);
+
+    private protectUnload = (event: BeforeUnloadEvent) => {
+        if (this.hasPendingChanges()) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    };
+
+    private handlePopState = () => {
+        if (isSettingsPath(window.location.pathname)) this.setState({area: getSettingsArea(window.location.pathname)});
+    };
+
+    private selectArea = (area: SettingsArea) => {
+        if (area === this.state.area) return;
+        pushAppPath(settingsPaths[area]);
+        this.setState({area, statusMessage: null});
+    };
+
+    private reportStatus = (area: SettingsArea, status: FormStatus) => {
+        this.setState(state => ({
+            formStatuses: {...state.formStatuses, [area]: status},
+        }));
+    };
+
+    private reportCalibration = (status: FormStatus) => this.reportStatus('calibration', status);
+    private reportSensors = (status: FormStatus) => this.reportStatus('sensors', status);
+    private reportFermentation = (status: FormStatus) => this.reportStatus('fermentation', status);
+    private reportFermentationSaved = () => this.setState({statusMessage: 'Gärungsbenachrichtigungen gespeichert.'});
+    private refreshLearning = () => { void this.loadLearningStatus(); };
+    private resetLearning = () => { void this.loadLearningStatus(true); };
+    private changeThermalDraft = (field: string, value: string | boolean) => this.updateOperationalDraft('temperatureControl', field, value);
+
 
     private setStateWhileMounted<K extends keyof SettingsPageState>(state: Pick<SettingsPageState, K>): void {
         if (this.isMountedComponent) {
@@ -136,6 +183,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
 
     componentDidMount() {
         this.isMountedComponent = true;
+        this.unregisterLeaveGuard = registerSettingsLeaveGuard(this.hasPendingChanges);
+        window.addEventListener('popstate', this.handlePopState);
         this.refreshPushState();
         void this.loadAgitatorSettings();
         void this.loadOperationalSettingsSnapshot();
@@ -145,6 +194,9 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     componentWillUnmount() {
         this.isMountedComponent = false;
         this.clearSensorTimer();
+        this.unregisterLeaveGuard?.();
+        window.removeEventListener('beforeunload', this.protectUnload);
+        window.removeEventListener('popstate', this.handlePopState);
     }
 
     private clearSensorTimer() {
@@ -174,6 +226,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     }
 
     componentDidUpdate(previousProps: SettingsPageProps) {
+        if (this.hasPendingChanges()) window.addEventListener('beforeunload', this.protectUnload);
+        else window.removeEventListener('beforeunload', this.protectUnload);
         if (previousProps.socketConnected !== this.props.socketConnected || Boolean(previousProps.temperatureSensors) !== Boolean(this.props.temperatureSensors)) {
             this.syncSensorSnapshotTimer(previousProps);
         }
@@ -226,10 +280,15 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
             return;
         }
         this.agitatorInFlight = true;
+        const version = this.agitatorVersion;
         if (!this.state.agitatorSettings) this.setStateWhileMounted({agitatorLoading: true, agitatorError: null, agitatorFailure: null});
         try {
             const settings = await AgitatorSettingsRepository.get();
             if (!this.isMountedComponent) return;
+            if (version !== this.agitatorVersion) {
+                this.agitatorReloadQueued = true;
+                return;
+            }
             if (!settings || typeof settings.speed !== 'number' || typeof settings.intervalOnMinutes !== 'number' || typeof settings.intervalOffMinutes !== 'number') {
                 throw new InvalidResponseError('invalid agitator defaults');
             }
@@ -270,15 +329,17 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     saveAgitatorSettings = async () => {
         const draft = this.state.agitatorDraft;
         const validationError = this.agitatorValidationError();
-        if (!draft || validationError || this.state.agitatorSaving || this.state.agitatorStale) return;
+        if (!draft || validationError || this.state.agitatorSaving || this.state.agitatorStale || !this.isAgitatorDirty()) return;
         const settings: AgitatorSettings = {
             speed: Number(draft.speed),
             intervalOnMinutes: Number(draft.intervalOnMinutes),
             intervalOffMinutes: Number(draft.intervalOffMinutes),
         };
+        this.agitatorVersion += 1;
         this.setState({agitatorSaving: true, agitatorError: null});
         try {
             const confirmed = await AgitatorSettingsRepository.update(settings);
+            this.agitatorVersion += 1;
             if (this.isMountedComponent) this.setState({
                 agitatorSettings: confirmed,
                 agitatorDraft: this.draftFor(confirmed),
@@ -304,12 +365,12 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         }) : null);
     };
 
-    private resetThermalDraft = (defaults: boolean) => {
+    private resetOperationalDraft = (section: OperationalSettingsSection, defaults = false) => {
         this.setState(state => {
-            const source = defaults ? state.operationalSettings?.temperatureControlDefaults : state.operationalSettings?.temperatureControl;
+            const source = defaults ? state.operationalSettings?.temperatureControlDefaults : state.operationalSettings?.[section];
             return source && state.operationalDrafts ? {
-                operationalDrafts: {...state.operationalDrafts, temperatureControl: thermalDraft(source)},
-                sectionErrors: {...state.sectionErrors, temperatureControl: undefined},
+                operationalDrafts: {...state.operationalDrafts, [section]: thermalDraft(source)},
+                sectionErrors: {...state.sectionErrors, [section]: undefined},
             } : null;
         });
     };
@@ -332,20 +393,32 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                 this.operationalReloadQueued = true;
                 return;
             }
-            let keptDirtyInput = false;
             this.setState((state) => {
                 const fresh = createOperationalDrafts(settings);
+                const previous = createOperationalDrafts(state.operationalSettings ?? {});
                 const drafts: OperationalDrafts = {...fresh};
-                for (const section of dirtySections(state.operationalSettings, state.operationalDrafts)) {
-                    if (fresh[section]) {
-                        drafts[section] = state.operationalDrafts![section];
-                        keptDirtyInput = true;
+                const baseline = {...settings};
+                const editedSections = dirtySections(state.operationalSettings, state.operationalDrafts);
+                for (const section of editedSections) {
+                    const previousDraft = state.operationalDrafts![section]!;
+                    const freshDraft = fresh[section];
+                    if (freshDraft) {
+                        const edits = Object.entries(previousDraft).filter(([field, value]) =>
+                            field in freshDraft && value !== previous[section]?.[field]);
+                        drafts[section] = {...freshDraft, ...Object.fromEntries(edits)};
+                    } else {
+                        // Remember a draft and its baseline through temporary missing or invalid responses.
+                        // Only sections confirmed by this response become editable.
+                        Object.assign(baseline, {[section]: state.operationalSettings?.[section]});
+                        drafts[section] = previousDraft;
                     }
                 }
                 return {
-                    operationalSettings: settings, operationalDrafts: drafts, operationalLoading: false, operationalRefreshing: false,
+                    operationalSettings: baseline, operationalDrafts: drafts, operationalLoading: false, operationalRefreshing: false,
                     operationalStale: false, operationalFailure: null, operationalError: null, operationalInvalid: invalid,
-                    statusMessage: keptDirtyInput ? 'Controllerwerte aktualisiert. Ungespeicherte Eingaben bleiben erhalten.' : state.statusMessage,
+                    thermalUnsupported: !settings.temperatureControl && !invalid.temperatureControl,
+                    statusMessage: editedSections.length > 0
+                        ? 'Controllerwerte aktualisiert. Ungespeicherte Eingaben bleiben erhalten.' : state.statusMessage,
                 };
             });
             if (settings.temperatureControl?.shadowEnabled !== undefined) void this.loadLearningStatus();
@@ -399,7 +472,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         const payload: Record<string, number | boolean> = {};
         for (const [field, value] of Object.entries(draft)) {
             if (typeof value === 'boolean') payload[field] = value;
-            else if (!value.trim() || !Number.isFinite(Number(value))) return null;
+            else if (!value.trim() || invalidOperationalNumber(section, field, Number(value))) return null;
             else payload[field] = Number(value);
         }
         return payload as unknown as OperationalSettings[OperationalSettingsSection];
@@ -407,7 +480,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
 
     saveOperationalSettingsSection = async (section: OperationalSettingsSection) => {
         const payload = this.buildSectionPayload(section);
-        if (!payload || this.state.sectionSaving || this.operationalSectionStatus(section) !== 'ready') return;
+        if (!payload || this.state.sectionSaving || this.operationalSectionStatus(section) !== 'ready' || !this.isOperationalDirty(section)) return;
         this.operationalVersion += 1;
         this.setState({sectionSaving: section, sectionErrors: {...this.state.sectionErrors, [section]: undefined}});
         try {
@@ -510,7 +583,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     };
 
     handleUiModeChange = (nextMode: UiMode) => {
-        if (nextMode === getUiMode()) return;
+        if (nextMode === getUiMode() || !confirmLeavingSettings()) return;
+        window.removeEventListener('beforeunload', this.protectUnload);
         setUiMode(nextMode);
         window.location.reload();
     };
@@ -532,10 +606,6 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         }
     };
 
-    handleSave = () => {
-        this.setState({ statusMessage: 'Einstellungen gespeichert.' });
-    };
-
     handleNotificationChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         this.setState({ notificationsEnabled: event.target.checked });
     };
@@ -550,9 +620,10 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
 
     private operationalSectionStatus = (section: OperationalSettingsSection): ControllerSectionStatus => {
         const {operationalSettings, operationalDrafts, operationalLoading, operationalStale, operationalFailure} = this.state;
+        if (this.state.operationalInvalid[section]) return 'error';
+        if (section === 'temperatureControl' && this.state.thermalUnsupported) return 'unsupported';
         if (operationalSettings?.[section] && operationalDrafts?.[section]) return operationalStale ? 'stale' : 'ready';
         if (operationalLoading) return 'loading';
-        if (operationalSettings) return this.state.operationalInvalid[section] ? 'error' : 'unsupported';
         return operationalFailure ?? 'unavailable';
     };
 
@@ -561,324 +632,164 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         return `${loadError} ${DEFAULT_CONTROLLER_STATUS_MESSAGES[status]}`;
     };
 
-    private combinedStatus = (sections: OperationalSettingsSection[]): ControllerSectionStatus => {
-        const statuses = sections.map(this.operationalSectionStatus);
-        return (['loading', 'unavailable', 'error', 'unsupported', 'stale'] as ControllerSectionStatus[]).find(status => statuses.includes(status)) ?? 'ready';
+    private isOperationalDirty = (section: OperationalSettingsSection) =>
+        dirtySections(this.state.operationalSettings, this.state.operationalDrafts).includes(section);
+
+    private withControllerStatus = (section: OperationalSettingsSection, children: React.ReactNode) => {
+        const status = this.operationalSectionStatus(section);
+        const message = this.state.operationalInvalid[section]
+            ? 'Die Antwort der Steuerung für diesen Bereich ist unvollständig oder ungültig. Bearbeiten und Speichern sind deaktiviert.'
+            : this.failureMessage(status, this.state.operationalError);
+        return <ControllerSection status={status} message={message} onRetry={this.loadOperationalSettingsSnapshot}
+            retrying={this.state.operationalLoading || this.state.operationalRefreshing}>{children}</ControllerSection>;
     };
 
-    private operationalSection = (sections: OperationalSettingsSection | OperationalSettingsSection[], props: {icon: React.ReactNode; title: string; description: string; className?: string}, children: React.ReactNode) => {
-        const list = Array.isArray(sections) ? sections : [sections];
-        const status = this.combinedStatus(list);
-        if (status === 'error' && list.some(section => this.state.operationalInvalid[section])) {
-            return <ControllerSection {...props} status={status} message="Die Antwort der Steuerung für diesen Bereich ist unvollständig oder ungültig. Bearbeiten und Speichern sind deaktiviert."
-                onRetry={this.loadOperationalSettingsSnapshot} retrying={this.state.operationalLoading || this.state.operationalRefreshing}>{children}</ControllerSection>;
-        }
-        return <ControllerSection {...props} status={status} message={this.failureMessage(status, this.state.operationalError)}
-            onRetry={this.loadOperationalSettingsSnapshot} retrying={this.state.operationalLoading || this.state.operationalRefreshing}>{children}</ControllerSection>;
+    private operationalActions = (section: OperationalSettingsSection, accessibleLabel?: string) => {
+        const dirty = this.isOperationalDirty(section);
+        const ready = this.operationalSectionStatus(section) === 'ready';
+        const saving = this.state.sectionSaving === section;
+        const valid = Boolean(this.buildSectionPayload(section));
+        return <SettingsActionBar dirty={dirty} error={this.state.sectionErrors[section]}>
+            {dirty && ready && !valid && <p className="settings-warning" role="status">Bitte gültige Werte eingeben, bevor gespeichert werden kann.</p>}
+            <button type="button" className="settings-secondary" disabled={!dirty || saving}
+                onClick={() => this.resetOperationalDraft(section)}>
+                {section === 'temperatureControl' ? 'Gespeicherte Werte übernehmen' : 'Änderungen verwerfen'}
+            </button>
+            {section === 'temperatureControl' && this.state.operationalSettings?.temperatureControlDefaults &&
+                <button type="button" className="settings-secondary" disabled={saving}
+                    onClick={() => this.resetOperationalDraft(section, true)}>Standardwerte laden</button>}
+            <button className="settings-primary" type="button" aria-label={accessibleLabel}
+                disabled={!ready || !dirty || !valid || this.state.sectionSaving !== null}
+                onClick={() => void this.saveOperationalSettingsSection(section)}>{saving ? 'Wird gespeichert…' : 'Speichern'}</button>
+        </SettingsActionBar>;
     };
 
-    private renderOperationalNumber = (section: OperationalSettingsSection, field: string, label: string, unit: string, description: string | undefined, step: number) => {
-        const value = this.state.operationalDrafts?.[section]?.[field];
-        return <SettingsNumberField value={typeof value === 'string' ? value : ''} label={label} unit={unit} description={description} step={step} disabled={this.state.sectionSaving === section || this.operationalSectionStatus(section) !== 'ready'} onChange={(next) => this.updateOperationalDraft(section, field, next)}/>;
-    };
-
-    private renderSectionAction = (section: OperationalSettingsSection, accessibleLabel?: string, additionalActions?: React.ReactNode) => <>
-        {this.state.sectionErrors[section] && <p className="settings-error" role="alert">{this.state.sectionErrors[section]}</p>}
-        {this.operationalSectionStatus(section) === 'ready' && !this.buildSectionPayload(section) && <p className="settings-warning" role="status">Bitte alle Werte als gültige Zahlen angeben, bevor gespeichert werden kann.</p>}
-        <div className="settings-actions"><button className="settings-primary" type="button" aria-label={accessibleLabel} disabled={this.operationalSectionStatus(section) !== 'ready' || !this.buildSectionPayload(section) || this.state.sectionSaving !== null} onClick={() => this.saveOperationalSettingsSection(section)}>{this.state.sectionSaving === section ? 'Wird gespeichert…' : 'Speichern'}</button>{additionalActions}</div>
-    </>;
-
-    private renderOperationalAvailability = (readyMessage = 'Dieser Bereich wird vom Controller nicht unterstützt.') => {
-        if (this.state.operationalLoading) return <p role="status">Betriebseinstellungen werden geladen…</p>;
-        if (this.state.operationalSettings) return <p role="status">{readyMessage}</p>;
-        return <>
-            <p className="settings-error" role="alert">{this.state.operationalError}</p>
-            <div className="settings-actions">
-                <button className="settings-secondary" type="button" onClick={this.loadOperationalSettingsSnapshot}>Erneut versuchen</button>
-            </div>
-        </>;
-    };
+    private renderOperational = (section: Exclude<OperationalSettingsSection, 'temperatureControl'>, title?: string, saveLabel?: string) =>
+        <SettingsFieldGroup title={title}>
+            {this.withControllerStatus(section, <OperationalSection section={section}
+                draft={this.state.operationalDrafts?.[section]} disabled={this.state.sectionSaving === section}
+                update={this.updateOperationalDraft} actions={this.operationalActions(section, saveLabel)}/>)}
+        </SettingsFieldGroup>;
 
     render() {
-        const { debug, temperatureSensor, socketConnected } = this.props;
-        const { autoConnect, notificationsEnabled, temperatureUnit, statusMessage, pushSupported, pushSubscribed, pushLoading, pushError, pushPermission, soundPlaying, soundError, agitatorSettings, agitatorDraft, pendingAgitatorSnapshot, agitatorLoading, agitatorSaving, agitatorError, agitatorStale, agitatorFailure } = this.state;
-
-        const agitatorStatus: ControllerSectionStatus = agitatorSettings && agitatorDraft ? (agitatorStale ? 'stale' : 'ready')
-            : agitatorLoading ? 'loading' : agitatorFailure ?? 'unavailable';
+        const {debug, setDebug, socketConnected, socketId, temperatureSensor, temperatureSensors, temperatureSensorsFresh, calibration} = this.props;
+        const state = this.state;
+        const {operationalSettings, operationalDrafts, agitatorSettings, pendingAgitatorSnapshot} = state;
+        const agitatorStatus: ControllerSectionStatus = agitatorSettings && state.agitatorDraft ? (state.agitatorStale ? 'stale' : 'ready')
+            : state.agitatorLoading ? 'loading' : state.agitatorFailure ?? 'unavailable';
         const thermalStatus = this.operationalSectionStatus('temperatureControl');
-        const adaptiveSupported = this.state.operationalSettings?.temperatureControl?.shadowEnabled !== undefined;
-        const sensorSnapshot = this.props.temperatureSensors;
-        const sensorTimedOut = !sensorSnapshot && socketConnected === true && this.state.sensorSnapshotTimedOut;
-        const sensorStatus: ControllerSectionStatus = !sensorSnapshot ? (socketConnected && !sensorTimedOut ? 'loading' : 'unavailable')
-            : socketConnected === true && this.props.temperatureSensorsFresh === true ? 'ready' : 'stale';
+        const calibrationStatus = thermalStatus === 'ready' && !socketConnected ? 'unavailable' : thermalStatus;
+        const sensorStatus: ControllerSectionStatus = !temperatureSensors
+            ? (socketConnected && !state.sensorSnapshotTimedOut ? 'loading' : 'unavailable')
+            : socketConnected && temperatureSensorsFresh ? 'ready' : 'stale';
         const sensorMessage = sensorStatus === 'loading' ? 'Der Sensorstatus der Steuerung wird erwartet…'
-            : sensorTimedOut ? 'Die Steuerung hat noch keinen Sensorstatus gesendet. Das kann an einer älteren Version oder einer gestörten Live-Verbindung liegen. Ein später eintreffender Status wird automatisch übernommen; die Sensorzuordnung ist bis dahin gesperrt.'
-            : sensorStatus === 'unavailable' ? 'Die Steuerung ist per Live-Verbindung nicht erreichbar. Es werden keine Sensorwerte angezeigt; die Sensorzuordnung kann nicht verändert werden.'
-            : undefined;
-        const calibrationStatus: ControllerSectionStatus = thermalStatus === 'ready' && socketConnected !== true ? 'unavailable' : thermalStatus;
-        const calibrationMessage = thermalStatus === 'ready' && socketConnected !== true
+            : sensorStatus === 'unavailable' && state.sensorSnapshotTimedOut
+                ? 'Die Steuerung hat noch keinen Sensorstatus gesendet. Ein später eintreffender Status wird automatisch übernommen.'
+                : undefined;
+        const calibrationMessage = thermalStatus === 'ready' && !socketConnected
             ? 'Für die Kalibrierung ist die Live-Verbindung zur Steuerung erforderlich. Es kann keine Kalibrierung gestartet werden.'
-            : thermalStatus === 'stale' ? 'Zuletzt geladene Werte sind möglicherweise veraltet. Kalibrierung und Lernwerte sind gesperrt, bis die Steuerung wieder antwortet.'
-            : this.failureMessage(thermalStatus, this.state.operationalError);
+            : this.failureMessage(thermalStatus, state.operationalError);
+        const sectionStatuses = (section: OperationalSettingsSection): SettingsStatus[] => [
+            this.operationalSectionStatus(section),
+            ...(this.isOperationalDirty(section) ? ['dirty' as const] : []),
+            ...(state.sectionErrors[section] ? ['error' as const] : []),
+        ];
+        const statuses: Partial<Record<SettingsArea, SettingsStatus[]>> = {
+            status: [socketConnected ? 'ready' : 'unavailable'],
+            notifications: [!state.pushSupported ? 'unsupported' : state.pushError ? 'error' : state.pushLoading ? 'loading' : 'ready'],
+            temperatureControl: sectionStatuses('temperatureControl'),
+            calibration: [calibrationStatus, ...(calibration && !calibrationTerminal(calibration.phase) ? ['active' as const] : [])],
+            sensors: [sensorStatus],
+            agitator: [agitatorStatus, ...(this.isAgitatorDirty() ? ['dirty' as const] : []),
+                ...(state.agitatorError && agitatorStatus === 'ready' ? ['error' as const] : [])],
+            waterFilling: sectionStatuses('waterFilling'),
+            safety: [...sectionStatuses('heaterSafety'), ...sectionStatuses('processSafety')],
+            audio: [...sectionStatuses('audio'), ...(state.soundError ? ['error' as const] : [])],
+        };
+        for (const [area, form] of Object.entries(state.formStatuses) as [SettingsArea, FormStatus][]) {
+            const indicators = statuses[area] ?? [];
+            if (form.loading) indicators.push('loading');
+            if (form.error) indicators.push('error');
+            if (form.dirty) indicators.push('dirty');
+            if (form.active) indicators.push('active');
+            statuses[area] = indicators;
+        }
+        for (const area of Object.keys(statuses) as SettingsArea[]) {
+            statuses[area] = Array.from(new Set(statuses[area]?.filter(status => status !== 'ready')));
+        }
 
-        return (
-            <main className="settings-page">
-                <PageHeader title="Einstellungen" subtitle="Konfiguriere Verhalten und Brausteuerung." />
-
-                {statusMessage && (
-                    <div className="settings-message" role="status" aria-live="polite">
-                        {statusMessage}
-                    </div>
-                )}
-
-                <div className="settings-grid app-accordion-group">
-                    {this.operationalSection('temperatureControl', {className: 'settings-wide', icon: <TuneOutlinedIcon/>, title: 'Temperaturregelung',
-                        description: 'Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.'}, <>
-                        {this.state.operationalSettings?.temperatureControl && this.state.operationalDrafts?.temperatureControl ? <>
-                            <div className="settings-split settings-temperature-layout">
-                                <div className="settings-stack">
-                                    <h3>Statische Regelung</h3>
-                                    <div className="settings-fields">
-                                        {this.renderOperationalNumber('temperatureControl', 'hysteresisWidth', 'Hysteresebreite', 'K', 'Abstand zwischen Ein- und Ausschaltgrenze.', 0.1)}
-                                    </div>
-                                    <div className="settings-stack">
-                                        <h4>Abschaltvorlauf</h4>
-                                        <p className="setting-description">Abstand der Ausschaltgrenze zur Solltemperatur.</p>
-                                        <div className="settings-fields">
-                                            {Object.entries(thermalContexts).map(([field, label]) => <React.Fragment key={field}>
-                                                {this.renderOperationalNumber('temperatureControl', field, field === 'waterHoldingLead' ? 'Einmaischwasser halten' : label, 'K', undefined, 0.1)}
-                                            </React.Fragment>)}
-                                        </div>
-                                    </div>
-                                    <div className="settings-fields">
-                                        {this.renderOperationalNumber('temperatureControl', 'minimumOnSeconds', 'Minimale Einschaltdauer', 's', 'Sicherheitsabschaltungen haben Vorrang.', 1)}
-                                        {this.renderOperationalNumber('temperatureControl', 'minimumOffSeconds', 'Minimale Ausschaltdauer', 's', 'Wartezeit vor dem Wiedereinschalten.', 1)}
-                                    </div>
-                                    {this.state.operationalSettings.temperatureControl.shadowEnabled !== undefined && <div className="settings-stack settings-subsection">
-                                        <h3>Adaptive Regelung</h3>
-                                        <div className="settings-fields settings-checks">
-                                            <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.shadowEnabled === true}
-                                                onChange={event => this.updateOperationalDraft('temperatureControl', 'shadowEnabled', event.target.checked)}/> Shadow-Berechnung</label>
-                                            <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.adaptiveEnabled === true}
-                                                onChange={event => this.updateOperationalDraft('temperatureControl', 'adaptiveEnabled', event.target.checked)}/> Adaptive Abschaltung anfordern</label>
-                                        </div>
-                                        {this.renderOperationalNumber('temperatureControl', 'maximumAdaptiveLead', 'Maximaler adaptiver Vorlauf', 'K', 'Die Anlage benötigt eine separate Hardware-Freigabe. Bis dahin gilt der statische Vorlauf.', 0.1)}
-                                        {this.state.temperatureLearning && <>
-                                            <h4>Gültige Heizzyklen</h4>
-                                            <dl className="settings-metrics">
-                                                {(['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'] as const).map((context, index) =>
-                                                    <div key={context}><dt>{['Wasser aufheizen', 'Wasser halten', 'Maische aufheizen', 'Maische halten'][index]}</dt>
-                                                        <dd>{this.state.temperatureLearning?.validCycles[context] ?? 0}</dd></div>)}
-                                            </dl>
-                                            {!this.state.temperatureLearning.durable && <p role="status">Die Lernhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</p>}
-                                        </>}
-                                        <div><button type="button" className="settings-secondary" disabled={this.state.resettingLearning} onClick={() => void this.loadLearningStatus(true)}>Lernwerte zurücksetzen</button></div>
-                                        {this.state.learningError && <p role="alert" className="settings-error">{this.state.learningError}</p>}
-                                    </div>}
-                                    {!adaptiveSupported && <div className="settings-stack settings-subsection">
-                                        <h3>Adaptive Regelung</h3>
-                                        <p className="settings-warning" role="status">Die Steuerung meldet keine adaptive Regelung (ältere Version). Die statische Temperaturregelung bleibt unverändert.</p>
-                                    </div>}
-                                </div>
-                                <div className="settings-stack settings-preview-column">
-                                    <TemperatureControlPreview draft={this.state.operationalDrafts.temperatureControl}/>
-                                    {this.state.temperatureLearning?.model && <ThermalModelSummary model={this.state.temperatureLearning.model}/>}
-                                </div>
-                            </div>
-                            {this.renderSectionAction('temperatureControl', 'Temperaturregelung speichern', <>
-                                <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(false)}>Gespeicherte Werte übernehmen</button>
-                                {this.state.operationalSettings.temperatureControlDefaults && <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(true)}>Standardwerte laden</button>}
-                            </>)}
-                        </> : this.renderOperationalAvailability()}
-                    </>)}
-
-                    <ControllerSection className="settings-wide" icon={<TuneOutlinedIcon/>} title="Temperaturkalibrierung"
-                        description="Wasser ohne Rezept vermessen und Heizzyklen auswerten."
-                        status={calibrationStatus} message={calibrationMessage} hideContentWhenStale
-                        onRetry={this.loadOperationalSettingsSnapshot} retrying={this.state.operationalLoading || this.state.operationalRefreshing}>
-                        <CalibrationPanel socketId={this.props.socketId} realtime={this.props.calibration}
-                            ambient={socketConnected && this.props.temperatureSensorsFresh ? this.props.temperatureSensors?.ambient : undefined}
-                            sensorSetupInProgress={sensorSetupActive(this.props.temperatureSensors?.setup)}
-                            onProfileChange={() => void this.loadLearningStatus()}/>
-                    </ControllerSection>
-
-                    <section className="settings-diagnostics settings-wide" aria-labelledby="settings-diagnostics-title">
-                        <div className="settings-diagnostics-heading"><SensorsOutlinedIcon aria-hidden="true"/><div><h2 id="settings-diagnostics-title">System- und Diagnosestatus</h2><p>Live-Informationen der Brausteuerung (nur lesbar).</p></div></div>
-                        <dl className="diagnosis-list">
-                            <div><dt>Verbindung</dt><dd>{socketConnected ? 'Verbunden' : 'Nicht aktiv'}</dd></div>
-                            <div><dt>Temperatursensor</dt><dd>{socketConnected ? getTemperatureSensorMessage(temperatureSensor) : 'Controllerverbindung nicht aktiv'}</dd></div>
-                            <div><dt>Sensor-ID</dt><dd>{temperatureSensor?.sensorId ?? 'Nicht verfügbar'}</dd></div>
-                        </dl>
-                    </section>
-
-                    <ControllerSection icon={<TuneOutlinedIcon/>} title="Temperatursensoren" description="Prozesssensor und optionalen Umgebungssensor zuordnen."
-                        status={sensorStatus} message={sensorMessage}>
-                        {this.props.temperatureSensors && <TemperatureSensorSettings snapshot={this.props.temperatureSensors} connected={socketConnected === true && this.props.temperatureSensorsFresh === true}/>}
-                    </ControllerSection>
-
-                    <ControllerSection className="agitator-defaults-card" icon={<TuneOutlinedIcon />} title="Rührwerk" description="Persistente Standardwerte der Brausteuerung."
-                        status={agitatorStatus} message={this.failureMessage(agitatorStatus, agitatorError)} onRetry={this.loadAgitatorSettings} retrying={agitatorLoading || this.agitatorInFlight}>
-                        {agitatorSettings && agitatorDraft && <div className="agitator-defaults-controls">
-                            <div className="agitator-default-fields">
-                                <SettingsNumberField value={agitatorDraft.speed} label="Geschwindigkeit" unit="%" step={1} min={0} max={100} disabled={agitatorSaving} invalid={this.agitatorValidationError()?.startsWith('Geschwindigkeit')} onChange={(value) => this.changeAgitatorDraft('speed', value)}/>
-                                <SettingsNumberField value={agitatorDraft.intervalOnMinutes} label="Laufzeit" unit="min" step={1} min={0} disabled={agitatorSaving} invalid={this.agitatorValidationError()?.startsWith('Laufzeit')} onChange={(value) => this.changeAgitatorDraft('intervalOnMinutes', value)}/>
-                                <SettingsNumberField value={agitatorDraft.intervalOffMinutes} label="Pausenzeit" unit="min" step={1} min={0} disabled={agitatorSaving} invalid={this.agitatorValidationError()?.startsWith('Pausenzeit')} onChange={(value) => this.changeAgitatorDraft('intervalOffMinutes', value)}/>
-                            </div>
-                            {this.agitatorValidationError() && <p className="settings-error" role="alert">{this.agitatorValidationError()}</p>}
-                            {pendingAgitatorSnapshot && <div className="settings-warning" role="status">Die Controllerwerte wurden extern geändert. Deine ungespeicherten Eingaben bleiben erhalten.
-                                <button className="settings-secondary" type="button" onClick={() => this.adoptAgitatorSettings(pendingAgitatorSnapshot)}>Externe Werte übernehmen</button>
-                            </div>}
-                            <div className="settings-actions">
-                                <button className="settings-primary" type="button" onClick={this.saveAgitatorSettings} disabled={agitatorSaving || Boolean(this.agitatorValidationError()) || !this.isAgitatorDirty()}>{agitatorSaving ? 'Wird gespeichert…' : 'Speichern'}</button>
-                            </div>
-                            {agitatorError && !agitatorStale && <p className="settings-error" role="alert">{agitatorError}</p>}
-                        </div>}
-                    </ControllerSection>
-
-                    {this.operationalSection('waterFilling', {icon: <WaterDropOutlinedIcon />, title: 'Wasser', description: 'Kalibrierung der automatischen Wasserfüllung.'}, <>
-                        <div className="operational-fields">
-                            {this.renderOperationalNumber('waterFilling', 'pulsesPerLiter', 'Impulse pro Liter', 'Impulse/L', 'Kalibrierwert des Durchflusssensors. Gibt an, wie viele Sensorimpulse einem Liter Wasser entsprechen.', 1)}
-                        </div>
-                        {this.renderSectionAction('waterFilling')}
-                    </>)}
-                    {this.operationalSection('audio', {icon: <VolumeUpOutlinedIcon />, title: 'Audio', description: 'Persistente Signaltöne der Brausteuerung.'}, <>
-                        <div className="setting-row"><div className="setting-label-group"><label htmlFor="audio-enabled">Lautsprecher</label><span className="setting-description">Akustische Hinweise zentral ein- oder ausschalten.</span></div><label className="settings-toggle"><input id="audio-enabled" type="checkbox" checked={this.state.operationalDrafts?.audio?.enabled === true} disabled={this.state.sectionSaving === 'audio'} onChange={(event) => this.updateOperationalDraft('audio', 'enabled', event.target.checked)}/><span aria-hidden="true"/></label></div>
-                            <div className="operational-fields">
-                                {this.renderOperationalNumber('audio', 'confirmationRepeatSeconds', 'Bestätigung wiederholen alle', 's', 'Intervall für notwendige Benutzerbestätigungen.', 1)}
-                                {this.renderOperationalNumber('audio', 'alarmRepeatSeconds', 'Alarm wiederholen alle', 's', 'Intervall für wiederholte Alarmtöne.', 1)}
-                            </div>
-                            <div className="settings-actions"><button className="settings-secondary" type="button" disabled={soundPlaying !== null || this.operationalSectionStatus('audio') !== 'ready'} onClick={() => this.handleSoundTest(SoundType.CONFIRMATION)}>{soundPlaying === SoundType.CONFIRMATION ? 'Wird abgespielt…' : 'Testton abspielen'}</button></div>
-                            {soundError && <p className="settings-error" role="alert">{soundError}</p>}
-                            {this.renderSectionAction('audio')}
-                    </>)}
-                    {this.operationalSection('heaterSafety', {className: 'safety-accordion', icon: <HealthAndSafetyOutlinedIcon />, title: 'Heizung / Sicherheit', description: 'Safety-Erkennung nach dem Abschalten der Heizung – keine Temperaturregelung.'}, <>
-                        <div className="operational-fields">
-                                {this.renderOperationalNumber('heaterSafety', 'offGracePeriodSeconds', 'Nachlaufzeit nach Heizung AUS', 's', 'Zeitraum nach dem Abschalten, in dem ein weiterer Temperaturanstieg durch gespeicherte Wärme noch als normal gilt.', 1)}
-                                {this.renderOperationalNumber('heaterSafety', 'maxOffTemperatureRise', 'Erlaubter Temperaturanstieg', '°C', 'Maximal erlaubter Temperaturanstieg gegenüber der Temperatur beim Abschalten der Heizung.', 0.1)}
-                                {this.renderOperationalNumber('heaterSafety', 'riseObservationWindowSeconds', 'Beobachtungszeit', 's', 'Zeitraum, über den ein weiterer Temperaturanstieg bestätigt werden muss, bevor ein Safety-Alarm ausgelöst wird.', 1)}
-                            </div>
-                            {this.renderSectionAction('heaterSafety')}
-                    </>)}
-
-                    {this.operationalSection(['waterFilling', 'processSafety'], {className: 'advanced-accordion', icon: <TuneOutlinedIcon />, title: 'Erweitert', description: 'Hardware- und Prozess-Safety-Werte für Service und Betrieb.'}, <>
-                        <h3>Wasserfüllung</h3><div className="operational-fields">
-                                {this.renderOperationalNumber('waterFilling', 'sensorStartDelaySeconds', 'Startverzögerung Impulszählung', 's', 'Verzögerung nach dem Öffnen des Wasserventils, bevor die Impulszählung beginnt. Dadurch werden Schaltimpulse des Ventils nicht als Wassermenge gezählt.', 0.1)}
-                            </div>
-                            <h3>Prozess-Safety</h3><div className="operational-fields">
-                                {this.renderOperationalNumber('processSafety', 'heatingTimeoutMinutes', 'Maximale Aufheizzeit', 'min', 'Maximale Zeit, in der eine Zieltemperatur erreicht werden muss. 0 deaktiviert das Timeout.', 1)}
-                                {this.renderOperationalNumber('processSafety', 'confirmationTimeoutMinutes', 'Maximale Wartezeit auf Bestätigung', 'min', 'Maximale Zeit für notwendige Benutzerbestätigungen während des Brauprozesses. 0 bedeutet keine Zeitbegrenzung.', 1)}
-                            </div>
-                            {this.renderSectionAction('processSafety')}
-                            <p className="settings-warning">Die Startverzögerung gehört zur Wasser-Section und wird gemeinsam mit „Impulse pro Liter“ gespeichert.</p>
-                    </>)}
-
-                    <FermentationNotificationSettings onSaved={() => this.setState({statusMessage: 'Gärungsbenachrichtigungen gespeichert.'})}/>
-
-                    <SettingsAccordion icon={<PaletteOutlinedIcon />} title="Oberfläche" description="Darstellung und Funktionsumfang dieses Browsers.">
-
-                        <div className="setting-block">
-                            <div className="setting-label-group">
-                                <span className="setting-label">UI-Modus</span>
-                                <span className="setting-description">Desktop bietet die vollständige Verwaltung, Brausteuerung konzentriert sich auf den laufenden Sud.</span>
-                            </div>
-                            <div className="settings-segmented" aria-label="UI-Modus">
-                                <button className={getUiMode() === UiMode.DESKTOP ? 'active' : ''} type="button" aria-pressed={getUiMode() === UiMode.DESKTOP} onClick={() => this.handleUiModeChange(UiMode.DESKTOP)}>Desktop</button>
-                                <button className={getUiMode() === UiMode.CONTROLLER ? 'active' : ''} type="button" aria-pressed={getUiMode() === UiMode.CONTROLLER} onClick={() => this.handleUiModeChange(UiMode.CONTROLLER)}>Brausteuerung</button>
-                            </div>
-                        </div>
-
-                    </SettingsAccordion>
-
-                    <SettingsAccordion icon={<PrecisionManufacturingOutlinedIcon />} title="Brausteuerung" description="Verbindung, Messwerte und Werkzeuge für den Brauprozess.">
-
-                        <div className="setting-row">
-                            <div className="setting-label-group">
-                                <label htmlFor="debug-mode">Debug-Modus</label>
-                                <span className="setting-description">Zeigt zusätzliche Funktionen für Entwicklung und Tests.</span>
-                            </div>
-                            <label className="settings-toggle">
-                                <input id="debug-mode" type="checkbox" checked={debug} onChange={(event) => this.props.setDebug(event.target.checked)} />
-                                <span aria-hidden="true"></span>
-                            </label>
-                        </div>
-                        <div className="setting-row">
-                            <div className="setting-label-group">
-                                <label htmlFor="autoconnect">Automatisch verbinden</label>
-                                <span className="setting-description">Verbindung beim Start herstellen.</span>
-                            </div>
-                            <label className="settings-toggle">
-                                <input id="autoconnect" type="checkbox" checked={autoConnect} onChange={this.handleAutoConnectChange} />
-                                <span aria-hidden="true"></span>
-                            </label>
-                        </div>
-                        <div className="setting-row">
-                            <div className="setting-label-group">
-                                <label htmlFor="temperature-unit">Temperatureinheit</label>
-                                <span className="setting-description">Einheit für angezeigte Messwerte.</span>
-                            </div>
-                            <select id="temperature-unit" className="settings-select" value={temperatureUnit} onChange={this.handleTemperatureUnitChange}>
-                                <option value="celsius">Celsius °C</option>
-                                <option value="fahrenheit">Fahrenheit °F</option>
-                            </select>
-                        </div>
-
-                        {debug && <div className="sound-tools">
-                            <div className="sound-tools-header">
-                                <h3>Soundtests</h3>
-                                <p>Signaltöne der Brausteuerung prüfen.</p>
-                            </div>
-                            {soundError && <p className="settings-error" role="alert">{soundError}</p>}
-                            <div className="sound-list">
-                                {SOUND_TYPES.map((sound) => (
-                                    <div className="sound-row" key={sound}>
-                                        <span>{SOUND_LABELS[sound]}</span>
-                                        <button className="settings-secondary sound-test-button" type="button" onClick={() => this.handleSoundTest(sound)} disabled={soundPlaying !== null || this.operationalSectionStatus('audio') !== 'ready'} aria-label={`${SOUND_LABELS[sound]} testen`}>
-                                            {soundPlaying === sound ? 'Wird abgespielt…' : 'Testen'}
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>}
-                    </SettingsAccordion>
-
-                    <SettingsAccordion icon={<NotificationsNoneOutlinedIcon />} title="Benachrichtigungen" description="Systemmeldungen und Hinweise aus der Brausteuerung.">
-                        <div className="setting-row">
-                            <div className="setting-label-group">
-                                <label htmlFor="notifications">Systemmeldungen</label>
-                                <span className="setting-description">Hinweise direkt in der Statusleiste anzeigen.</span>
-                            </div>
-                            <label className="settings-toggle">
-                                <input id="notifications" type="checkbox" checked={notificationsEnabled} onChange={this.handleNotificationChange} />
-                                <span aria-hidden="true"></span>
-                            </label>
-                        </div>
-
-                        <div className="push-section">
-                            <div className="push-heading">
-                                <div>
-                                    <h3>Push-Benachrichtigungen</h3>
-                                    <p>Informiert dich, wenn der Brauvorgang eine Bestätigung benötigt.</p>
-                                </div>
-                                <span className={`push-state ${pushSubscribed ? 'active' : ''}`}><i aria-hidden="true"></i>{pushSubscribed ? 'Aktiv' : 'Inaktiv'}</span>
-                            </div>
-                            <dl className="push-status-list">
-                                <div><dt>Browser</dt><dd>{pushSupported ? 'Unterstützt' : 'Nicht unterstützt'}</dd></div>
-                                <div><dt>Berechtigung</dt><dd>{this.permissionLabel}</dd></div>
-                                <div><dt>Subscription</dt><dd>{pushSubscribed ? 'Verbunden' : 'Nicht verbunden'}</dd></div>
-                            </dl>
-                            {pushPermission === 'denied' && <p className="settings-warning">Die Berechtigung ist blockiert. Bitte Push in den Browser- oder App-Einstellungen wieder erlauben.</p>}
-                            {pushError && <p className="settings-error" role="alert">{pushError}</p>}
-                            <div className="settings-actions">
-                                <button className="settings-primary" type="button" onClick={this.handlePushToggle} disabled={!pushSupported || pushLoading || pushPermission === 'denied'}>
-                                    {pushSubscribed ? 'Push-Benachrichtigungen deaktivieren' : 'Push-Benachrichtigungen aktivieren'}
-                                </button>
-                                <button className="settings-secondary" type="button" onClick={this.handlePushTest} disabled={!pushSubscribed || pushLoading}>Testnachricht senden</button>
-                            </div>
-                        </div>
-                    </SettingsAccordion>
-                </div>
-
-            </main>
-        );
+        return <SettingsLayout active={state.area} select={this.selectArea} message={state.statusMessage}
+            statuses={statuses} renderArea={area => {
+                switch (area) {
+                    case 'appearance':
+                        return <AppearanceSettings temperatureUnit={state.temperatureUnit} changeUnit={this.handleTemperatureUnitChange} changeMode={this.handleUiModeChange}/>;
+                    case 'notifications':
+                        return <NotificationSettings notificationsEnabled={state.notificationsEnabled} changeNotifications={this.handleNotificationChange}
+                            pushSubscribed={state.pushSubscribed} pushSupported={state.pushSupported} pushLoading={state.pushLoading}
+                            pushPermission={state.pushPermission} permissionLabel={this.permissionLabel} pushError={state.pushError}
+                            togglePush={this.handlePushToggle} testPush={this.handlePushTest}/>;
+                    case 'status':
+                        return <SystemDiagnostics socketConnected={socketConnected} temperatureSensor={temperatureSensor}
+                            autoConnect={state.autoConnect} changeAutoConnect={this.handleAutoConnectChange}/>;
+                    case 'temperatureControl':
+                        return this.withControllerStatus('temperatureControl', operationalDrafts?.temperatureControl &&
+                            <LazyView view="Temperaturregelung" load={loadTemperatureControl} viewProps={{
+                                draft: operationalDrafts.temperatureControl,
+                                adaptiveSupported: operationalSettings?.temperatureControl?.shadowEnabled !== undefined,
+                                learning: state.temperatureLearning, resettingLearning: state.resettingLearning, learningError: state.learningError,
+                                resetLearning: this.resetLearning, update: this.changeThermalDraft, saving: state.sectionSaving === 'temperatureControl',
+                                actions: this.operationalActions('temperatureControl', 'Temperaturregelung speichern'),
+                            }}/>);
+                    case 'calibration':
+                        return <ControllerSection status={calibrationStatus} message={calibrationMessage}
+                            hideContentWhenStale keepMounted onRetry={this.loadOperationalSettingsSnapshot}
+                            retrying={state.operationalLoading || state.operationalRefreshing}>
+                            <LazyView view="Temperaturkalibrierung" load={loadCalibration} viewProps={{
+                                available: calibrationStatus === 'ready', socketId, realtime: calibration,
+                                ambient: socketConnected && temperatureSensorsFresh ? temperatureSensors?.ambient : undefined,
+                                sensorSetupInProgress: sensorSetupActive(temperatureSensors?.setup),
+                                onProfileChange: this.refreshLearning, onStatusChange: this.reportCalibration,
+                            }}/>
+                        </ControllerSection>;
+                    case 'sensors':
+                        return <ControllerSection status={sensorStatus} message={sensorMessage}>
+                            {temperatureSensors && <TemperatureSensorSettings snapshot={temperatureSensors} connected={sensorStatus === 'ready'} onStatusChange={this.reportSensors}/>}
+                        </ControllerSection>;
+                    case 'waterFilling':
+                        return this.renderOperational('waterFilling');
+                    case 'agitator':
+                        return <ControllerSection status={agitatorStatus} message={this.failureMessage(agitatorStatus, state.agitatorError)}
+                            onRetry={this.loadAgitatorSettings} retrying={state.agitatorLoading || this.agitatorInFlight}>
+                            <AgitatorSettingsSection agitatorDraft={state.agitatorDraft} agitatorSaving={state.agitatorSaving}
+                                agitatorError={state.agitatorError} agitatorStale={state.agitatorStale}
+                                pendingAgitatorSnapshot={Boolean(pendingAgitatorSnapshot)} validationError={this.agitatorValidationError()}
+                                dirty={this.isAgitatorDirty()} changeDraft={this.changeAgitatorDraft} save={this.saveAgitatorSettings}
+                                discard={() => agitatorSettings && this.adoptAgitatorSettings(pendingAgitatorSnapshot ?? agitatorSettings)}
+                                adoptExternal={() => pendingAgitatorSnapshot && this.adoptAgitatorSettings(pendingAgitatorSnapshot)}/>
+                        </ControllerSection>;
+                    case 'safety':
+                        return <div className="settings-stack settings-safety-groups">
+                            {this.renderOperational('heaterSafety', 'Heizungs-Safety', 'Heizungs-Safety speichern')}
+                            {this.renderOperational('processSafety', 'Prozess-Safety', 'Prozess-Safety speichern')}
+                        </div>;
+                    case 'audio':
+                        return <>{this.renderOperational('audio', 'Signale')}
+                            {this.operationalSectionStatus('audio') === 'ready' &&
+                                <SettingsActionBar>
+                                    <button className="settings-secondary" type="button" disabled={state.soundPlaying !== null}
+                                        onClick={() => this.handleSoundTest(SoundType.CONFIRMATION)}>
+                                        {state.soundPlaying === SoundType.CONFIRMATION ? 'Wird abgespielt…' : 'Testton abspielen'}
+                                    </button>
+                                </SettingsActionBar>}
+                            {state.soundError && !debug && <p className="settings-error" role="alert">{state.soundError}</p>}
+                            {debug && <SoundTests soundPlaying={state.soundPlaying} soundError={state.soundError}
+                                disabled={this.operationalSectionStatus('audio') !== 'ready'} testSound={this.handleSoundTest}/>}
+                        </>;
+                    case 'fermentation':
+                        return <FermentationNotificationSettings onSaved={this.reportFermentationSaved} onStatusChange={this.reportFermentation}/>;
+                    case 'development':
+                        return <DeveloperSettings debug={debug} setDebug={setDebug}/>;
+                }
+            }}/>;
     }
 }

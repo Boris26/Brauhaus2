@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {SensorCandidate, SensorSetupMode, TemperatureSensorRole, TemperatureSensorsSnapshot, sensorSetupActive} from '../../../model/TemperatureSensors';
 import {TemperatureSensorsRepository} from '../../../repositorys/TemperatureSensorsRepository';
 import {formatTemperature, getTemperatureSensorHealthMessage} from '../../../utils/temperatureSensor';
+import {SettingsActionBar, SettingsFieldGroup} from '../components/SettingsSection';
 import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNumberField';
 
 const problems: Record<string, string> = {
@@ -26,14 +27,16 @@ const RoleStatus = ({title, role, connected}: {title: string; role: TemperatureS
         <div><dt>{title}</dt><dd>{connected ? getTemperatureSensorHealthMessage(role.health) : 'Status veraltet'}</dd></div>
         <div><dt>ID</dt><dd>{role.sensorId ?? '—'}</dd></div>
         <div><dt>Aktuelle Temperatur</dt><dd>{formatTemperature(connected && role.health === 'OK' ? role.current : null)}</dd></div>
+        {Number.isFinite(role.readingIntervalSeconds) && <div><dt>Messintervall</dt><dd>{role.readingIntervalSeconds} s</dd></div>}
         <div><dt>Letzte gültige Messung</dt><dd>{time(role.lastValidAt)}</dd></div>
     </dl>;
 
 const Candidate = ({title, candidate}: {title: string; candidate: SensorCandidate}) =>
     <p>{title} {candidate.sensorId} · {formatTemperature(candidate.current)} · {time(candidate.measuredAt)}</p>;
 
-export const TemperatureSensorSettings = ({snapshot, connected}: {
+export const TemperatureSensorSettings = ({snapshot, connected, onStatusChange}: {
     snapshot: TemperatureSensorsSnapshot; connected: boolean;
+    onStatusChange?: (status: {dirty: boolean; busy: boolean; error: boolean}) => void;
 }) => {
     const [response, setResponse] = useState<TemperatureSensorsSnapshot>();
     const current = response?.epoch === snapshot.epoch && response.revision > snapshot.revision ? response : snapshot;
@@ -47,6 +50,10 @@ export const TemperatureSensorSettings = ({snapshot, connected}: {
     const interval = intervalDraft ?? String(settings.ambientIntervalSeconds);
     const intervalValid = /^[0-9]+$/.test(interval) && Number(interval) >= 5 && Number(interval) <= 3600;
     const active = sensorSetupActive(setup);
+    const dirty = enabled !== settings.ambientEnabled || !intervalValid || Number(interval) !== settings.ambientIntervalSeconds;
+    const busy = action !== '';
+    const hasError = Boolean(error || setup?.issue);
+    useEffect(() => onStatusChange?.({dirty, busy, error: hasError}), [dirty, busy, hasError, onStatusChange]);
     const editable = connected && canConfigure && !action;
     const confirmedLegacy = enabled && !settings.ambientEnabled && !settings.processSensorId ? current.process.sensorId ?? undefined : undefined;
     const mode = settings.ambientEnabled ? selectedMode ?? 'PAIR' : 'SINGLE';
@@ -59,7 +66,7 @@ export const TemperatureSensorSettings = ({snapshot, connected}: {
     }, [snapshot.epoch]);
 
     const send = async (label: string, operation: () => Promise<TemperatureSensorsSnapshot>) => {
-        if (action) return;
+        if (action || (!connected && label !== 'abort')) return;
         setAction(label);
         setError('');
         try {
@@ -77,18 +84,29 @@ export const TemperatureSensorSettings = ({snapshot, connected}: {
     };
 
     return <div className="sensor-role-settings settings-stack">
+        <SettingsFieldGroup title="Aktuelle Messwerte">
         <div className="settings-fields">
         <RoleStatus title="Prozesssensor" role={current.process} connected={connected}/>
         <RoleStatus title="Umgebungssensor" role={current.ambient} connected={connected}/>
         </div>
+        </SettingsFieldGroup>
         {connected && settings.ambientEnabled && current.ambient.health !== 'OK' &&
             <p role="status">Die Umgebungsmessung fehlt. Mit funktionsfähigem Prozesssensor kann weiter gebraut und kalibriert werden.</p>}
+        <SettingsFieldGroup title="Messkonfiguration">
         <label className="settings-checks"><input type="checkbox" checked={enabled} disabled={!editable} onChange={event => setEnabledDraft(event.target.checked)}/> Umgebungssensor vorhanden</label>
         <SettingsNumberField label="Messintervall des Umgebungssensors" unit="s" step={1} min={5} max={3600}
             value={interval} disabled={!editable || !enabled} invalid={!intervalValid} onChange={setIntervalDraft}/>
         {confirmedLegacy && <p>Beim Speichern wird der bisherige Prozesssensor {confirmedLegacy} für diese Rolle festgehalten.</p>}
-        <button type="button" className="settings-primary" disabled={!editable || !intervalValid}
+        <SettingsActionBar dirty={dirty}>
+            <button type="button" className="settings-secondary" disabled={!editable || !dirty} onClick={() => {
+                setEnabledDraft(undefined);
+                setIntervalDraft(undefined);
+                setError('');
+            }}>Änderungen verwerfen</button>
+            <button type="button" className="settings-primary" disabled={!editable || !intervalValid || !dirty}
             onClick={() => void send('save', () => TemperatureSensorsRepository.configure(enabled, Number(interval), confirmedLegacy))}>Sensorkonfiguration speichern</button>
+        </SettingsActionBar>
+        </SettingsFieldGroup>
         {!active && <>
             <label className="settings-select-field">Zuordnung <select className="settings-select" value={mode} disabled={!editable} onChange={event => setMode(event.target.value as SensorSetupMode)}>
                 <option value="SINGLE">Prozesssensor einzeln zuordnen</option>

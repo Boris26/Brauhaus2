@@ -363,9 +363,14 @@ outline: none;
     padding-left: 6px;
     padding-right: 6px;
   }
+  .mobile-tabs {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
   .mobile-tabs button {
-    padding: 8px 14px;
-    font-size: 0.95rem;
+    flex: 1 0 auto;
+    padding: 8px 4px;
+    font-size: clamp(.75rem, 3.55vw, .9rem);
   }
   .mobile-info-list {
     grid-template-columns: 1fr;

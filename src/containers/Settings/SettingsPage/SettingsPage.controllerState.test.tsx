@@ -41,11 +41,12 @@ const sensors: any = {
     ambient: {sensorId: null, health: 'DISABLED', current: null, lastValidAt: null},
 };
 
-const TITLES = ['Rührwerk', 'Wasser', 'Audio', 'Temperaturregelung', 'Temperatursensoren',
-    'Temperaturkalibrierung', 'Heizung / Sicherheit', 'Erweitert'];
-const section = (title: string) => screen.getByText(title, {selector: '.app-accordion-title'}).closest('section')!;
-const open = (title: string) => fireEvent.click(section(title).querySelector('.app-accordion-summary') as HTMLElement);
-const status = (title: string) => section(title).querySelector('.controller-status')?.textContent ?? 'Bereit';
+const TITLES = ['Rührwerk', 'Wasserfüllung', 'Audio', 'Temperaturregelung', 'Temperatursensoren',
+    'Temperaturkalibrierung', 'Sicherheit'];
+const link = (title: string) => screen.getByText(title, {selector: '.settings-nav-label'}).closest('a')!;
+const section = (title: string) => screen.getByText(title, {selector: 'h1'}).closest('section')!;
+const open = (title: string) => fireEvent.click(link(title));
+const status = (title: string) => link(title).getAttribute('aria-label')?.split(' · ')[1] ?? 'Bereit';
 const numberInputs = (title: string) => within(section(title)).queryAllByRole('spinbutton', {hidden: true});
 const unreachable = () => Object.assign(new Error('Network Error'), {response: undefined});
 
@@ -59,6 +60,7 @@ const deferred = <T,>() => {
 };
 
 beforeEach(() => {
+    window.history.replaceState(null, '', '/settings');
     jest.resetAllMocks();
     agitator.get.mockResolvedValue({speed: 32, intervalOnMinutes: 2.5, intervalOffMinutes: 7});
     agitator.update.mockImplementation(async settings => settings);
@@ -75,13 +77,14 @@ describe('controller unreachable when opening', () => {
         operational.get.mockRejectedValue(unreachable());
     });
 
-    it('keeps every accordion with a status, no invented values and no editable controls', async () => {
+    it('keeps every area with a status, no invented values and no editable controls', async () => {
         render(page({socketConnected: false}));
-        await waitFor(() => expect(status('Wasser')).toBe('Nicht erreichbar'));
-        TITLES.forEach(title => expect(section(title)).toBeInTheDocument());
-        ['Rührwerk', 'Wasser', 'Audio', 'Temperaturregelung', 'Temperaturkalibrierung', 'Heizung / Sicherheit', 'Erweitert']
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Nicht erreichbar'));
+        TITLES.forEach(title => expect(link(title)).toBeInTheDocument());
+        ['Rührwerk', 'Wasserfüllung', 'Audio', 'Temperaturregelung', 'Temperaturkalibrierung', 'Sicherheit']
             .forEach(title => {
                 expect(status(title)).toBe('Nicht erreichbar');
+                open(title);
                 expect(numberInputs(title)).toHaveLength(0);
                 expect(within(section(title)).queryByRole('button', {name: 'Speichern', hidden: true})).not.toBeInTheDocument();
             });
@@ -92,30 +95,33 @@ describe('controller unreachable when opening', () => {
 
     it('offers reloading that recovers once the controller answers', async () => {
         render(page({socketConnected: false}));
-        await waitFor(() => expect(status('Wasser')).toBe('Nicht erreichbar'));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Nicht erreichbar'));
         operational.get.mockResolvedValue(baseSettings() as any);
-        open('Wasser');
-        fireEvent.click(within(section('Wasser')).getByRole('button', {name: 'Erneut laden', hidden: true}));
+        open('Wasserfüllung');
+        fireEvent.click(within(section('Wasserfüllung')).getByRole('button', {name: 'Erneut laden', hidden: true}));
+        open('Wasserfüllung');
         expect(await screen.findByDisplayValue('411')).toBeInTheDocument();
-        expect(status('Wasser')).toBe('Bereit');
+        expect(status('Wasserfüllung')).toBe('Bereit');
     });
 });
 
 describe('controller reachable when opening', () => {
     it('shows ready sections with controller values', async () => {
         render(page({socketConnected: true, temperatureSensors: sensors, temperatureSensorsFresh: true}));
+        open('Wasserfüllung');
         expect(await screen.findByDisplayValue('411')).toBeInTheDocument();
         await waitFor(() => expect(status('Rührwerk')).toBe('Bereit'));
-        ['Wasser', 'Audio', 'Temperaturregelung', 'Temperatursensoren', 'Temperaturkalibrierung', 'Heizung / Sicherheit', 'Erweitert']
+        ['Wasserfüllung', 'Audio', 'Temperaturregelung', 'Temperatursensoren', 'Temperaturkalibrierung', 'Sicherheit']
             .forEach(title => expect(status(title)).toBe('Bereit'));
         expect(operational.get).toHaveBeenCalledTimes(1);
     });
 
     it('stays operable when only the WebSocket is disconnected', async () => {
         render(page({socketConnected: false}));
+        open('Wasserfüllung');
         fireEvent.change(await screen.findByLabelText('Impulse pro Liter'), {target: {value: '420'}});
-        open('Wasser');
-        fireEvent.click(within(section('Wasser')).getByRole('button', {name: 'Speichern', hidden: true}));
+        open('Wasserfüllung');
+        fireEvent.click(within(section('Wasserfüllung')).getByRole('button', {name: 'Speichern', hidden: true}));
         await waitFor(() => expect(operational.updateSection).toHaveBeenCalledWith('waterFilling', {pulsesPerLiter: 420, sensorStartDelaySeconds: 0.7}));
         expect(status('Temperaturkalibrierung')).toBe('Nicht erreichbar');
         expect(thermal.overview).not.toHaveBeenCalled();
@@ -125,22 +131,23 @@ describe('controller reachable when opening', () => {
 describe('connection loss and reconnect', () => {
     it('keeps last loaded values visible but marked stale and blocks every write', async () => {
         const view = render(page({socketConnected: true, temperatureSensors: sensors, temperatureSensorsFresh: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         operational.get.mockRejectedValue(unreachable());
         agitator.get.mockRejectedValue(unreachable());
         view.rerender(page({socketConnected: false, temperatureSensors: sensors, temperatureSensorsFresh: false}));
 
         await waitFor(() => expect(operational.get).toHaveBeenCalledTimes(2));
-        await waitFor(() => expect(status('Wasser')).toBe('Möglicherweise veraltet'));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Möglicherweise veraltet'));
         expect(screen.getByDisplayValue('411')).toBeDisabled();
-        ['Rührwerk', 'Audio', 'Temperaturregelung', 'Heizung / Sicherheit', 'Erweitert', 'Temperatursensoren']
+        ['Rührwerk', 'Audio', 'Temperaturregelung', 'Sicherheit', 'Temperatursensoren']
             .forEach(title => expect(status(title)).toBe('Möglicherweise veraltet'));
-        expect(section('Wasser')).toHaveTextContent('Zuletzt geladene Werte');
-        ['Wasser', 'Heizung / Sicherheit', 'Temperaturregelung', 'Temperaturkalibrierung'].forEach(open);
-        numberInputs('Wasser').forEach(input => expect(input).toBeDisabled());
-        within(section('Heizung / Sicherheit')).getAllByRole('button', {hidden: true})
+        expect(section('Wasserfüllung')).toHaveTextContent('Zuletzt geladene Werte');
+        ['Wasserfüllung', 'Sicherheit', 'Temperaturregelung', 'Temperaturkalibrierung'].forEach(open);
+        numberInputs('Wasserfüllung').forEach(input => expect(input).toBeDisabled());
+        within(section('Sicherheit')).getAllByRole('button', {hidden: true})
             .filter(button => button.textContent === 'Speichern').forEach(button => expect(button).toBeDisabled());
-        expect(within(section('Temperaturregelung')).getByRole('button', {name: 'Lernwerte zurücksetzen', hidden: true})).toBeDisabled();
+        expect(await within(section('Temperaturregelung')).findByRole('button', {name: 'Lernwerte zurücksetzen', hidden: true})).toBeDisabled();
         expect(within(section('Temperaturkalibrierung')).queryByRole('button', {hidden: true, name: /start/i})).not.toBeInTheDocument();
         expect(status('Temperaturkalibrierung')).toBe('Möglicherweise veraltet');
         expect(operational.updateSection).not.toHaveBeenCalled();
@@ -150,15 +157,17 @@ describe('connection loss and reconnect', () => {
 
     it('treats the values as current again when HTTP answers after a WebSocket loss', async () => {
         const view = render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         view.rerender(page({socketConnected: false}));
         await waitFor(() => expect(operational.get).toHaveBeenCalledTimes(2));
-        await waitFor(() => expect(status('Wasser')).toBe('Bereit'));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Bereit'));
         expect(screen.getByDisplayValue('411')).toBeEnabled();
     });
 
     it('reloads exactly once on reconnect and adopts new values', async () => {
         const view = render(page({socketConnected: false}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         operational.get.mockResolvedValue({...baseSettings(), waterFilling: {pulsesPerLiter: 500, sensorStartDelaySeconds: 0.7}} as any);
         view.rerender(page({socketConnected: true}));
@@ -171,6 +180,7 @@ describe('connection loss and reconnect', () => {
 
     it('does not overwrite unsaved input on reconnect', async () => {
         const view = render(page({socketConnected: false}));
+        open('Wasserfüllung');
         fireEvent.change(await screen.findByLabelText('Impulse pro Liter'), {target: {value: '777'}});
         operational.get.mockResolvedValue({
             ...baseSettings(),
@@ -178,13 +188,34 @@ describe('connection loss and reconnect', () => {
             audio: {enabled: true, confirmationRepeatSeconds: 30, alarmRepeatSeconds: 4},
         } as any);
         view.rerender(page({socketConnected: true}));
+        open('Audio');
         expect(await screen.findByDisplayValue('30')).toBeInTheDocument();
         expect(screen.getByDisplayValue('777')).toBeInTheDocument();
         expect(screen.queryByDisplayValue('500')).not.toBeInTheDocument();
     });
 
+    it('retains a draft while a reconnect response lacks its section', async () => {
+        const view = render(page({socketConnected: true}));
+        open('Wasserfüllung');
+        fireEvent.change(await screen.findByLabelText('Impulse pro Liter'), {target: {value: '777'}});
+        const {waterFilling, ...incomplete} = baseSettings();
+        operational.get.mockResolvedValueOnce(incomplete as any);
+        view.rerender(page({socketConnected: false}));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Fehler'));
+        expect(numberInputs('Wasserfüllung')).toHaveLength(0);
+        expect(link('Wasserfüllung')).toHaveAccessibleName(/Ungespeicherte Änderungen/);
+
+        operational.get.mockResolvedValueOnce({...baseSettings(),
+            waterFilling: {...waterFilling, pulsesPerLiter: 500, sensorStartDelaySeconds: 1.25}});
+        view.rerender(page({socketConnected: true}));
+        await waitFor(() => expect(screen.getByLabelText('Impulse pro Liter')).toHaveValue(777));
+        expect(screen.getByLabelText('Startverzögerung Impulszählung')).toHaveValue(1.25);
+        expect(operational.updateSection).not.toHaveBeenCalled();
+    });
+
     it('does not overwrite unsaved agitator input on reconnect', async () => {
         const view = render(page({socketConnected: false}));
+        open('Rührwerk');
         fireEvent.change(await screen.findByLabelText('Geschwindigkeit'), {target: {value: '44'}});
         agitator.get.mockResolvedValue({speed: 80, intervalOnMinutes: 2.5, intervalOffMinutes: 7});
         view.rerender(page({socketConnected: true}));
@@ -208,14 +239,15 @@ describe('connection loss and reconnect', () => {
     it('discards a load response that predates a completed save', async () => {
         let instance: SettingsPage | null = null;
         render(<SettingsPage ref={ref => { instance = ref; }} debug={false} setDebug={jest.fn()} socketConnected/>);
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         const old = deferred<any>();
         operational.get.mockReturnValueOnce(old.promise);
         operational.get.mockResolvedValue({...baseSettings(), waterFilling: {pulsesPerLiter: 480, sensorStartDelaySeconds: 0.7}} as any);
         void instance!.loadOperationalSettingsSnapshot();
         fireEvent.change(screen.getByLabelText('Impulse pro Liter'), {target: {value: '480'}});
-        open('Wasser');
-        fireEvent.click(within(section('Wasser')).getByRole('button', {name: 'Speichern', hidden: true}));
+        open('Wasserfüllung');
+        fireEvent.click(within(section('Wasserfüllung')).getByRole('button', {name: 'Speichern', hidden: true}));
         await waitFor(() => expect(operational.updateSection).toHaveBeenCalled());
         await act(async () => old.resolve(baseSettings()));
         await waitFor(() => expect(operational.get).toHaveBeenCalledTimes(3));
@@ -229,22 +261,25 @@ describe('missing or older controller sections', () => {
         const {temperatureControl, ...withoutThermal} = baseSettings();
         operational.get.mockResolvedValue(withoutThermal as any);
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         ['Temperaturregelung', 'Temperaturkalibrierung'].forEach(title => {
             expect(status(title)).toBe('Nicht unterstützt');
+            open(title);
             expect(numberInputs(title)).toHaveLength(0);
         });
         expect(screen.getByDisplayValue('411')).toBeEnabled();
-        expect(status('Heizung / Sicherheit')).toBe('Bereit');
+        expect(status('Sicherheit')).toBe('Bereit');
     });
 
     it('marks adaptive control unsupported on an older controller without hiding temperature control', async () => {
         operational.get.mockResolvedValue({...baseSettings(), temperatureControl: thermalSettings} as any);
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         expect(status('Temperaturregelung')).toBe('Bereit');
         open('Temperaturregelung');
-        expect(within(section('Temperaturregelung')).getByRole('heading', {name: 'Adaptive Regelung', hidden: true})).toBeInTheDocument();
+        expect(await within(section('Temperaturregelung')).findByRole('heading', {name: 'Adaptive Regelung'})).toBeInTheDocument();
         expect(section('Temperaturregelung')).toHaveTextContent('ältere Version');
         expect(numberInputs('Temperaturregelung')).not.toHaveLength(0);
     });
@@ -252,36 +287,41 @@ describe('missing or older controller sections', () => {
     it('reports an HTTP error response as an error, not as unreachable', async () => {
         operational.get.mockRejectedValue({response: {status: 500}});
         render(page({socketConnected: true}));
-        await waitFor(() => expect(status('Wasser')).toBe('Fehler'));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Fehler'));
         expect(status('Rührwerk')).toBe('Bereit');
+        open('Rührwerk');
         expect(screen.getByDisplayValue('32')).toBeEnabled();
     });
 
     it('does not treat a 404 as missing controller support', async () => {
         operational.get.mockRejectedValue({response: {status: 404}});
         render(page({socketConnected: true}));
-        await waitFor(() => expect(status('Wasser')).toBe('Fehler'));
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Fehler'));
     });
 
     it.each([502, 503, 504])('treats HTTP %i from the reverse proxy as controller unreachable', async code => {
         operational.get.mockRejectedValue({response: {status: code}});
         render(page({socketConnected: true}));
-        await waitFor(() => expect(status('Wasser')).toBe('Nicht erreichbar'));
-        expect(numberInputs('Wasser')).toHaveLength(0);
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Nicht erreichbar'));
+        open('Wasserfüllung');
+        expect(numberInputs('Wasserfüllung')).toHaveLength(0);
     });
 
     it('does not accept a malformed section as controller values', async () => {
         operational.get.mockResolvedValue({...baseSettings(), audio: {enabled: true}} as any);
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         expect(status('Audio')).toBe('Fehler');
+        open('Audio');
         expect(section('Audio')).toHaveTextContent('unvollständig oder ungültig');
-        expect(status('Wasser')).toBe('Bereit');
+        expect(status('Wasserfüllung')).toBe('Bereit');
     });
 
     it('reports a malformed temperatureControl section as error, not unsupported', async () => {
         operational.get.mockResolvedValue({...baseSettings(), temperatureControl: {hysteresisWidth: 'x'}} as any);
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         expect(status('Temperaturregelung')).toBe('Fehler');
     });
@@ -290,9 +330,11 @@ describe('missing or older controller sections', () => {
 describe('shared temperature control save', () => {
     it('saves static and adaptive changes together in one temperatureControl request only', async () => {
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         open('Temperaturregelung');
         const box = within(section('Temperaturregelung'));
+        await box.findByLabelText('Hysteresebreite');
         fireEvent.change(box.getByLabelText('Hysteresebreite'), {target: {value: '1.1'}});
         fireEvent.click(box.getByLabelText(/Shadow-Berechnung/));
         fireEvent.change(box.getByLabelText('Maximaler adaptiver Vorlauf'), {target: {value: '2'}});
@@ -306,10 +348,12 @@ describe('shared temperature control save', () => {
 
     it('does not send other sections\' unsaved edits', async () => {
         render(page({socketConnected: true}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
         fireEvent.change(screen.getByDisplayValue('411'), {target: {value: '500'}});
         open('Temperaturregelung');
         const box = within(section('Temperaturregelung'));
+        await box.findByLabelText('Hysteresebreite');
         fireEvent.change(box.getByLabelText('Hysteresebreite'), {target: {value: '1.1'}});
         fireEvent.click(box.getByRole('button', {name: 'Temperaturregelung speichern'}));
         await waitFor(() => expect(operational.updateSection).toHaveBeenCalledTimes(1));
@@ -352,15 +396,16 @@ describe('debug sound tests', () => {
         operational.get.mockRejectedValue(unreachable());
         render(page({debug: true, socketConnected: false}));
         await waitFor(() => expect(status('Audio')).toBe('Nicht erreichbar'));
-        open('Brausteuerung');
+        open('Audio');
         expect(soundButtons().length).toBeGreaterThan(0);
         soundButtons().forEach(button => expect(button).toBeDisabled());
     });
 
     it('stay usable with reachable HTTP API and disconnected WebSocket', async () => {
         render(page({debug: true, socketConnected: false}));
+        open('Wasserfüllung');
         await screen.findByDisplayValue('411');
-        open('Brausteuerung');
+        open('Audio');
         expect(soundButtons().length).toBeGreaterThan(0);
         soundButtons().forEach(button => expect(button).toBeEnabled());
     });
@@ -371,7 +416,7 @@ describe('layout', () => {
         Object.defineProperty(window, 'innerWidth', {configurable: true, value: 375});
         operational.get.mockRejectedValue(unreachable());
         render(page({socketConnected: false}));
-        await waitFor(() => expect(status('Wasser')).toBe('Nicht erreichbar'));
-        TITLES.forEach(title => expect(section(title)).toBeInTheDocument());
+        await waitFor(() => expect(status('Wasserfüllung')).toBe('Nicht erreichbar'));
+        TITLES.forEach(title => expect(link(title)).toBeInTheDocument());
     });
 });

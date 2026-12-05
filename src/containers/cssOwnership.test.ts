@@ -44,8 +44,10 @@ describe('lazy route CSS ownership', () => {
 
         expect(settingsCss).toMatch(/\.settings-page\s*\{[^}]*height:\s*100%;/s);
         expect(settingsCss).toMatch(/\.settings-page\s*\{[^}]*min-height:\s*0;/s);
-        expect(settingsCss).toMatch(/\.settings-page\s*\{[^}]*overflow-y:\s*auto;/s);
-        expect(settingsCss).toMatch(/\.settings-page\s*\{[^}]*overflow-x:\s*hidden;/s);
+        for (const selector of ['settings-navigation', 'settings-content']) {
+            expect(settingsCss).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*overflow-y:\\s*auto;`, 's'));
+            expect(settingsCss).toMatch(new RegExp(`\\.${selector}\\s*\\{[^}]*overflow-x:\\s*hidden;`, 's'));
+        }
         expect(settingsCss).toContain('-webkit-overflow-scrolling: touch');
         expect(settingsCss).toContain('env(safe-area-inset-bottom)');
         expect(productionCss).toMatch(/\.containerProduction\s*\{[^}]*overflow:\s*hidden;/s);

@@ -15,7 +15,7 @@ This repository is a Create React App TypeScript UI named `test1`. It presents b
 
 ## Navigation/routing model
 
-The app does not use URL routes. Navigation is an enum in `src/enums/eViews.ts` and the active view is stored at `applicationReducer.view`:
+The app maps URL paths to the existing Redux views without a routing library. Navigation is an enum in `src/enums/eViews.ts` and the active view is stored at `applicationReducer.view`:
 
 - `DASHBOARD`: compact overview for recipes, finished brews, ingredient usage, history, and current production status.
 - `MAIN`: recipe table and details.
@@ -27,7 +27,7 @@ The app does not use URL routes. Navigation is an enum in `src/enums/eViews.ts` 
 - `INGREDIENTS`: ingredient maintenance.
 - `SETTINGS`: application and controller settings.
 
-The header icon bar dispatches `ApplicationActions.setViewState(...)` to select views.
+The header icon bar dispatches `ApplicationActions.setViewState(...)` to select views. The Settings view also resolves subsection paths and follows browser history using the same view-state model. See [Settings layout, routes and verification](settings-layout.md).
 
 ## React architecture
 

@@ -10,3 +10,16 @@ describe('measurement data route', () => {
     expect(getViewForPath(path, UiMode.DESKTOP)).toBe(Views.MEASUREMENT_DATA);
   });
 });
+
+describe('settings routes', () => {
+  it.each(['/settings', '/settings/controller/calibration', '/settings/fermentation/notifications', '/settings/unknown'])(
+    'keeps %s in the settings shell in both UI modes', path => {
+      expect(getViewForPath(path, UiMode.DESKTOP)).toBe(Views.SETTINGS);
+      expect(getViewForPath(path, UiMode.CONTROLLER)).toBe(Views.SETTINGS);
+    }
+  );
+
+  it('does not capture unrelated paths with a shared prefix', () => {
+    expect(getViewForPath('/settings-preview', UiMode.DESKTOP)).toBe(Views.MAIN);
+  });
+});
