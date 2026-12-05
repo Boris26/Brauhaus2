@@ -30,15 +30,17 @@ it('updates the thermal preview from the loaded settings and persists only on sa
         temperatureControlDefaults: {...saved, hysteresisWidth: 1},
     });
     render(<SettingsPage debug={false} setDebug={jest.fn()}/>);
-    fireEvent.click(await screen.findByText('Temperaturregelung'));
-    const hysteresis = screen.getByLabelText('Hysteresebreite');
+    const hysteresis = await screen.findByLabelText('Hysteresebreite');
     expect(hysteresis).toHaveValue(0.8);
-    expect(screen.getByText('Ein 64.00 °C · Aus 64.80 °C')).toBeInTheDocument();
+    expect(screen.getByText('64.00 °C')).toBeInTheDocument();
+    expect(screen.getByText('64.80 °C')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Regelungskontext'), {target: {value: 'waterHeatingLead'}});
     fireEvent.click(screen.getByRole('button', {name: 'Standardwerte laden'}));
-    expect(screen.getByText('Ein 62.50 °C · Aus 63.50 °C')).toBeInTheDocument();
+    expect(screen.getByText('62.50 °C')).toBeInTheDocument();
+    expect(screen.getByText('63.50 °C')).toBeInTheDocument();
     fireEvent.change(hysteresis, {target: {value: '0.6'}});
-    expect(screen.getByText('Ein 62.90 °C · Aus 63.50 °C')).toBeInTheDocument();
+    expect(screen.getByText('62.90 °C')).toBeInTheDocument();
+    expect(screen.getByText('63.50 °C')).toBeInTheDocument();
     expect(repository.updateSection).not.toHaveBeenCalled();
 
     const save = screen.getByRole('button', {name: 'Temperaturregelung speichern'});

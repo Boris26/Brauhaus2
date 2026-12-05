@@ -445,15 +445,26 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
         this.setState({ temperatureUnit: event.target.value as 'celsius' | 'fahrenheit' });
     };
 
-    private renderOperationalNumber = (section: OperationalSettingsSection, field: string, label: string, unit: string, description: string, step: number) => {
+    private renderOperationalNumber = (section: OperationalSettingsSection, field: string, label: string, unit: string, description: string | undefined, step: number) => {
         const value = this.state.operationalDrafts?.[section]?.[field];
         return <SettingsNumberField value={typeof value === 'string' ? value : ''} label={label} unit={unit} description={description} step={step} disabled={this.state.sectionSaving === section} onChange={(next) => this.updateOperationalDraft(section, field, next)}/>;
     };
 
-    private renderSectionAction = (section: OperationalSettingsSection, accessibleLabel?: string) => <>
+    private renderSectionAction = (section: OperationalSettingsSection, accessibleLabel?: string, additionalActions?: React.ReactNode) => <>
         {this.state.sectionErrors[section] && <p className="settings-error" role="alert">{this.state.sectionErrors[section]}</p>}
-        <div className="settings-actions"><button className="settings-primary" type="button" aria-label={accessibleLabel} disabled={!this.buildSectionPayload(section) || this.state.sectionSaving !== null} onClick={() => this.saveOperationalSettingsSection(section)}>{this.state.sectionSaving === section ? 'Wird gespeichert…' : 'Speichern'}</button></div>
+        <div className="settings-actions"><button className="settings-primary" type="button" aria-label={accessibleLabel} disabled={!this.buildSectionPayload(section) || this.state.sectionSaving !== null} onClick={() => this.saveOperationalSettingsSection(section)}>{this.state.sectionSaving === section ? 'Wird gespeichert…' : 'Speichern'}</button>{additionalActions}</div>
     </>;
+
+    private renderOperationalAvailability = (readyMessage = 'Dieser Bereich wird vom Controller nicht unterstützt.') => {
+        if (this.state.operationalLoading) return <p role="status">Betriebseinstellungen werden geladen…</p>;
+        if (this.state.operationalSettings) return <p role="status">{readyMessage}</p>;
+        return <>
+            <p className="settings-error" role="alert">{this.state.operationalError}</p>
+            <div className="settings-actions">
+                <button className="settings-secondary" type="button" onClick={this.loadOperationalSettingsSnapshot}>Erneut versuchen</button>
+            </div>
+        </>;
+    };
 
     render() {
         const { debug, temperatureSensor, socketConnected } = this.props;
@@ -469,16 +480,89 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                     </div>
                 )}
 
-                <section className="settings-diagnostics" aria-labelledby="settings-diagnostics-title">
-                    <div className="settings-diagnostics-heading"><SensorsOutlinedIcon aria-hidden="true"/><div><h2 id="settings-diagnostics-title">System- und Diagnosestatus</h2><p>Live-Informationen der Brausteuerung (nur lesbar).</p></div></div>
-                    <dl className="diagnosis-list">
-                        <div><dt>Verbindung</dt><dd>{socketConnected ? 'Verbunden' : 'Nicht aktiv'}</dd></div>
-                        <div><dt>Temperatursensor</dt><dd>{socketConnected ? getTemperatureSensorMessage(temperatureSensor) : 'Controllerverbindung nicht aktiv'}</dd></div>
-                        <div><dt>Sensor-ID</dt><dd>{temperatureSensor?.sensorId ?? 'Nicht verfügbar'}</dd></div>
-                    </dl>
-                </section>
-
                 <div className="settings-grid app-accordion-group">
+                    <SettingsAccordion className="settings-wide" defaultExpanded icon={<TuneOutlinedIcon/>} title="Temperaturregelung"
+                        description="Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.">
+                        {this.state.operationalSettings?.temperatureControl && this.state.operationalDrafts ? <>
+                            <div className="settings-split settings-temperature-layout">
+                                <div className="settings-stack">
+                                    <h3>Statische Regelung</h3>
+                                    <div className="settings-fields">
+                                        {this.renderOperationalNumber('temperatureControl', 'hysteresisWidth', 'Hysteresebreite', 'K', 'Abstand zwischen Ein- und Ausschaltgrenze.', 0.1)}
+                                    </div>
+                                    <div className="settings-stack">
+                                        <h4>Abschaltvorlauf</h4>
+                                        <p className="setting-description">Abstand der Ausschaltgrenze zur Solltemperatur.</p>
+                                        <div className="settings-fields">
+                                            {Object.entries(thermalContexts).map(([field, label]) => <React.Fragment key={field}>
+                                                {this.renderOperationalNumber('temperatureControl', field, field === 'waterHoldingLead' ? 'Einmaischwasser halten' : label, 'K', undefined, 0.1)}
+                                            </React.Fragment>)}
+                                        </div>
+                                    </div>
+                                    <div className="settings-fields">
+                                        {this.renderOperationalNumber('temperatureControl', 'minimumOnSeconds', 'Minimale Einschaltdauer', 's', 'Sicherheitsabschaltungen haben Vorrang.', 1)}
+                                        {this.renderOperationalNumber('temperatureControl', 'minimumOffSeconds', 'Minimale Ausschaltdauer', 's', 'Wartezeit vor dem Wiedereinschalten.', 1)}
+                                    </div>
+                                    {this.state.operationalSettings.temperatureControl.shadowEnabled !== undefined && <div className="settings-stack settings-subsection">
+                                        <h3>Adaptive Regelung</h3>
+                                        <div className="settings-fields settings-checks">
+                                            <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.shadowEnabled === true}
+                                                onChange={event => this.updateOperationalDraft('temperatureControl', 'shadowEnabled', event.target.checked)}/> Shadow-Berechnung</label>
+                                            <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.adaptiveEnabled === true}
+                                                onChange={event => this.updateOperationalDraft('temperatureControl', 'adaptiveEnabled', event.target.checked)}/> Adaptive Abschaltung anfordern</label>
+                                        </div>
+                                        {this.renderOperationalNumber('temperatureControl', 'maximumAdaptiveLead', 'Maximaler adaptiver Vorlauf', 'K', 'Die Anlage benötigt eine separate Hardware-Freigabe. Bis dahin gilt der statische Vorlauf.', 0.1)}
+                                        {this.state.temperatureLearning && <>
+                                            <h4>Gültige Heizzyklen</h4>
+                                            <dl className="settings-metrics">
+                                                {(['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'] as const).map((context, index) =>
+                                                    <div key={context}><dt>{['Wasser aufheizen', 'Wasser halten', 'Maische aufheizen', 'Maische halten'][index]}</dt>
+                                                        <dd>{this.state.temperatureLearning?.validCycles[context] ?? 0}</dd></div>)}
+                                            </dl>
+                                            {!this.state.temperatureLearning.durable && <p role="status">Die Lernhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</p>}
+                                        </>}
+                                        <div><button type="button" className="settings-secondary" disabled={this.state.resettingLearning} onClick={() => void this.loadLearningStatus(true)}>Lernwerte zurücksetzen</button></div>
+                                        {this.state.learningError && <p role="alert" className="settings-error">{this.state.learningError}</p>}
+                                    </div>}
+                                </div>
+                                <div className="settings-stack settings-preview-column">
+                                    <TemperatureControlPreview draft={this.state.operationalDrafts.temperatureControl}/>
+                                    {this.state.temperatureLearning?.model && <ThermalModelSummary model={this.state.temperatureLearning.model}/>}
+                                </div>
+                            </div>
+                            {this.renderSectionAction('temperatureControl', 'Temperaturregelung speichern', <>
+                                <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(false)}>Gespeicherte Werte übernehmen</button>
+                                {this.state.operationalSettings.temperatureControlDefaults && <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(true)}>Standardwerte laden</button>}
+                            </>)}
+                        </> : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
+
+                    <SettingsAccordion className="settings-wide" icon={<TuneOutlinedIcon/>} title="Temperaturkalibrierung"
+                        description="Wasser ohne Rezept vermessen und Heizzyklen auswerten.">
+                        {this.state.operationalSettings?.temperatureControl && socketConnected !== undefined
+                            ? <CalibrationPanel socketId={this.props.socketId} realtime={this.props.calibration}
+                                ambient={socketConnected && this.props.temperatureSensorsFresh ? this.props.temperatureSensors?.ambient : undefined}
+                                sensorSetupInProgress={sensorSetupActive(this.props.temperatureSensors?.setup)}
+                                onProfileChange={() => void this.loadLearningStatus()}/>
+                            : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
+
+                    <section className="settings-diagnostics settings-wide" aria-labelledby="settings-diagnostics-title">
+                        <div className="settings-diagnostics-heading"><SensorsOutlinedIcon aria-hidden="true"/><div><h2 id="settings-diagnostics-title">System- und Diagnosestatus</h2><p>Live-Informationen der Brausteuerung (nur lesbar).</p></div></div>
+                        <dl className="diagnosis-list">
+                            <div><dt>Verbindung</dt><dd>{socketConnected ? 'Verbunden' : 'Nicht aktiv'}</dd></div>
+                            <div><dt>Temperatursensor</dt><dd>{socketConnected ? getTemperatureSensorMessage(temperatureSensor) : 'Controllerverbindung nicht aktiv'}</dd></div>
+                            <div><dt>Sensor-ID</dt><dd>{temperatureSensor?.sensorId ?? 'Nicht verfügbar'}</dd></div>
+                        </dl>
+                    </section>
+
+                    <SettingsAccordion icon={<TuneOutlinedIcon/>} title="Temperatursensoren"
+                        description="Prozesssensor und optionalen Umgebungssensor zuordnen.">
+                        {this.props.temperatureSensors
+                            ? <TemperatureSensorSettings snapshot={this.props.temperatureSensors} connected={socketConnected === true && this.props.temperatureSensorsFresh === true}/>
+                            : this.renderOperationalAvailability('Noch kein Sensorstatus verfügbar.')}
+                    </SettingsAccordion>
+
                     <SettingsAccordion className="agitator-defaults-card" icon={<TuneOutlinedIcon />} title="Rührwerk" description="Persistente Standardwerte der Brausteuerung.">
 
                         {agitatorLoading && <p className="agitator-settings-state" role="status">Rührwerk-Standardwerte werden geladen…</p>}
@@ -503,17 +587,17 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                         </div>}
                     </SettingsAccordion>
 
-                    {this.state.operationalLoading && <section className="settings-card operational-loading" aria-live="polite"><p>Betriebseinstellungen werden geladen…</p></section>}
-                    {!this.state.operationalLoading && !this.state.operationalSettings && <section className="settings-card"><p className="settings-error" role="alert">{this.state.operationalError}</p><div className="settings-actions"><button className="settings-secondary" type="button" onClick={this.loadOperationalSettingsSnapshot}>Erneut versuchen</button></div></section>}
-                    {this.state.operationalSettings && this.state.operationalDrafts && <>
-                        <SettingsAccordion icon={<WaterDropOutlinedIcon />} title="Wasser" description="Kalibrierung der automatischen Wasserfüllung.">
+                    <SettingsAccordion icon={<WaterDropOutlinedIcon />} title="Wasser" description="Kalibrierung der automatischen Wasserfüllung.">
+                        {this.state.operationalDrafts ? <>
                             <div className="operational-fields">
                                 {this.renderOperationalNumber('waterFilling', 'pulsesPerLiter', 'Impulse pro Liter', 'Impulse/L', 'Kalibrierwert des Durchflusssensors. Gibt an, wie viele Sensorimpulse einem Liter Wasser entsprechen.', 1)}
                             </div>
                             {this.renderSectionAction('waterFilling')}
-                        </SettingsAccordion>
+                        </> : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
 
-                        <SettingsAccordion icon={<VolumeUpOutlinedIcon />} title="Audio" description="Persistente Signaltöne der Brausteuerung.">
+                    <SettingsAccordion icon={<VolumeUpOutlinedIcon />} title="Audio" description="Persistente Signaltöne der Brausteuerung.">
+                        {this.state.operationalDrafts ? <>
                             <div className="setting-row"><div className="setting-label-group"><label htmlFor="audio-enabled">Lautsprecher</label><span className="setting-description">Akustische Hinweise zentral ein- oder ausschalten.</span></div><label className="settings-toggle"><input id="audio-enabled" type="checkbox" checked={Boolean(this.state.operationalDrafts.audio.enabled)} disabled={this.state.sectionSaving === 'audio'} onChange={(event) => this.updateOperationalDraft('audio', 'enabled', event.target.checked)}/><span aria-hidden="true"/></label></div>
                             <div className="operational-fields">
                                 {this.renderOperationalNumber('audio', 'confirmationRepeatSeconds', 'Bestätigung wiederholen alle', 's', 'Intervall für notwendige Benutzerbestätigungen.', 1)}
@@ -522,63 +606,22 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                             <div className="settings-actions"><button className="settings-secondary" type="button" disabled={soundPlaying !== null} onClick={() => this.handleSoundTest(SoundType.CONFIRMATION)}>{soundPlaying === SoundType.CONFIRMATION ? 'Wird abgespielt…' : 'Testton abspielen'}</button></div>
                             {soundError && <p className="settings-error" role="alert">{soundError}</p>}
                             {this.renderSectionAction('audio')}
-                        </SettingsAccordion>
+                        </> : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
 
-                        {this.state.operationalSettings.temperatureControl && <SettingsAccordion icon={<TuneOutlinedIcon />} title="Temperaturregelung" description="Schaltgrenzen für Einmaischwasser und Maische. Gespeicherte Werte gelten ab dem nächsten Brauvorgang.">
-                            <div className="operational-fields">
-                                {this.renderOperationalNumber('temperatureControl', 'hysteresisWidth', 'Hysteresebreite', 'K', 'Abstand zwischen Ein- und Ausschaltgrenze.', 0.1)}
-                                {Object.entries(thermalContexts).map(([field, label]) => <React.Fragment key={field}>
-                                    {this.renderOperationalNumber('temperatureControl', field, label, 'K', 'Abschaltvorlauf unterhalb der Solltemperatur.', 0.1)}
-                                </React.Fragment>)}
-                                {this.renderOperationalNumber('temperatureControl', 'minimumOnSeconds', 'Minimale Einschaltdauer', 's', 'Sicherheitsabschaltungen haben Vorrang.', 1)}
-                                {this.renderOperationalNumber('temperatureControl', 'minimumOffSeconds', 'Minimale Ausschaltdauer', 's', 'Wartezeit vor dem Wiedereinschalten.', 1)}
-                            </div>
-                            {this.state.operationalSettings.temperatureControl.shadowEnabled !== undefined && <>
-                                <h3>Adaptive Regelung</h3>
-                                <div className="operational-fields">
-                                    <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.shadowEnabled === true}
-                                        onChange={event => this.updateOperationalDraft('temperatureControl', 'shadowEnabled', event.target.checked)}/> Shadow-Berechnung</label>
-                                    <label><input type="checkbox" checked={this.state.operationalDrafts.temperatureControl.adaptiveEnabled === true}
-                                        onChange={event => this.updateOperationalDraft('temperatureControl', 'adaptiveEnabled', event.target.checked)}/> Adaptive Abschaltung anfordern</label>
-                                    {this.renderOperationalNumber('temperatureControl', 'maximumAdaptiveLead', 'Maximaler adaptiver Vorlauf', 'K', 'Die Anlage benötigt eine separate Hardware-Freigabe. Bis dahin gilt der statische Vorlauf.', 0.1)}
-                                </div>
-                                {this.state.temperatureLearning && <p>Gültige Heizzyklen · {Object.entries(thermalContexts).map(([field, label], index) =>
-                                    `${label}: ${this.state.temperatureLearning?.validCycles[['WATER_HEATING', 'WATER_HOLDING', 'MASH_HEATING', 'MASH_HOLDING'][index]] ?? 0}`).join(' · ')}</p>}
-                                {this.state.temperatureLearning && !this.state.temperatureLearning.durable && <p role="status">Die Lernhistorie ist derzeit nur im Arbeitsspeicher verfügbar.</p>}
-                                {this.state.temperatureLearning?.model && <ThermalModelSummary model={this.state.temperatureLearning.model}/>}
-                                <button type="button" className="settings-secondary" disabled={this.state.resettingLearning} onClick={() => void this.loadLearningStatus(true)}>Lernwerte zurücksetzen</button>
-                                {this.state.learningError && <p role="alert" className="settings-error">{this.state.learningError}</p>}
-                            </>}
-                            <TemperatureControlPreview draft={this.state.operationalDrafts.temperatureControl}/>
-                            <div className="settings-actions">
-                                <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(false)}>Gespeicherte Werte übernehmen</button>
-                                {this.state.operationalSettings.temperatureControlDefaults && <button type="button" className="settings-secondary" disabled={this.state.sectionSaving !== null} onClick={() => this.resetThermalDraft(true)}>Standardwerte laden</button>}
-                            </div>
-                            {this.renderSectionAction('temperatureControl', 'Temperaturregelung speichern')}
-                        </SettingsAccordion>}
-
-                        {this.props.temperatureSensors && <SettingsAccordion icon={<TuneOutlinedIcon/>} title="Temperatursensoren"
-                            description="Prozesssensor und optionalen Umgebungssensor zuordnen.">
-                            <TemperatureSensorSettings snapshot={this.props.temperatureSensors} connected={socketConnected === true && this.props.temperatureSensorsFresh === true}/>
-                        </SettingsAccordion>}
-                        {this.state.operationalSettings.temperatureControl && this.props.socketConnected !== undefined &&
-                            <SettingsAccordion icon={<TuneOutlinedIcon/>} title="Temperaturkalibrierung" description="Wasser ohne Rezept vermessen und Heizzyklen auswerten.">
-                                <CalibrationPanel socketId={this.props.socketId} realtime={this.props.calibration}
-                                    ambient={socketConnected && this.props.temperatureSensorsFresh ? this.props.temperatureSensors?.ambient : undefined}
-                                    sensorSetupInProgress={sensorSetupActive(this.props.temperatureSensors?.setup)}
-                                    onProfileChange={() => void this.loadLearningStatus()}/>
-                            </SettingsAccordion>}
-
-                        <SettingsAccordion className="safety-accordion" icon={<HealthAndSafetyOutlinedIcon />} title="Heizung / Sicherheit" description="Safety-Erkennung nach dem Abschalten der Heizung – keine Temperaturregelung.">
+                    <SettingsAccordion className="safety-accordion" icon={<HealthAndSafetyOutlinedIcon />} title="Heizung / Sicherheit" description="Safety-Erkennung nach dem Abschalten der Heizung – keine Temperaturregelung.">
+                        {this.state.operationalDrafts ? <>
                             <div className="operational-fields">
                                 {this.renderOperationalNumber('heaterSafety', 'offGracePeriodSeconds', 'Nachlaufzeit nach Heizung AUS', 's', 'Zeitraum nach dem Abschalten, in dem ein weiterer Temperaturanstieg durch gespeicherte Wärme noch als normal gilt.', 1)}
                                 {this.renderOperationalNumber('heaterSafety', 'maxOffTemperatureRise', 'Erlaubter Temperaturanstieg', '°C', 'Maximal erlaubter Temperaturanstieg gegenüber der Temperatur beim Abschalten der Heizung.', 0.1)}
                                 {this.renderOperationalNumber('heaterSafety', 'riseObservationWindowSeconds', 'Beobachtungszeit', 's', 'Zeitraum, über den ein weiterer Temperaturanstieg bestätigt werden muss, bevor ein Safety-Alarm ausgelöst wird.', 1)}
                             </div>
                             {this.renderSectionAction('heaterSafety')}
-                        </SettingsAccordion>
+                        </> : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
 
-                        <SettingsAccordion className="advanced-accordion" icon={<TuneOutlinedIcon />} title="Erweitert" description="Hardware- und Prozess-Safety-Werte für Service und Betrieb.">
+                    <SettingsAccordion className="advanced-accordion" icon={<TuneOutlinedIcon />} title="Erweitert" description="Hardware- und Prozess-Safety-Werte für Service und Betrieb.">
+                        {this.state.operationalDrafts ? <>
                             <h3>Wasserfüllung</h3><div className="operational-fields">
                                 {this.renderOperationalNumber('waterFilling', 'sensorStartDelaySeconds', 'Startverzögerung Impulszählung', 's', 'Verzögerung nach dem Öffnen des Wasserventils, bevor die Impulszählung beginnt. Dadurch werden Schaltimpulse des Ventils nicht als Wassermenge gezählt.', 0.1)}
                             </div>
@@ -588,8 +631,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                             </div>
                             {this.renderSectionAction('processSafety')}
                             <p className="settings-warning">Die Startverzögerung gehört zur Wasser-Section und wird gemeinsam mit „Impulse pro Liter“ gespeichert.</p>
-                        </SettingsAccordion>
-                    </>}
+                        </> : this.renderOperationalAvailability()}
+                    </SettingsAccordion>
 
                     <FermentationNotificationSettings onSaved={() => this.setState({statusMessage: 'Gärungsbenachrichtigungen gespeichert.'})}/>
 

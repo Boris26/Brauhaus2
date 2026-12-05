@@ -67,6 +67,7 @@ it('reconciles an operator reconnect with the saved state and exports both origi
     fireEvent.change(screen.getByLabelText('Exportformat'), {target: {value: 'json'}});
     fireEvent.click(download);
     await waitFor(() => expect(saveAs).toHaveBeenCalledWith(json, 'kalibrierung-water-a.json'));
+    await waitFor(() => expect(download).toBeEnabled());
     fireEvent.click(download);
     expect(await screen.findByRole('alert')).toHaveTextContent('Messdaten konnten nicht heruntergeladen werden');
 });

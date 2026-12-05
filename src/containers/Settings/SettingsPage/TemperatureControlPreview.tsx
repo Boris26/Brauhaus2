@@ -35,33 +35,41 @@ export const TemperatureControlPreview = React.memo(({draft}: {draft: Record<str
     const holding = context.endsWith('HoldingLead');
     const model = useMemo(() => valid ? temperaturePreview(targetValue, width, lead, holding) : undefined,
         [targetValue, width, lead, holding, valid]);
-    return <section aria-label="Vorschau der Temperaturregelung">
+    return <section className="settings-stack" aria-label="Vorschau der Temperaturregelung">
         <h3>Schematische Vorschau</h3>
-        <p>Die Beispielkurve zeigt Schaltgrenzen und Nachlauf. Sie ändert keinen Prozesssollwert.</p>
-        <div className="operational-fields">
-            <label>Regelungskontext <select value={context} onChange={event => setContext(event.target.value as Context)}>
+        <p className="setting-description">Die Beispielkurve zeigt Schaltgrenzen und Nachlauf. Sie ändert keinen Prozesssollwert.</p>
+        <div className="settings-fields settings-preview-fields">
+            <label className="settings-select-field">Regelungskontext <select className="settings-select" value={context} onChange={event => setContext(event.target.value as Context)}>
                 {Object.entries(thermalContexts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select></label>
             <SettingsNumberField label="Beispiel-Solltemperatur" unit="°C" step={1} value={target} onChange={setTarget}/>
         </div>
-        {model && <p>Ein {model.on.toFixed(2)} °C · Aus {model.off.toFixed(2)} °C</p>}
-        {model && lead + width >= 2 && <p className="settings-warning">Ein großer Vorlauf oder ein breites Schaltband kann die Temperatur beim Halten deutlich unter das Soll sinken lassen.</p>}
-        {!model && <p role="status">Für die Vorschau gültige Zahlen für Sollwert, Hysterese und Vorlauf eingeben.</p>}
+        {model && <dl className="settings-metrics thermal-thresholds">
+            <div><dt><i className="thermal-key threshold-on"/>Einschaltgrenze</dt><dd>{model.on.toFixed(2)} °C</dd></div>
+            <div><dt><i className="thermal-key threshold-off"/>Ausschaltgrenze</dt><dd>{model.off.toFixed(2)} °C</dd></div>
+        </dl>}
         <div className="thermal-settings-preview" aria-label="Beispielkurven für Temperatur und Heizung">
             <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={model?.points ?? []} margin={{right: 18}}>
-                    <CartesianGrid strokeDasharray="3 3"/>
+                <LineChart data={model?.points ?? []} margin={{top: 10, right: 4, bottom: 4, left: 0}}>
+                    <CartesianGrid stroke="var(--border-default)" strokeDasharray="3 3"/>
                     <XAxis dataKey="time" type="number" hide/>
-                    <YAxis yAxisId="temperature" domain={['dataMin - 1', 'dataMax + 1']} unit=" °C"/>
-                    <YAxis yAxisId="heater" orientation="right" domain={[0, 4]} ticks={[0, 1]} tickFormatter={value => value === 1 ? 'Ein' : 'Aus'}/>
-                    <Tooltip labelFormatter={() => 'Beispielverlauf'}/>
+                    <YAxis yAxisId="temperature" domain={['dataMin - 1', 'dataMax + 1']} unit=" °C" width={76} tickCount={5} tickFormatter={value => Number(value.toFixed(3)).toString()}/>
+                    <YAxis yAxisId="heater" orientation="right" width={36} domain={[-0.15, 3]} allowDataOverflow ticks={[0, 1]} tickFormatter={value => value === 1 ? 'Ein' : 'Aus'}/>
+                    <Tooltip isAnimationActive={false} labelFormatter={() => 'Beispielverlauf'}
+                        formatter={(value, name) => [name === 'Heizanforderung' ? (value === 1 ? 'Ein' : 'Aus') : `${value} °C`, name]}/>
                     {model && <ReferenceArea yAxisId="temperature" y1={model.on} y2={model.off} fill="var(--accent)" fillOpacity={0.15}/>}
-                    {model && <ReferenceLine yAxisId="temperature" y={model.on} stroke="var(--color-info)" strokeDasharray="4 4"/>}
-                    {model && <ReferenceLine yAxisId="temperature" y={model.off} stroke="var(--color-warning)" strokeDasharray="4 4"/>}
-                    <Line yAxisId="temperature" dataKey="temperature" name="Temperatur" dot={false} isAnimationActive={false} stroke="var(--color-warning)"/>
-                    <Line yAxisId="heater" dataKey="heater" name="Heizanforderung" type="stepAfter" dot={false} isAnimationActive={false} stroke="var(--color-info)"/>
+                    {model && <ReferenceLine yAxisId="temperature" y={model.on} stroke="var(--color-success)" strokeDasharray="4 4"/>}
+                    {model && <ReferenceLine yAxisId="temperature" y={model.off} stroke="var(--text-secondary)" strokeDasharray="4 4"/>}
+                    <Line yAxisId="temperature" dataKey="temperature" name="Temperatur" dot={false} isAnimationActive={false} strokeWidth={2} stroke="var(--color-warning)"/>
+                    <Line yAxisId="heater" dataKey="heater" name="Heizanforderung" type="stepAfter" dot={false} isAnimationActive={false} strokeWidth={2} stroke="var(--color-info)"/>
                 </LineChart>
             </ResponsiveContainer>
         </div>
+        <ul className="thermal-legend" aria-label="Legende">
+            <li><i className="thermal-key temperature-key"/>Beispieltemperatur</li>
+            <li><i className="thermal-key demand-key"/>Heizanforderung</li>
+        </ul>
+        {model && lead + width >= 2 && <p className="settings-warning">Ein großer Vorlauf oder ein breites Schaltband kann die Temperatur beim Halten deutlich unter das Soll sinken lassen.</p>}
+        {!model && <p role="status">Für die Vorschau gültige Zahlen für Sollwert, Hysterese und Vorlauf eingeben.</p>}
     </section>;
 });

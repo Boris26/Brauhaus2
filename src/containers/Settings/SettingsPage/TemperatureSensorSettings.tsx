@@ -22,7 +22,7 @@ const time = (value: string | null) => value && Number.isFinite(Date.parse(value
     ? new Date(value).toLocaleString('de-DE') : '–';
 
 const RoleStatus = ({title, role, connected}: {title: string; role: TemperatureSensorRole; connected: boolean}) =>
-    <dl aria-label={title}>
+    <dl className="settings-metrics sensor-metrics" aria-label={title}>
         <div><dt>{title}</dt><dd>{connected ? getTemperatureSensorHealthMessage(role.health) : 'Status veraltet'}</dd></div>
         <div><dt>ID</dt><dd>{role.sensorId ?? '—'}</dd></div>
         <div><dt>Aktuelle Temperatur</dt><dd>{formatTemperature(connected && role.health === 'OK' ? role.current : null)}</dd></div>
@@ -76,19 +76,21 @@ export const TemperatureSensorSettings = ({snapshot, connected}: {
         }
     };
 
-    return <div className="sensor-role-settings">
+    return <div className="sensor-role-settings settings-stack">
+        <div className="settings-fields">
         <RoleStatus title="Prozesssensor" role={current.process} connected={connected}/>
         <RoleStatus title="Umgebungssensor" role={current.ambient} connected={connected}/>
+        </div>
         {connected && settings.ambientEnabled && current.ambient.health !== 'OK' &&
             <p role="status">Die Umgebungsmessung fehlt. Mit funktionsfähigem Prozesssensor kann weiter gebraut und kalibriert werden.</p>}
-        <label><input type="checkbox" checked={enabled} disabled={!editable} onChange={event => setEnabledDraft(event.target.checked)}/> Umgebungssensor vorhanden</label>
+        <label className="settings-checks"><input type="checkbox" checked={enabled} disabled={!editable} onChange={event => setEnabledDraft(event.target.checked)}/> Umgebungssensor vorhanden</label>
         <SettingsNumberField label="Messintervall des Umgebungssensors" unit="s" step={1} min={5} max={3600}
             value={interval} disabled={!editable || !enabled} invalid={!intervalValid} onChange={setIntervalDraft}/>
         {confirmedLegacy && <p>Beim Speichern wird der bisherige Prozesssensor {confirmedLegacy} für diese Rolle festgehalten.</p>}
         <button type="button" className="settings-primary" disabled={!editable || !intervalValid}
             onClick={() => void send('save', () => TemperatureSensorsRepository.configure(enabled, Number(interval), confirmedLegacy))}>Sensorkonfiguration speichern</button>
         {!active && <>
-            <label>Zuordnung <select value={mode} disabled={!editable} onChange={event => setMode(event.target.value as SensorSetupMode)}>
+            <label className="settings-select-field">Zuordnung <select className="settings-select" value={mode} disabled={!editable} onChange={event => setMode(event.target.value as SensorSetupMode)}>
                 <option value="SINGLE">Prozesssensor einzeln zuordnen</option>
                 {settings.ambientEnabled && <option value="PAIR">Beide Sensoren zuordnen</option>}
                 {settings.ambientEnabled && settings.ambientSensorId && <option value="PROCESS">Prozesssensor im Paar austauschen</option>}
