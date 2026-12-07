@@ -2,7 +2,7 @@
 
 ## Repository role
 
-This repository is a Create React App TypeScript UI named `test1`. It presents beer recipes, ingredient/database maintenance, finished brews, brewing calculations, settings, and production/control screens for a Brauhaus brewing setup. The UI talks to Caddy-routed relative API paths on the current origin: `/api/database` for the database/backend service, `/api/controller` for the brewing-control service, and `/api/audio` for controller sound tests. In local CRA development, `src/setupProxy.js` forwards every method below `/api/*` to the Caddy HTTPS origin, without a path rewrite, for development only. Caddy must provide the matching downstream route; otherwise its upstream response (for example HTTP 405) is returned unchanged to the browser.
+This repository is a Create React App TypeScript UI named `test1`. It presents beer recipes, ingredient/database maintenance, finished brews, brewing calculations, settings, and production/control screens for a Brauhaus brewing setup. The UI uses same-origin relative paths: `/api/database` for the database/backend service, `/api/controller` for brewing control, `/api/audio` for sound tests, and `/api/fermentation/ui` for the fermentation gateway. `npm start` proxies only `/api/database` to BeerDataStore at `http://127.0.0.1:5000`, stripping the prefix to match its root-mounted routes; controller, audio, system, fermentation-gateway, and Socket.IO routes are rejected. `npm run start:prod` explicitly enables the production API and WebSocket proxy with TLS verification.
 
 ## Entry points and shell
 
@@ -87,12 +87,13 @@ See `interfaces.md` and `docs/frontend-api-usage.md` for endpoint details.
 
 Scripts from `package.json`:
 
-- `npm start`: version wrapper around the CRA dev server; CRA loads `src/setupProxy.js` for local `/api` proxying.
+- `npm start`: version wrapper around the CRA dev server in local-database-only proxy mode.
+- `npm run start:prod`: explicitly selects the production API and WebSocket proxy mode.
 - `npm run build`: production build.
 - `npm test`: CRA/Jest test runner.
-- `npm run build-deploy`: build then `scp -r build/* boris@192.168.178.72:/srv/sites/braumeister`.
-- `npm run deploy`: copy existing build to the same server path.
-- Storybook scripts are present, but package script names use older `start-storybook` / `build-storybook` commands while Storybook 7 dependencies are installed. Needs verification.
+- `npm run build-deploy`: build and publish through the verified atomic release deployment.
+- `npm run deploy`: publish an existing build or perform a rollback.
+- `npm run test:deployment`: run the Python deployment safety tests independently of frontend Jest tests.
 
 
 ## Application version

@@ -36,14 +36,12 @@ Needs verification in PI/control repository: exact command syntax, status schema
 
 ## Runtime topology
 
-The UI has hard-coded LAN addresses in `src/global.ts`:
-
-- Database/backend: `http://192.168.178.72:5000/`.
-- Brewing control base: `http://192.168.178.37:5000/`.
-- Brewing control commands: `http://192.168.178.37:5000/Command/`.
-- Brewing control confirmations: `http://192.168.178.37:5000/Confirm/`.
-
-No `.env`-based URL configuration was found in inspected source. Changing deployment target currently requires source/config changes.
+The browser uses same-origin relative URLs from `src/global.ts`. In local
+development, `npm start` proxies the database API to
+`http://127.0.0.1:5000` and blocks controller, audio, system, fermentation
+gateway, and Socket.IO routes. `npm run start:prod` explicitly proxies API and
+WebSocket traffic to the production origin; it validates TLS certificates and
+can reach production brewing hardware.
 
 ## High-level UI flows
 

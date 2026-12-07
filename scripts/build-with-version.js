@@ -5,7 +5,23 @@ const path = require('path');
 const { resolveAppVersion } = require('./resolve-app-version');
 
 const script = process.argv[2] || 'build';
-const forwardedArgs = process.argv.slice(3);
+const scriptArgs = process.argv.slice(3);
+const proxyModeArgs = scriptArgs.filter(argument => argument.startsWith('--proxy-mode='));
+if (proxyModeArgs.length > 1 || (proxyModeArgs.length && script !== 'start')) {
+  throw new Error('--proxy-mode may only be specified once and only with start.');
+}
+const proxyMode = proxyModeArgs.length ? proxyModeArgs[0].slice('--proxy-mode='.length) : 'local';
+if (script === 'start' && !['local', 'prod'].includes(proxyMode)) {
+  throw new Error(`Unsupported proxy mode: ${proxyMode}`);
+}
+const forwardedArgs = scriptArgs.filter(argument => !argument.startsWith('--proxy-mode='));
+const testArgs = script === 'test' && !forwardedArgs.some(argument => argument === '--moduleNameMapper' || argument.startsWith('--moduleNameMapper='))
+  ? [
+      ...forwardedArgs,
+      '--moduleNameMapper',
+      JSON.stringify({'^axios$': '<rootDir>/node_modules/axios/dist/node/axios.cjs'}),
+    ]
+  : forwardedArgs;
 const appVersion = resolveAppVersion(process.env);
 function git(args) {
   const result = spawnSync('git', args, { encoding: 'utf8' });
@@ -30,11 +46,12 @@ function assetDigests(directory, prefix = '') {
 
 const commit = script === 'build' ? git(['rev-parse', 'HEAD']) : null;
 const dirty = script === 'build' ? git(['status', '--porcelain']) !== '' : null;
-const result = spawnSync(process.platform === 'win32' ? 'node_modules/.bin/react-scripts.cmd' : 'node_modules/.bin/react-scripts', [script, ...forwardedArgs], {
+const result = spawnSync(process.platform === 'win32' ? 'node_modules/.bin/react-scripts.cmd' : 'node_modules/.bin/react-scripts', [script, ...(script === 'test' ? testArgs : forwardedArgs)], {
   stdio: 'inherit',
   env: {
     ...process.env,
     REACT_APP_VERSION: appVersion,
+    ...(script === 'start' ? {BRAUHAUS_PROXY_MODE: proxyMode} : {}),
   },
 });
 

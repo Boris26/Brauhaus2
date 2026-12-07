@@ -60,25 +60,31 @@ Conflicts or invalid records block confirmation. After a successful import,
 verify that the ingredient lists refresh and that the downloaded ZIP contains
 the five catalog JSON files with the original IDs and properties.
 
-The development server forwards the complete `/api` namespace, without a path rewrite, to the HTTPS reverse proxy configured in `src/setupProxy.js`. Consequently, a response such as HTTP 405 for `/api/audio/test` is an upstream response: the CRA development server does not handle that route itself. The reverse proxy must preserve `/api/audio/test` and route it to the service that implements `POST /api/audio/test`.
-
-This avoids embedding installation-specific server addresses in the application.
-
 ## Development Proxy
 
-During development, requests below `/api` are forwarded through:
+Run the frontend and backend independently. Start BeerDataStore separately at
+`http://127.0.0.1:5000`, then run:
 
-```text
-src/setupProxy.js
+```bash
+npm start
 ```
 
-The target must match the local environment.
+The development proxy forwards only `/api/database` to BeerDataStore and strips
+that prefix, preserving the backend's root-mounted routes. HTTP requests for
+controller, audio, system, fermentation-gateway, and Socket.IO services receive
+HTTP 503 in this mode; no WebSocket proxy is installed. A stopped local backend
+produces a controlled HTTP 502; there is no production fallback.
 
-Documentation and committed examples must use placeholders:
+To deliberately connect the local UI to the production API and controller:
 
-```text
-http://<API_HOST>:<PORT>
+```bash
+npm run start:prod
 ```
+
+The active proxy mode is clearly printed at startup. Production mode preserves
+the `/api` and `/socket.io` paths, proxies WebSockets, and validates TLS
+certificates. It can reach production brewing hardware; use it intentionally.
+The browser continues to call same-origin relative URLs in both modes.
 
 ## Build Version
 
@@ -102,7 +108,8 @@ If the displayed version is `unknown`, verify that the required build variables 
 
 ## Deployment Scripts
 
-Additional deployment scripts may be present in `package.json`.
+`npm run build-deploy` creates a release build and publishes it.
+`npm run deploy` publishes the existing verified build or performs a rollback.
 
 Before using them, review:
 

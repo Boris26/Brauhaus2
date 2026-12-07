@@ -2,7 +2,7 @@
 
 - The BubbleActivity endpoint currently returns raw windows. A seven-day range can contain roughly 10,000 columns. The UI disables chart animation and does not discard or aggregate measurements; if deployed browser performance proves insufficient, server-supported aggregation must be designed as a separate cross-repository contract rather than invented client-side.
 
-- URLs are hard-coded LAN IP addresses in source; there is no discovered environment-based override.
+- Local development requires BeerDataStore to be started independently on `127.0.0.1:5000`. Controller, audio, system, fermentation-gateway, and Socket.IO routes are deliberately unavailable in `npm start`; `npm run start:prod` explicitly enables production services.
 - `productionWebSocketEpic$` appears to parse `event.data` as JSON although `WebSocketController` passes `{ event, data }`. Overheat handling may not work. Needs verification.
 - `checkIsBackendAvailable` checks the PI/control `Available/` endpoint but the header labels it `Backend`; this can confuse database-backend availability with control availability.
 - `ProductionProps.isBackenAvailable` is typed as `BackendAvailable`, but Redux state stores a boolean at `productionReducer.isBackenAvailable`; some component code treats it both ways.
@@ -13,7 +13,7 @@
 - A stable PI/control brew-run ID does not exist. Two independent UI clients completing the same physical brew can therefore still create different FinishedBrew UUIDs; cross-client deduplication is Needs verification and must not use `beer_id` alone because one recipe can be brewed repeatedly.
 - Status normalization supports legacy fields; removing backend legacy fields is safe only if structured fields are complete.
 - The app mixes Material UI v4 and MUI v5 dependencies.
-- `build-deploy`/`deploy` assume SSH access to `boris@192.168.178.72:/srv/sites/braumeister`.
+- `build-deploy`/`deploy` require the deployment host, root, and site origin to be configured through `BRAUHAUS_DEPLOY_HOST`, `BRAUHAUS_DEPLOY_ROOT`, and `BRAUHAUS_DEPLOY_ORIGIN`.
 - Mobile/desktop split is computed once from initial `window.innerWidth`; resizing after load does not switch app shell.
 
 

@@ -14,7 +14,15 @@ Brauhaus uses relative API routes. The actual target applications are configured
 
 No fixed server address is required in the production build.
 
-In CRA development, `src/setupProxy.js` proxies every method below `/api` to the configured reverse-proxy origin and performs no path rewrite. Production must provide equivalent reverse-proxy routing.
+In local CRA development (`npm start`), only `/api/database` is proxied to
+BeerDataStore at `http://127.0.0.1:5000`; the `/api/database` prefix is removed
+because BeerDataStore mounts its routes at `/`. Controller, audio, system,
+fermentation-gateway, and Socket.IO HTTP requests return HTTP 503 rather than
+reaching production. No WebSocket proxy is installed in local mode, so gateway
+and controller socket upgrades cannot connect to a remote service. Use
+`npm run start:prod` only when intentionally connecting the local UI to
+production; it forwards the existing same-origin paths unchanged to the
+production reverse proxy and validates TLS certificates.
 
 ## Database API
 
@@ -83,7 +91,7 @@ Base route:
 | --- | --- | --- |
 | `POST` | `/test` | Play one logical controller sound |
 
-The JSON request is `{ "sound": "ALARM" }`, where `sound` is one of the documented logical `SoundType` values. The browser-facing path remains `/api/audio/test`; it is not rewritten to `/audio/test` by the UI development proxy.
+The JSON request is `{ "sound": "ALARM" }`, where `sound` is one of the documented logical `SoundType` values. The browser-facing path remains `/api/audio/test`; the production reverse proxy routes it to the audio service.
 
 ## Process Commands
 
