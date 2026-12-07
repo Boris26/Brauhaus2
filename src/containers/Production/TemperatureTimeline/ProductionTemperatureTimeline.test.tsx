@@ -7,6 +7,7 @@ import {Beer} from '../../../model/Beer';
 
 const mockChartMount = jest.fn();
 const mockChartData = jest.fn();
+afterEach(() => jest.restoreAllMocks());
 
 jest.mock('recharts', () => {
     const React = require('react');
@@ -61,9 +62,14 @@ describe('ProductionTemperatureTimeline', () => {
         const build = jest.spyOn(timelineModel, 'buildTemperatureTimelineModel');
         const status = modernStatus({timeline: clock({processElapsedSeconds: 0})});
         const measurements = [{elapsedTime: 0, processElapsedSeconds: 0, measurementSequence: 1, Temperature: 60, TargetTemperature: 65}];
-        const beer = {fermentation: [{type: 'Rast 1', time: 20, temperature: 65}], cookingTime: 60} as Beer;
-        const phases = [phase()];
-        const props = {selectedBeer: beer, brewingStatus: status, measurements, phases, fallbackTemperature: 0};
+        const beer = {fermentation: [
+            {type: 'Einmaischen', temperature: 45, time: 0},
+            {type: 'Rast 1', time: 20, temperature: 65},
+            {type: 'Abmaischen', temperature: 78, time: 0},
+        ], cookingTime: 60} as Beer;
+        const currentStatus = {...status, currentStep: {...status.currentStep, index: 2}};
+        const phases = [phase({stepIndex: 2})];
+        const props = {selectedBeer: beer, brewingStatus: currentStatus, measurements, phases, fallbackTemperature: 0};
         const {rerender} = render(<ProductionTemperatureTimeline {...props} displayNowSeconds={0} />);
         const initialData = mockChartData.mock.calls.at(-1)?.[0];
         rerender(<ProductionTemperatureTimeline {...props} displayNowSeconds={400} />);

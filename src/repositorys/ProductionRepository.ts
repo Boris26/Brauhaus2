@@ -2,8 +2,6 @@ import {MashQuantities} from '../model/MashQuantities';
 import {BaseURL, CommandsURL, ConfirmURL} from "../global";
 import axios, {AxiosResponse} from "axios";
 import {ToggleState} from "../enums/eToggleState";
-import {ProductionActions} from "../actions/actions";
-import store from "../store";
 import {MashAgitatorStates} from "../model/MashAgitator";
 import {BrewingData} from "../model/BrewingData";
 import {BrewingStatus} from "../model/brewingStatus.types";
@@ -349,19 +347,12 @@ export class ProductionRepository {
 
     private static async _doToggleHeater(aIsTurnOn: ToggleState) {
         try {
-            let response: AxiosResponse<any, any>;
             if (aIsTurnOn === ToggleState.ON) {
-                response = await axios.post(CommandsURL + 'TurnOn');
+                await axios.post(CommandsURL + 'TurnOn');
             } else {
-                response = await axios.post(CommandsURL + 'TurnOff');
-            }
-            if (response.status === 200) {
-                store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
-            } else {
-                store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
+                await axios.post(CommandsURL + 'TurnOff');
             }
         } catch (error) {
-            store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
             console.error('Fehler beim API-Aufruf', error);
         }
     }

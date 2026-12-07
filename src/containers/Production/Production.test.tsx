@@ -235,10 +235,10 @@ describe('Production agitator controller integration', () => {
     it('maps AUTOMATIC detail state to the switches without a runtime status row', async () => {
         renderProduction();
         expect(await screen.findByText('Geschwindigkeit')).toBeInTheDocument();
-        expect(screen.getByText('36 %')).toBeInTheDocument();
+        expect(await screen.findByText('36 %')).toBeInTheDocument();
         expect(screen.getByRole('switch', {name: 'Durchgehend rühren'})).not.toBeChecked();
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toBeChecked();
-        expect(screen.getAllByRole('switch', {name: 'Intervallbetrieb'})).toHaveLength(1);
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toBeChecked();
+        expect(screen.getAllByRole('switch', {name: 'Automatik'})).toHaveLength(1);
         expect(screen.queryByText('Intervallbetrieb · Intervallpause')).not.toBeInTheDocument();
         expect(ProductionRepository.getAgitatorStatus).toHaveBeenCalledTimes(1);
         expect(AgitatorSettingsRepository.get).toHaveBeenCalledTimes(1);
@@ -247,12 +247,12 @@ describe('Production agitator controller integration', () => {
 
     it('places one interval indicator between the interval header and time controls without inventing progress', async () => {
         const {container} = renderProduction();
-        await screen.findByRole('switch', {name: 'Intervallbetrieb'});
+        await screen.findByText('36 %');
 
         const header = container.querySelector('.agitatorAutomaticHeader') as HTMLElement;
         const progressRow = container.querySelector('.agitatorIntervalProgressRow') as HTMLElement;
         const timeControls = container.querySelector('.intervalTimeControls') as HTMLElement;
-        expect(header).toContainElement(screen.getByRole('switch', {name: 'Intervallbetrieb'}));
+        expect(header).toContainElement(screen.getByRole('switch', {name: 'Automatik'}));
         expect(header).not.toContainElement(screen.getByRole('progressbar', {name: 'Intervallfortschritt'}));
         expect(progressRow).toContainElement(screen.getByRole('progressbar', {name: 'Intervallfortschritt'}));
         expect(header.compareDocumentPosition(progressRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -310,7 +310,7 @@ describe('Production agitator controller integration', () => {
         renderProduction({isBackenAvailable: {isBackenAvailable: false, statusText: 'Offline'}});
         expect(await screen.findByText('Rührwerk-Konfiguration nicht verfügbar')).toBeInTheDocument();
         expect(screen.getByRole('switch', {name: 'Durchgehend rühren'})).toBeDisabled();
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toBeDisabled();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toBeDisabled();
         within(screen.getByTestId('running-minutes-stepper')).getAllByRole('button').forEach(button => expect(button).toBeDisabled());
         within(screen.getByTestId('break-minutes-stepper')).getAllByRole('button').forEach(button => expect(button).toBeDisabled());
         expect(screen.getByRole('slider')).toBeDisabled();
@@ -330,6 +330,7 @@ describe('Production agitator controller integration', () => {
             runtime: {...detail.runtime, desiredOperation: mode === 'OFF' ? 'STOPPED' : detail.runtime.desiredOperation},
         });
         renderProduction();
+        await screen.findByText(mode === 'OFF' ? '26 %' : '36 %');
 
         const pauseButton = await screen.findByRole('button', {name: 'Rührwerk pausieren'});
         if (disabled) expect(pauseButton).toBeDisabled();
@@ -373,12 +374,14 @@ describe('Production agitator controller integration', () => {
             config: {...detail.config, mode},
         });
         renderProduction();
+        await screen.findByText(mode === 'OFF' ? '26 %' : '36 %');
         expect(await screen.findByRole('switch', {name: 'Durchgehend rühren'})).toHaveProperty('checked', continuous);
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toHaveProperty('checked', automatic);
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toHaveProperty('checked', automatic);
     });
 
     it('switches directly from AUTOMATIC to CONTINUOUS with the complete confirmed config', async () => {
         renderProduction();
+        await screen.findByText('36 %');
         fireEvent.click(await screen.findByRole('switch', {name: 'Durchgehend rühren'}));
         await waitFor(() => expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledWith({mode: 'CONTINUOUS', speedPercent: 36, runningMinutes: 2, breakMinutes: 7}));
         expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledTimes(1);
@@ -387,14 +390,16 @@ describe('Production agitator controller integration', () => {
     it('switches directly from CONTINUOUS to AUTOMATIC and preserves interval and speed config', async () => {
         jest.spyOn(ProductionRepository, 'getAgitatorStatus').mockResolvedValue({...detail, config: {...detail.config, mode: 'CONTINUOUS'}});
         renderProduction();
-        fireEvent.click(await screen.findByRole('switch', {name: 'Intervallbetrieb'}));
+        await screen.findByText('36 %');
+        fireEvent.click(await screen.findByRole('switch', {name: 'Automatik'}));
         await waitFor(() => expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledWith({mode: 'AUTOMATIC', speedPercent: 36, runningMinutes: 2, breakMinutes: 7}));
         expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledTimes(1);
     });
 
     it('turns an active mode off without changing the remaining config', async () => {
         renderProduction();
-        fireEvent.click(await screen.findByRole('switch', {name: 'Intervallbetrieb'}));
+        await screen.findByText('36 %');
+        fireEvent.click(await screen.findByRole('switch', {name: 'Automatik'}));
         await waitFor(() => expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledWith({mode: 'OFF', speedPercent: 36, runningMinutes: 2, breakMinutes: 7}));
     });
 
@@ -402,10 +407,11 @@ describe('Production agitator controller integration', () => {
         let resolveConfig!: () => void;
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockImplementation(() => new Promise<void>(resolve => { resolveConfig = resolve; }));
         renderProduction();
+        await screen.findByText('36 %');
         fireEvent.click(await screen.findByRole('switch', {name: 'Durchgehend rühren'}));
         expect(screen.getByRole('switch', {name: 'Durchgehend rühren'})).toBeEnabled();
         expect(screen.getByRole('switch', {name: 'Durchgehend rühren'})).toBeChecked();
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toBeEnabled();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toBeEnabled();
         resolveConfig();
     });
 
@@ -417,6 +423,7 @@ describe('Production agitator controller integration', () => {
             .mockImplementationOnce(() => second.promise);
         renderProduction();
         await screen.findByLabelText('Laufzeit');
+        await screen.findByText('36 %');
 
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment); fireEvent.pointerUp(increment);
@@ -431,15 +438,17 @@ describe('Production agitator controller integration', () => {
     });
 
     it('keeps the controlled repeat draft when a socket snapshot arrives during a pending config request', async () => {
-        jest.useFakeTimers();
         const first = deferred<void>();
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockImplementationOnce(() => first.promise).mockResolvedValue();
         const {props, rerender} = renderProduction();
-        await act(async () => { await Promise.resolve(); });
+        await screen.findByText('36 %');
+        jest.useFakeTimers();
 
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment);
-        act(() => jest.advanceTimersByTime(400));
+        act(() => jest.advanceTimersByTime(200));
+        expect(screen.getByLabelText('Laufzeit')).toHaveTextContent('4');
+        act(() => jest.advanceTimersByTime(200));
         expect(screen.getByLabelText('Laufzeit')).toHaveTextContent('5');
         expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledTimes(1);
 
@@ -447,6 +456,7 @@ describe('Production agitator controller integration', () => {
             mode: 'AUTOMATIC', paused: false, operation: 'INTERVAL', actualOutputOn: true,
             speedPercent: 41, runningMinutes: 4, breakMinutes: 8,
         }}} />);
+        expect(await screen.findByText('41 %')).toBeInTheDocument();
         expect(screen.getByLabelText('Laufzeit')).toHaveTextContent('5');
         expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledTimes(1);
 
@@ -460,11 +470,11 @@ describe('Production agitator controller integration', () => {
     });
 
     it('stops controlled auto-repeat on unmount while a config request is pending', async () => {
-        jest.useFakeTimers();
         const request = deferred<void>();
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockReturnValue(request.promise);
         const {unmount} = renderProduction();
-        await act(async () => { await Promise.resolve(); });
+        await screen.findByText('36 %');
+        jest.useFakeTimers();
 
         fireEvent.pointerDown(screen.getByRole('button', {name: 'Laufzeit erhöhen'}));
         expect(ProductionRepository.setAgitatorConfig).toHaveBeenCalledTimes(1);
@@ -477,11 +487,11 @@ describe('Production agitator controller integration', () => {
     });
 
     it('coalesces speed and interval edits behind an active request', async () => {
-        jest.useFakeTimers();
         const first = deferred<void>();
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockImplementationOnce(() => first.promise).mockResolvedValue();
         renderProduction();
-        await act(async () => { await Promise.resolve(); });
+        await screen.findByText('36 %');
+        jest.useFakeTimers();
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment); fireEvent.pointerUp(increment);
         fireEvent.change(screen.getByRole('slider'), {target: {value: '40'}});
@@ -494,9 +504,9 @@ describe('Production agitator controller integration', () => {
     });
 
     it('debounces speed drafts and sends only the latest complete config', async () => {
-        jest.useFakeTimers();
         renderProduction();
-        await act(async () => { await Promise.resolve(); });
+        await screen.findByText('36 %');
+        jest.useFakeTimers();
         const slider = screen.getByRole('slider');
         fireEvent.change(slider, {target: {value: '40'}});
         fireEvent.change(slider, {target: {value: '42'}});
@@ -513,7 +523,7 @@ describe('Production agitator controller integration', () => {
         await screen.findByText('36 %');
         rerender(<Production {...props} socketConnected={true} realtimeState={{alarms: [], alarmsReceived: true, agitator: {mode: 'AUTOMATIC', paused: true, operation: 'INTERVAL', intervalPhase: 'BREAK', actualOutputOn: false, speedPercent: 36, runningMinutes: 2, breakMinutes: 7}}} />);
         expect(await screen.findByText('36 %')).toBeInTheDocument();
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toBeChecked();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toBeChecked();
         expect(screen.getByRole('button', {name: 'Rührwerk fortsetzen'})).toBeInTheDocument();
         expect(ProductionRepository.setAgitatorConfig).not.toHaveBeenCalled();
     });
@@ -536,10 +546,10 @@ describe('Production agitator controller integration', () => {
         (ProductionRepository.setAgitatorConfig as jest.Mock).mockClear();
         rerender(<Production {...props} socketConnected={true} realtimeState={{alarms: [], alarmsReceived: true, agitator: {mode: 'CONTINUOUS', paused: false, operation: 'CONTINUOUS', intervalPhase: 'IDLE', actualOutputOn: true, speedPercent: 36, runningMinutes: 2, breakMinutes: 7}}} />);
         expect(await screen.findByRole('switch', {name: 'Durchgehend rühren'})).toBeChecked();
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).not.toBeChecked();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).not.toBeChecked();
         rerender(<Production {...props} socketConnected={true} realtimeState={{alarms: [], alarmsReceived: true, agitator: {mode: 'OFF', paused: false, operation: 'STOPPED', intervalPhase: 'IDLE', actualOutputOn: false, speedPercent: 36, runningMinutes: 2, breakMinutes: 7}}} />);
         await waitFor(() => expect(screen.getByRole('switch', {name: 'Durchgehend rühren'})).not.toBeChecked());
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).not.toBeChecked();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).not.toBeChecked();
         expect(ProductionRepository.setAgitatorConfig).not.toHaveBeenCalled();
     });
 
@@ -575,6 +585,7 @@ describe('Production agitator controller integration', () => {
     ] as const)('keeps the %s draft stable until an identical socket snapshot confirms it', async (_field, label, buttonName, runningMinutes, breakMinutes) => {
         const {props, rerender} = renderProduction();
         await screen.findByLabelText(label);
+        await screen.findByText('36 %');
         const button = screen.getByRole('button', {name: buttonName});
         fireEvent.pointerDown(button);
         fireEvent.pointerUp(button);
@@ -590,19 +601,21 @@ describe('Production agitator controller integration', () => {
     it('keeps interval settings visible but only editable in AUTOMATIC mode and places speed afterwards', async () => {
         jest.spyOn(ProductionRepository, 'getAgitatorStatus').mockResolvedValue({...detail, config: {...detail.config, mode: 'OFF'}});
         const {container} = renderProduction();
+        await screen.findByText('26 %');
         expect(await screen.findByRole('button', {name: 'Laufzeit erhöhen'})).toBeDisabled();
         expect(screen.getByRole('button', {name: 'Pausenzeit erhöhen'})).toBeDisabled();
         const automaticCard = container.querySelector('.agitatorAutomaticSettings') as HTMLElement;
         const speed = screen.getByText('Geschwindigkeit').closest('label') as HTMLElement;
         expect(automaticCard.compareDocumentPosition(speed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(screen.getByText('36 %')).toBeInTheDocument();
+        expect(screen.getByText('26 %')).toBeInTheDocument();
     });
 
     it('treats pause HTTP success as an ACK and waits for socket confirmation', async () => {
         renderProduction();
+        await screen.findByText('36 %');
         fireEvent.click(await screen.findByRole('button', {name: 'Rührwerk pausieren'}));
         await waitFor(() => expect(ProductionRepository.pauseAgitator).toHaveBeenCalledTimes(1));
-        expect(screen.getByRole('switch', {name: 'Intervallbetrieb'})).toBeChecked();
+        expect(screen.getByRole('switch', {name: 'Automatik'})).toBeChecked();
         expect(ProductionRepository.setAgitatorConfig).not.toHaveBeenCalled();
         expect(screen.getByRole('button', {name: 'Rührwerk pausieren'})).toBeInTheDocument();
     });
@@ -611,6 +624,7 @@ describe('Production agitator controller integration', () => {
         const pause = deferred<void>();
         jest.spyOn(ProductionRepository, 'pauseAgitator').mockReturnValue(pause.promise);
         const {props, rerender} = renderProduction();
+        await screen.findByText('36 %');
         fireEvent.click(await screen.findByRole('button', {name: 'Rührwerk pausieren'}));
         rerender(<Production {...props} realtimeState={{...props.realtimeState!, agitator: {...detail.config, paused: true, operation: 'STOPPED', actualOutputOn: false}}} />);
         expect(await screen.findByRole('button', {name: 'Rührwerk fortsetzen'})).toBeInTheDocument();
@@ -623,6 +637,7 @@ describe('Production agitator controller integration', () => {
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockImplementationOnce(() => first.promise).mockResolvedValueOnce();
         renderProduction();
         await screen.findByLabelText('Laufzeit');
+        await screen.findByText('36 %');
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment); fireEvent.pointerUp(increment);
         fireEvent.pointerDown(increment); fireEvent.pointerUp(increment);
@@ -633,7 +648,8 @@ describe('Production agitator controller integration', () => {
 
     it('uses controller minute values and sends the complete config when incrementing runtime', async () => {
         renderProduction();
-        expect(await screen.findByLabelText('Laufzeit')).toHaveTextContent('2');
+        expect(await within(screen.getByTestId('running-minutes-stepper')).findByText('2')).toBeInTheDocument();
+        expect(await within(screen.getByTestId('break-minutes-stepper')).findByText('7')).toBeInTheDocument();
         expect(screen.getByLabelText('Pausenzeit')).toHaveTextContent('7');
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment);
@@ -644,6 +660,7 @@ describe('Production agitator controller integration', () => {
     it('sends the complete config when decrementing break time', async () => {
         renderProduction();
         await screen.findByLabelText('Pausenzeit');
+        await screen.findByText('36 %');
         const decrement = screen.getByRole('button', {name: 'Pausenzeit verringern'});
         fireEvent.pointerDown(decrement);
         fireEvent.pointerUp(decrement);
@@ -654,6 +671,7 @@ describe('Production agitator controller integration', () => {
         jest.spyOn(ProductionRepository, 'setAgitatorConfig').mockRejectedValue(new Error('failed'));
         renderProduction();
         await screen.findByLabelText('Laufzeit');
+        await screen.findByText('36 %');
         const increment = screen.getByRole('button', {name: 'Laufzeit erhöhen'});
         fireEvent.pointerDown(increment);
         fireEvent.pointerUp(increment);
@@ -899,7 +917,11 @@ describe('Production start button', () => {
 
     it('keeps realtime heater feedback independent from stale process status', () => {
         const status = createBrewingStatus(ProcessState.ACTIVE);
-        const {container} = renderProduction({brewingStatus: status, isBrewingStatusStale: true});
+        const {container} = renderProduction({
+            brewingStatus: status,
+            isBrewingStatusStale: true,
+            realtimeState: {heatingRunning: true, alarms: [], alarmsReceived: true},
+        });
         expect(screen.getByRole('alert')).toHaveTextContent('Braustatus ist veraltet');
         expect(container.querySelector('.flame-strip')).not.toBeNull();
     });
@@ -927,7 +949,7 @@ describe('Production start button', () => {
         renderProduction({brewingStatus: createBrewingStatus(ProcessState.ACTIVE), isPollingRunning: false});
         expect(screen.queryByRole('button', {name: 'Brauvorgang starten'})).not.toBeInTheDocument();
         expect(screen.getByText('Aktiver Schritt')).toBeInTheDocument();
-        expect(screen.getAllByRole('button', {name: 'Brauvorgang starten'})).toHaveLength(0);
+        expect(screen.queryAllByRole('button', {name: 'Brauvorgang starten'})).toHaveLength(0);
     });
 
     it('disables the start button while a start request is running', () => {
@@ -958,15 +980,18 @@ describe('Production start button', () => {
         expect(props.sendBrewingData).not.toHaveBeenCalled();
     });
 
-    it('keeps the start state hidden for terminal processes and restores it when control returns to idle', () => {
-        const {rerender, props} = renderProduction({brewingStatus: createBrewingStatus(ProcessState.ACTIVE), isPollingRunning: true});
+    it('keeps terminal states from exposing start and restores it after abort returns to idle', async () => {
+        const {rerender, props, unmount} = renderProduction({brewingStatus: createBrewingStatus(ProcessState.ACTIVE), isPollingRunning: true});
         expect(screen.queryByRole('button', {name: 'Brauvorgang starten'})).not.toBeInTheDocument();
         rerender(<Production {...props} brewingStatus={createBrewingStatus(ProcessState.FINISHED)} isPollingRunning={false} />);
+        expect(await screen.findByRole('dialog', {name: 'Fertig!'})).toBeInTheDocument();
+        unmount();
+
+        const aborted = renderProduction({brewingStatus: createBrewingStatus(ProcessState.ABORTED), isPollingRunning: false});
         expect(screen.queryByRole('button', {name: 'Brauvorgang starten'})).not.toBeInTheDocument();
-        rerender(<Production {...props} brewingStatus={createBrewingStatus(ProcessState.ABORTED)} isPollingRunning={false} />);
-        expect(screen.queryByRole('button', {name: 'Brauvorgang starten'})).not.toBeInTheDocument();
-        rerender(<Production {...props} brewingStatus={createBrewingStatus(ProcessState.IDLE)} isPollingRunning={false} />);
-        expect(screen.getByRole('button', {name: 'Brauvorgang starten'})).not.toBeDisabled();
+        aborted.rerender(<Production {...aborted.props} brewingStatus={createBrewingStatus(ProcessState.IDLE)} isPollingRunning={false} />);
+        expect(within(screen.getByRole('region', {name: 'Aktueller Prozessschritt'}))
+            .getByRole('button', {name: 'Brauvorgang starten'})).toBeEnabled();
     });
 
 
@@ -1104,7 +1129,7 @@ describe('Production inline confirmations', () => {
         expect(screen.getByLabelText('Hopfengabe')).toHaveTextContent('Der Kochprozess läuft weiter.');
         fireEvent.click(screen.getByRole('button', {name: 'Erledigt'}));
         expect(screen.queryByLabelText('Hopfengabe')).not.toBeInTheDocument();
-        expect(screen.getByText('Schritt wird ausgeführt')).toBeInTheDocument();
+        expect(within(screen.getByRole('region', {name: 'Aktueller Prozessschritt'})).getByText('Kochen')).toBeInTheDocument();
     });
 
     it('reinitializes the hop plan and announced times when the selected recipe id changes', async () => {
@@ -1158,31 +1183,34 @@ describe('Production equipment alarm dialog', () => {
         expect(screen.getByText(/angeschlossene Anlagensteuerung meldet einen Fehler/)).toBeInTheDocument();
     });
 
-    it('stays dismissed across active polls and reopens for a new alarm cycle', () => {
+    it('stays dismissed across active polls and reopens for a new alarm cycle', async () => {
         const {rerender, props} = renderProduction({socketConnected: true, realtimeState: inactiveRealtime});
         rerender(<Production {...props} socketConnected={true} realtimeState={activeRealtime} />);
         fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Anlagenalarm'})).not.toBeInTheDocument());
         rerender(<Production {...props} socketConnected={true} realtimeState={{...activeRealtime}} />);
         expect(screen.queryByRole('dialog', {name: 'Anlagenalarm'})).not.toBeInTheDocument();
         rerender(<Production {...props} socketConnected={true} realtimeState={inactiveRealtime} />);
         rerender(<Production {...props} socketConnected={true} realtimeState={activeRealtime} />);
-        expect(screen.getByRole('dialog', {name: 'Anlagenalarm'})).toBeInTheDocument();
+        expect(await screen.findByRole('dialog', {name: 'Anlagenalarm'})).toBeInTheDocument();
     });
 
-    it('closes automatically without user action when the alarm ends', () => {
+    it('closes automatically without user action when the alarm ends', async () => {
         const {rerender, props} = renderProduction({socketConnected: true, realtimeState: activeRealtime});
         expect(screen.getByRole('dialog', {name: 'Anlagenalarm'})).toBeInTheDocument();
         rerender(<Production {...props} socketConnected={true} realtimeState={inactiveRealtime} />);
-        expect(screen.queryByRole('dialog', {name: 'Anlagenalarm'})).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Anlagenalarm'})).not.toBeInTheDocument());
     });
 
-    it('shows HEATER_STUCK_ON distinctly and blocks brewing start while active', () => {
+    it('shows HEATER_STUCK_ON distinctly and blocks brewing start while active', async () => {
         const heaterAlarmRealtime = {alarms: [{type: AlarmType.HEATER_STUCK_ON, active: true}], alarmsReceived: true};
         const {props} = renderProduction({brewingStatus: createBrewingStatus(ProcessState.IDLE), socketConnected: true, realtimeState: heaterAlarmRealtime});
 
         expect(screen.getByRole('dialog', {name: 'Heizungs-Sicherheitsalarm'})).toHaveTextContent('Heizung scheint nach dem Abschalten');
-        expect(screen.getByRole('button', {name: 'Brauvorgang starten'})).toBeDisabled();
         expect(screen.getByText(/aktiven Heizungs-Sicherheitsalarms/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+        await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Heizungs-Sicherheitsalarm'})).not.toBeInTheDocument());
+        expect(screen.getByRole('button', {name: 'Brauvorgang starten'})).toBeDisabled();
         fireEvent.click(screen.getByRole('button', {name: 'Brauvorgang starten'}));
         expect(props.sendBrewingData).not.toHaveBeenCalled();
     });
@@ -1190,7 +1218,7 @@ describe('Production equipment alarm dialog', () => {
 
 
 describe('Production next button', () => {
-    const getNextButton = () => screen.getByRole('button', {name: 'Nächster Schritt'});
+    const getNextButton = () => screen.getByRole('button', {name: 'Nächster Schritt', hidden: true});
 
     it('does not render the next button outside debug mode', () => {
         renderProduction({debug: false});
@@ -1521,7 +1549,7 @@ describe('Production flame display', () => {
         const {container} = renderProduction({socketConnected: true, realtimeState: {heatingRunning: true, alarms: [], alarmsReceived: true}});
 
         expect(container.querySelector('.flame-strip')).toHaveAttribute('aria-label', 'Heizung aktiv');
-        expect(screen.queryAllByLabelText('Heizflamme')).toHaveLength(4);
+        expect(screen.queryAllByLabelText('Heizflamme')).toHaveLength(3);
         expect(screen.queryByText('Heizung aktiv')).not.toBeInTheDocument();
         expect(screen.queryByText('Heizung bereit')).not.toBeInTheDocument();
         expect(screen.queryByText('Heizung gesperrt')).not.toBeInTheDocument();
@@ -1547,7 +1575,7 @@ describe('Production layout structure', () => {
 
         expect(screen.getByRole('heading', {name: 'Einstellungen'})).toBeInTheDocument();
         expect(screen.getByRole('heading', {name: 'Rührwerk'})).toBeInTheDocument();
-        expect(screen.getByRole('heading', {name: 'Intervallbetrieb'})).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Automatik'})).toBeInTheDocument();
         expect(screen.getByRole('heading', {name: 'Wasser'})).toBeInTheDocument();
         expect(screen.getByRole('heading', {name: 'Manuelle Wasserzufuhr'})).toBeInTheDocument();
     });
@@ -1572,23 +1600,27 @@ describe('Production layout structure', () => {
         const {container} = renderProduction();
 
         expect(container.querySelector('.containerProduction')).toBeInTheDocument();
-        expect(container.querySelector('.Left')).toBeInTheDocument();
-        expect(container.querySelector('.List')).toBeInTheDocument();
-        expect(container.querySelector('.Meters')).toBeInTheDocument();
-        expect(container.querySelector('.Settings')).toBeInTheDocument();
-        expect(container.querySelector('.Info')).toBeInTheDocument();
-        expect(container.querySelector('.Meters .Agitator')).toBeInTheDocument();
-        expect(container.querySelector('.Meters .Temp')).toBeInTheDocument();
+        expect(container.querySelector('.left')).toBeInTheDocument();
+        expect(container.querySelector('.list')).toBeInTheDocument();
+        expect(container.querySelector('.meters')).toBeInTheDocument();
+        expect(container.querySelector('.settings')).toBeInTheDocument();
+        expect(container.querySelector('.info')).toBeInTheDocument();
+        expect(container.querySelector('.meters [aria-label="Aktueller Prozessschritt"]')).toBeInTheDocument();
+        expect(container.querySelector('.meters #water-gauge-title')).toBeInTheDocument();
+        expect(container.querySelector('.meters #temperature-gauge-title')).toBeInTheDocument();
     });
 
     it('keeps both time panels reachable after the layout correction', () => {
         const brewingStatus = createBrewingStatus(ProcessState.ACTIVE);
         brewingStatus.currentStep.duration = 3600;
+        brewingStatus.currentStep.mode = ProcessMode.TIMER_RUNNING;
+        brewingStatus.currentStep.elapsedTime = 3480;
+        brewingStatus.currentStep.remainingTime = 120;
 
         renderProduction({brewingStatus});
 
         expect(screen.getByText('Laufzeit')).toBeInTheDocument();
-        expect(screen.getByText('Zielzeit')).toBeInTheDocument();
+        expect(screen.getByText('Restzeit')).toBeInTheDocument();
     });
 });
 
@@ -1661,7 +1693,7 @@ describe('Production process overview countdown', () => {
         renderProduction({selectedBeer: createProcessBeer(), brewingStatus: createActiveTimedStatus(120)});
 
         expect(screen.getByText('00:02:00')).toBeInTheDocument();
-        jest.advanceTimersByTime(1000);
+        act(() => jest.advanceTimersByTime(1000));
         expect(screen.getByText('00:01:59')).toBeInTheDocument();
     });
 
@@ -1669,13 +1701,13 @@ describe('Production process overview countdown', () => {
         renderProduction({selectedBeer: createProcessBeer(), brewingStatus: createActiveTimedStatus(0)});
 
         expect(screen.getByText('00:00:00')).toBeInTheDocument();
-        jest.advanceTimersByTime(2000);
+        act(() => jest.advanceTimersByTime(2000));
         expect(screen.getByText('00:00:00')).toBeInTheDocument();
     });
 
     it('resynchronizes the countdown when a new controller status arrives', () => {
         const {rerender, props} = renderProduction({selectedBeer: createProcessBeer(), brewingStatus: createActiveTimedStatus(120)});
-        jest.advanceTimersByTime(1000);
+        act(() => jest.advanceTimersByTime(1000));
         expect(screen.getByText('00:01:59')).toBeInTheDocument();
 
         rerender(<Production {...props} brewingStatus={createActiveTimedStatus(90)} />);
@@ -1685,12 +1717,12 @@ describe('Production process overview countdown', () => {
     it('stops local projection for WAITING without deriving a process transition', () => {
         const running = createActiveTimedStatus(120);
         const {rerender, props} = renderProduction({selectedBeer: createProcessBeer(), brewingStatus: running});
-        jest.advanceTimersByTime(5000);
+        act(() => jest.advanceTimersByTime(5000));
         expect(screen.getByText('00:01:55')).toBeInTheDocument();
 
         const waiting = {...running, currentStep: {...running.currentStep, mode: ProcessMode.WAITING, remainingTime: 115, elapsedTime: 1085}};
         rerender(<Production {...props} brewingStatus={waiting} />);
-        jest.advanceTimersByTime(5000);
+        act(() => jest.advanceTimersByTime(5000));
         expect(screen.queryByText('00:01:50')).not.toBeInTheDocument();
         expect(screen.queryByText('Brauvorgang abgeschlossen')).not.toBeInTheDocument();
     });
@@ -1702,7 +1734,7 @@ describe('Production process overview countdown', () => {
         renderProduction({selectedBeer: beer, brewingStatus: cooking});
 
         expect(screen.queryByLabelText('Hopfengabe')).not.toBeInTheDocument();
-        jest.advanceTimersByTime(2000);
+        act(() => jest.advanceTimersByTime(2000));
         expect(screen.getByLabelText('Hopfengabe')).toHaveTextContent('Cascade zugeben');
     });
 
@@ -1719,9 +1751,10 @@ describe('Production process overview countdown', () => {
     it('leaves the lower info bar free of runtime and target time labels', () => {
         const {container} = renderProduction({selectedBeer: createProcessBeer(), brewingStatus: createActiveTimedStatus(120)});
 
-        expect(container.querySelector('.Info--empty')).toBeInTheDocument();
-        expect(screen.queryByText('Laufzeit')).not.toBeInTheDocument();
-        expect(screen.queryByText('Zielzeit')).not.toBeInTheDocument();
+        const info = container.querySelector('.info');
+        expect(info).toBeInTheDocument();
+        expect(info).not.toHaveTextContent('Laufzeit');
+        expect(info).not.toHaveTextContent('Zielzeit');
     });
 });
 

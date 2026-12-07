@@ -1,5 +1,5 @@
 import React from 'react';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {Provider} from 'react-redux';
 import {configureStore} from '@reduxjs/toolkit';
 import {MobileProductionView} from './MobileProductionView';
@@ -99,7 +99,9 @@ describe('MobileProductionView confirmations', () => {
         status.currentStep.mode = ProcessMode.WAITING;
         status.waiting = {waitingFor: WaitingFor.IODINE_TEST, canConfirm: true};
         const confirm = jest.fn();
-        const {props, rerender} = renderMobileView({brewingStatus: status, confirm});
+        const {props, rerender} = renderMobileView({brewingStatus: status, confirm, socketConnected: true,
+            realtimeState: {alarms: [], alarmsReceived: true,
+                temperatureSensor: {current: 24, health: 'OK', sensorId: '28-1'}}});
 
         fireEvent.click(screen.getByRole('button', {name: 'Jodprobe abgeschlossen'}));
         expect(confirm).toHaveBeenCalledWith(ConfirmStates.IODINE);
@@ -111,8 +113,8 @@ describe('MobileProductionView confirmations', () => {
         expect(screen.getByRole('button', {name: 'Wird verarbeitet …'})).toBeDisabled();
         fireEvent.click(screen.getByRole('button', {name: 'Wird verarbeitet …'}));
         expect(confirm).toHaveBeenCalledTimes(1);
-        expect(screen.getByText('24 °C')).toBeInTheDocument();
-        expect(screen.getByText('65 °C')).toBeInTheDocument();
+        expect(within(screen.getByText('Temperatur:').parentElement!).getByText('24 °C')).toBeInTheDocument();
+        expect(screen.getByText('Zieltemperatur:').parentElement).toHaveTextContent('65 °C');
     });
 
     it('allows retry with the same waiting state after pending is cleared', () => {
@@ -158,7 +160,9 @@ describe('MobileProductionView stale status', () => {
     it('does not present stale hardware and temperature values as current', () => {
         renderMobileView({isBrewingStatusStale: true});
         expect(screen.getByText('Status veraltet – Controller nicht erreichbar')).toBeInTheDocument();
-        expect(screen.getByText('Unbekannt')).toBeInTheDocument();
+        expect(screen.getByText('Temperatur:').parentElement).toHaveTextContent('-- °C');
+        expect(screen.getByText('Heizung:').parentElement).toHaveTextContent('Unbekannt');
+        expect(screen.getByText('Rührwerk:').parentElement).toHaveTextContent('Unbekannt');
         expect(screen.queryByText('24 °C')).not.toBeInTheDocument();
     });
 });

@@ -428,10 +428,10 @@
 .productionSwitch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .productionSwitch:has(input:disabled) { opacity: 0.65; cursor: not-allowed; }
 
-.settings .quantity-picker-content,
-.settings .quantity-picker-input { background: var(--color-surface-strong); }
+.containerProduction .settings .quantity-picker-content,
+.containerProduction .settings .quantity-picker-input { background: var(--color-surface-strong); }
 
-.settings .quantity-picker-input-disabled { background: var(--color-disabled-bg); }
+.containerProduction .settings .quantity-picker-input-disabled { background: var(--color-disabled-bg); }
 
 /* Buttons */
 .startBtn {

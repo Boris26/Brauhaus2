@@ -68,7 +68,7 @@ export const canCompleteAction = (action: FermentationAction): boolean =>
 
 export const actionTriggerLabel = (action: FermentationAction): string => {
   if (action.triggerType === TriggerType.TIME_OFFSET && Number.isFinite(action.triggerValue)) {
-    return `${action.triggerValue} ${unitLabel(action.triggerUnit)} nach Gärbeginn`;
+    return `${action.triggerValue} ${unitLabel(action.triggerUnit ?? undefined)} nach Gärbeginn`;
   }
   if (action.triggerType === TriggerType.PLATO_THRESHOLD && Number.isFinite(action.triggerValue)) {
     return `bei ≤ ${Number(action.triggerValue).toLocaleString('de-DE')} °P`;
@@ -106,7 +106,7 @@ export const contactTimeLabel = (action: FermentationAction): string | undefined
   if (!Number.isFinite(action.contactTime)) return undefined;
   const value = Number(action.contactTime);
   if (action.contactTimeUnit === 'HOURS' && value > 0 && value % 24 === 0) return `${value / 24} ${value === 24 ? 'Tag' : 'Tage'}`;
-  return `${value.toLocaleString('de-DE')} ${unitLabel(action.contactTimeUnit)}`;
+  return `${value.toLocaleString('de-DE')} ${unitLabel(action.contactTimeUnit ?? undefined)}`;
 };
 
 export const contactStatus = (action: FermentationAction, now = Date.now()): 'running' | 'ended' | undefined => {

@@ -1,4 +1,6 @@
 import {fireEvent, render, screen} from '@testing-library/react';
+import * as fs from 'fs';
+import * as path from 'path';
 import {FinishedBrewsTable} from './FinishedBrewsTable';
 import {eBrewState} from '../../../../enums/eBrewState';
 
@@ -21,13 +23,15 @@ describe('FinishedBrewsTable measurement action', () => {
     expect(screen.getAllByRole('columnheader').map(header => header.textContent)).toEqual([
       'Name', 'Zeitraum', 'Volumen', 'Stammwürze', 'Alkohol', 'Status', 'Beschreibung', 'Aktionen'
     ]);
-    expect(screen.getByText('01.09.2026 – –')).toBeInTheDocument();
+    expect(screen.getByRole('row', {name: /Test IPA/})).toHaveTextContent(/01\.09\.2026\s*–\s*–/);
     expect(screen.getByText('20 l')).toBeInTheDocument();
     expect(screen.getByText('13 °P')).toBeInTheDocument();
     expect(screen.getByText('4.50 %')).toBeInTheDocument();
     expect(screen.getByText('Gärung')).toHaveClass('brew-status-badge', 'is-active');
     expect(screen.getByLabelText('Aktives Bier')).toHaveClass('active-brew-dot');
-    expect(container.querySelector('.active-row')).not.toHaveStyle({backgroundColor: 'var(--color-success-alt)'});
+    expect(container.querySelector('.active-row')).toHaveClass('active-row');
+    const tableCss = fs.readFileSync(path.join(__dirname, './FinishedBrewsTable.css'), 'utf8');
+    expect(tableCss).toMatch(/\.FinishedBrewsTable \.active-row\s*\{[^}]*background:\s*var\(--bg-panel\);/s);
     expect(screen.getByRole('table').querySelector('input')).toBeNull();
   });
 

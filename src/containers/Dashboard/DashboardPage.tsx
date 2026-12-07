@@ -73,7 +73,10 @@ export class DashboardPage extends React.Component<DashboardPageProps, Dashboard
     if (previous.finishedBrews !== this.props.finishedBrews) {
       (this.props.finishedBrews ?? []).filter(b => b.active && b.state !== eBrewState.FINISHED).forEach(b => this.props.loadFermentation?.(b.id));
     }
-    if (previous.brewingStatus !== this.props.brewingStatus) this.synchronizeDisplayTime();
+    if (previous.brewingStatus !== this.props.brewingStatus) {
+      this.synchronizeDisplayTime();
+      this.setState(({displayTick}) => ({displayTick: displayTick + 1}));
+    }
   }
 
   componentWillUnmount(): void {

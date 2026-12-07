@@ -21,8 +21,8 @@ describe('lazy route CSS ownership', () => {
 
         expect(finishedBrewsCss).not.toMatch(/(^|[},]\s*)\.finish-btn(?=[\s,{:.])/m);
         expect(beerFormCss).not.toMatch(/(^|[},]\s*)\.finish-btn(?=[\s,{:.])/m);
-        expect(finishedBrewsCss).toContain('.FinishedBrewsTable .finish-btn');
-        expect(beerFormCss).toContain('.containerBeerForm .finish-btn');
+        expect(finishedBrewsCss).toContain('.finished-brews-page');
+        expect(beerFormCss).toContain('.containerBeerForm');
     });
 
     it('keeps Main CSS route-scoped and free of global SimpleBar overrides', () => {

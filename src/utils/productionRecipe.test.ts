@@ -63,7 +63,7 @@ describe('productionRecipe mapping', () => {
     });
   });
 
-  it('keeps real timed rests with executionMode TIMED and requires time > 0', () => {
+  it('normalizes rest numbering, preserves TIMED duration, and requires time > 0', () => {
     const validResult = mapBeerToBrewingData(makeBeer({
       fermentation: [
         { type: 'Einmaischen', temperature: 52, time: 0 },
@@ -74,7 +74,7 @@ describe('productionRecipe mapping', () => {
 
     expect(validResult.ok).toBe(true);
     expect(validResult.brewingData?.Rasten).toEqual([
-      expect.objectContaining({ type: 'Rast 2', executionMode: RestExecutionMode.TIMED, time: 20 })
+      expect.objectContaining({ type: 'Rast 1', executionMode: RestExecutionMode.TIMED, time: 20 })
     ]);
 
     const invalidResult = mapBeerToBrewingData(makeBeer({
@@ -100,9 +100,10 @@ describe('productionRecipe mapping', () => {
     expect(result.ok).toBe(true);
     expect(result.brewingData?.Rasten).toEqual([
       expect.objectContaining({ type: 'Rast 1', procedureType: ProcedureType.RAST }),
-      expect.objectContaining({ type: 'Dickmaische führen', executionMode: RestExecutionMode.CONFIRMATION_HOLD })
+      expect.objectContaining({ type: 'Dekoktion', procedureType: ProcedureType.DECOCTION, executionMode: RestExecutionMode.CONFIRMATION_HOLD })
     ]);
     expect(result.brewingData?.Rasten[1]).not.toHaveProperty('time');
+    expect(result.brewingData?.Rasten[1].relatedRastId).toBe(result.brewingData?.Rasten[0].stepId);
     expect(result.brewingData?.Rasten[1]).toMatchObject({
       procedureType: ProcedureType.DECOCTION,
       executionMode: RestExecutionMode.CONFIRMATION_HOLD
@@ -171,8 +172,8 @@ describe('productionRecipe mapping', () => {
       CookingTime: 70,
       CookingTemperature: 100,
       Rasten: [
-        expect.objectContaining({ type: 'Rast1', temperature: 63, time: 40, procedureType: ProcedureType.RAST, executionMode: RestExecutionMode.TIMED }),
-        expect.objectContaining({ type: 'Dickmaische', procedureType: ProcedureType.DECOCTION, executionMode: RestExecutionMode.CONFIRMATION_HOLD })
+        expect.objectContaining({ type: 'Rast 1', temperature: 63, time: 40, procedureType: ProcedureType.RAST, executionMode: RestExecutionMode.TIMED }),
+        expect.objectContaining({ type: 'Dekoktion', procedureType: ProcedureType.DECOCTION, executionMode: RestExecutionMode.CONFIRMATION_HOLD })
       ]
     });
     expect(result.brewingData?.Rasten[0].stepId).toBeTruthy();

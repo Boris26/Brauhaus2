@@ -12,6 +12,7 @@ import './RecipeImportDialog.css';
 
 export interface ImportMasterIngredient { id: string | number; name: string; }
 export type ImportMasterData = Record<IngredientType, ImportMasterIngredient[]>;
+const emptyMasterData: ImportMasterData = {MALT: [], HOP: [], YEAST: [], ADDITIONAL_INGREDIENT: []};
 
 interface RecipeImportDialogProps {
     open: boolean;
@@ -61,7 +62,7 @@ const suggestedOption = (item: IngredientResolution, masterData: ImportMasterDat
     return ranked[0].score! > ranked[1].score! ? ranked[0] : undefined;
 };
 
-export const RecipeImportDialog: React.FC<RecipeImportDialogProps> = ({open, loading = false, backendError, result, masterData = {MALT: [], HOP: [], YEAST: [], ADDITIONAL_INGREDIENT: []}, onCancel, onImport, onCreateMasterData}) => {
+export const RecipeImportDialog: React.FC<RecipeImportDialogProps> = ({open, loading = false, backendError, result, masterData = emptyMasterData, onCancel, onImport, onCreateMasterData}) => {
     const [format, setFormat] = React.useState<RecipeImportFormat | ''>('');
     const [fileName, setFileName] = React.useState('');
     const [recipe, setRecipe] = React.useState<JsonObject>();

@@ -20,7 +20,8 @@ describe('hop schedule', () => {
         expect(schedule[0].names).toEqual(['A', 'B']);
         const due = getDueHopAddition(schedule, 3001, []);
         expect(due?.names).toEqual(['A', 'B']);
-        expect(getDueHopAddition(schedule, 3001, [3000])?.names).toEqual(['C']);
+        expect(getDueHopAddition(schedule, 3001, [3000])).toBeUndefined();
+        expect(getDueHopAddition(schedule, 3301, [3000])?.names).toEqual(['C']);
     });
 
     it('marks a missing master hop without dropping its recipe reference', () => {

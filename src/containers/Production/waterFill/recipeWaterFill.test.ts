@@ -51,14 +51,15 @@ describe('recipe water fill state', () => {
         expect(second.currentWaterLiters).toBe(4);
     });
 
-    it('keeps completed sparge water and accumulates multiple manual additions', () => {
+    it('includes manual additions in prepared sparge water', () => {
         const sparge = completeWaterFill(markValveOpened(startWaterFill(createInitialRecipeWaterFillStatus(), 'sparge')), 5);
         const plusTwo = completeWaterFill(markValveOpened(startManualWaterFill(sparge)), 2);
         const plusOne = completeWaterFill(markValveOpened(startManualWaterFill(plusTwo)), 1);
         expect(sparge.currentWaterLiters).toBe(5);
         expect(plusTwo.currentWaterLiters).toBe(7);
         expect(plusOne.currentWaterLiters).toBe(8);
-        expect(plusOne.completedSpargeLiters).toBe(5);
+        expect(plusOne.completedSpargeLiters).toBe(8);
+        expect(plusOne.currentWaterLiters).toBe(8);
     });
 
     it('resets the vessel at mash start and does not carry prepared sparge water over', () => {

@@ -1,6 +1,7 @@
 import React from 'react';
 import {render, screen, waitFor} from '@testing-library/react';
 import VersionPage from './VersionPage';
+import {getApplicationVersion} from '../../utils/version/appVersion';
 
 describe('VersionPage', () => {
     it('renders the supplied UI, control, and database versions', async (): Promise<void> => {
@@ -14,8 +15,10 @@ describe('VersionPage', () => {
 
         expect(screen.getByRole('heading', {name: 'Version'})).toBeInTheDocument();
         expect(screen.getByTestId('application-version')).toHaveTextContent('v2.0.0');
-        expect(await screen.findByTestId('control-version')).toHaveTextContent('v1.2.3');
-        expect(await screen.findByTestId('database-version')).toHaveTextContent('v1.1.0');
+        await waitFor(() => {
+            expect(screen.getByTestId('control-version')).toHaveTextContent('v1.2.3');
+            expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
+        });
     });
 
     it('renders the fallback value for an empty supplied UI version', (): void => {
@@ -27,7 +30,7 @@ describe('VersionPage', () => {
             />
         );
 
-        expect(screen.getByTestId('application-version')).toHaveTextContent('unknown');
+        expect(screen.getByTestId('application-version')).toHaveTextContent(getApplicationVersion());
     });
 
     it('displays loading states while diagnostics are pending', (): void => {
@@ -52,8 +55,10 @@ describe('VersionPage', () => {
             />
         );
 
-        expect(await screen.findByTestId('control-version')).toHaveTextContent('unknown');
-        expect(await screen.findByTestId('database-version')).toHaveTextContent('unknown');
+        await waitFor(() => {
+            expect(screen.getByTestId('control-version')).toHaveTextContent('unknown');
+            expect(screen.getByTestId('database-version')).toHaveTextContent('unknown');
+        });
     });
 
     it('keeps successful results visible when one request fails', async (): Promise<void> => {

@@ -4,12 +4,18 @@ import {dataCollector} from '../../../utils/DataCollector/dataCollector';
 import {clock, history, modernStatus, phase, reading} from '../../../testUtils/processTimeline';
 import {buildTemperatureTimelineModel, projectTemperatureTimeline} from './temperatureTimelineModel';
 
-const beer = {fermentation: [{type: 'Rast 1', temperature: 65, time: 20}], cookingTime: 60, cookingTemperatur: 99} as Beer;
+const beer = {fermentation: [
+    {type: 'Einmaischen', temperature: 45, time: 0},
+    {type: 'Rast 1', temperature: 65, time: 20},
+    {type: 'Abmaischen', temperature: 78, time: 0},
+], cookingTime: 60, cookingTemperatur: 99} as Beer;
 beforeEach(() => dataCollector.reset());
 const model = (page = history([reading(1)]), status = modernStatus()) => {
-    dataCollector.applyTimelineHistory(page);
+    const phases = page.phases.map(value => ({...value, stepIndex: 2}));
+    dataCollector.applyTimelineHistory({...page, phases});
     const snapshot = dataCollector.getTimelineSnapshot();
-    return buildTemperatureTimelineModel(beer, status, snapshot.measurements, 0, {phases: snapshot.phases});
+    const currentStatus = {...status, currentStep: {...status.currentStep, index: 2}};
+    return buildTemperatureTimelineModel(beer, currentStatus, snapshot.measurements, 0, {phases: snapshot.phases});
 };
 
 it('uses the authoritative process clock independently of the last sample and recipe plan', () => {

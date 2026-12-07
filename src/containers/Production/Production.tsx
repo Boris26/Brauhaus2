@@ -102,7 +102,7 @@ interface ProductionState {
     agitatorConfig?: AgitatorConfig;
     agitatorRuntime?: AgitatorRuntimeStatus;
     agitatorSpeedDraft?: number;
-    agitatorIntervalDraft?: Pick<AgitatorConfig, 'runningMinutes' | 'breakMinutes'>;
+    agitatorIntervalDraft?: Partial<Pick<AgitatorConfig, 'runningMinutes' | 'breakMinutes'>>;
     agitatorModeDraft?: AgitatorMode;
     agitatorRequestPending: boolean;
     agitatorStatusLoadFailed: boolean;
@@ -334,9 +334,19 @@ export class Production extends React.Component<ProductionProps, ProductionState
 
     mergeAgitatorPoll = (poll: AgitatorRuntimeStatus): void => {
         this.agitatorFreshnessGeneration += 1;
-        this.setState((previous) => ({
-            agitatorRuntime: {...previous.agitatorRuntime, ...poll},
-            agitatorConfig: previous.agitatorConfig ? {
+        this.setState((previous) => {
+            const intervalDraft = previous.agitatorIntervalDraft;
+            const keepRunningDraft = intervalDraft?.runningMinutes !== undefined
+                && poll.runningMinutes !== intervalDraft.runningMinutes;
+            const keepBreakDraft = intervalDraft?.breakMinutes !== undefined
+                && poll.breakMinutes !== intervalDraft.breakMinutes;
+            const nextIntervalDraft = intervalDraft && (keepRunningDraft || keepBreakDraft) ? {
+                ...(keepRunningDraft ? {runningMinutes: intervalDraft.runningMinutes} : {}),
+                ...(keepBreakDraft ? {breakMinutes: intervalDraft.breakMinutes} : {}),
+            } : undefined;
+            return {
+                agitatorRuntime: {...previous.agitatorRuntime, ...poll},
+                agitatorConfig: previous.agitatorConfig ? {
                     ...previous.agitatorConfig,
                     mode: poll.mode,
                     ...(typeof poll.speedPercent === 'number' ? {speedPercent: poll.speedPercent} : {}),
@@ -352,19 +362,23 @@ export class Production extends React.Component<ProductionProps, ProductionState
                         breakMinutes: poll.breakMinutes,
                     }
                     : undefined,
-            agitatorSpeedDraft: previous.agitatorSpeedDraft !== undefined && poll.speedPercent === previous.agitatorSpeedDraft
-                ? undefined
-                : previous.agitatorSpeedDraft,
-            agitatorIntervalDraft: previous.agitatorIntervalDraft
-                && poll.runningMinutes === previous.agitatorIntervalDraft.runningMinutes
-                && poll.breakMinutes === previous.agitatorIntervalDraft.breakMinutes
-                ? undefined
-                : previous.agitatorIntervalDraft,
-            agitatorModeDraft: previous.agitatorModeDraft !== undefined && poll.mode === previous.agitatorModeDraft
-                ? undefined
-                : previous.agitatorModeDraft,
-            mainAgitatorError: false,
-        }));
+                agitatorSpeedDraft: previous.agitatorSpeedDraft !== undefined && poll.speedPercent === previous.agitatorSpeedDraft
+                    ? undefined
+                    : previous.agitatorSpeedDraft,
+                agitatorIntervalDraft: nextIntervalDraft,
+                agitatorModeDraft: previous.agitatorModeDraft !== undefined && poll.mode === previous.agitatorModeDraft
+                    ? undefined
+                    : previous.agitatorModeDraft,
+                mainAgitatorError: false,
+            };
+        }, () => {
+            if (this.queuedAgitatorConfig) {
+                const desired = this.getDesiredAgitatorConfig();
+                if (desired) {
+                    this.queuedAgitatorConfig = {...this.queuedAgitatorConfig, config: desired};
+                }
+            }
+        });
     }
 
     getDesiredAgitatorConfig = (): AgitatorConfig | undefined => {
@@ -483,11 +497,14 @@ export class Production extends React.Component<ProductionProps, ProductionState
 
     calculateTheHopTimes() {
         const {selectedBeer} = this.props;
+        const hopSchedule = selectedBeer ? calculateHopSchedule(selectedBeer, this.props.hops) : [];
         this.setState({
-            hopSchedule: selectedBeer ? calculateHopSchedule(selectedBeer, this.props.hops) : [],
+            hopSchedule,
             announcedHopTimes: [],
             showHopsDialog: false,
             hopName: ''
+        }, () => {
+            this.checkForHopAddition(this.props.brewingStatus?.currentStep?.elapsedTime);
         });
     }
 
@@ -518,7 +535,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const config = this.getDesiredAgitatorConfig();
         if (!this.isControllerAvailable() || !config) return;
         this.agitatorFreshnessGeneration += 1;
-        this.setState({agitatorIntervalDraft: {runningMinutes: config.runningMinutes, breakMinutes: value}, mainAgitatorError: false}, () => {
+        this.setState({agitatorIntervalDraft: {breakMinutes: value}, mainAgitatorError: false}, () => {
             const desired = this.getDesiredAgitatorConfig();
             if (desired) void this.submitAgitatorConfig(desired);
         });
@@ -528,7 +545,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const config = this.getDesiredAgitatorConfig();
         if (!this.isControllerAvailable() || !config) return;
         this.agitatorFreshnessGeneration += 1;
-        this.setState({agitatorIntervalDraft: {runningMinutes: value, breakMinutes: config.breakMinutes}, mainAgitatorError: false}, () => {
+        this.setState({agitatorIntervalDraft: {runningMinutes: value}, mainAgitatorError: false}, () => {
             const desired = this.getDesiredAgitatorConfig();
             if (desired) void this.submitAgitatorConfig(desired);
         });
@@ -716,7 +733,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         return (
             <div className='Flame'>
               {isHeating && (
-                    <div className="flame-strip">
+                    <div className="flame-strip" aria-label="Heizung aktiv">
                         <Flame/>
                         <Flame/>
                         <Flame/>

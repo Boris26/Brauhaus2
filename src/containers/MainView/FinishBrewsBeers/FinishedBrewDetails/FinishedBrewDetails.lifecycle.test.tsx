@@ -1,4 +1,4 @@
-import {fireEvent, render, screen} from '@testing-library/react';
+import {fireEvent, render, screen, within} from '@testing-library/react';
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
 
@@ -51,7 +51,7 @@ describe('measurement dashboard brew lifecycle controls', () => {
 
     fireEvent.click(screen.getByRole('button', {name: 'Reifung starten'}));
     expect(screen.getByText('Reifung starten?')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', {name: 'Reifung starten'})[1]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Reifung starten'}));
 
     expect(transition).toHaveBeenCalledWith(expect.objectContaining({
       id: 'brew-1',
@@ -67,7 +67,7 @@ describe('measurement dashboard brew lifecycle controls', () => {
 
     fireEvent.click(screen.getByRole('button', {name: 'Bier fertig'}));
     expect(screen.getByText(/Reifung übersprungen/)).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', {name: 'Bier fertig'})[1]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Bier fertig'}));
 
     expect(transition).toHaveBeenCalledWith(expect.objectContaining({
       id: 'brew-1',

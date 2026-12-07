@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
 
@@ -153,7 +153,7 @@ describe('fermentation measurement dashboard', () => {
     expect(assign).toHaveBeenCalledWith('free', 'brew-1');
   });
 
-  it('shows only the assigned sensor online status and confirms separation', () => {
+  it('shows only the assigned sensor online status and confirms separation', async () => {
     const unassign = jest.fn();
     const details: any = {measurements: [], actions: [], devices: [
       {deviceUid: 'mine', deviceName: 'Sensor Keller', activeAssignment: {beerId: 'brew-1', assignedAt: '2026-09-13T15:20:00Z'}},
@@ -163,11 +163,15 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getAllByText('● Offline').length).toBeGreaterThan(0);
     expect(screen.queryByText('● Online')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Sensor trennen'}));
-    expect(screen.getByText('Bereits gespeicherte Messwerte bleiben erhalten.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/Bereits gespeicherte Messwerte bleiben erhalten/);
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Abbrechen'}));
+    await waitForElementToBeRemoved(dialog);
     expect(unassign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', {name: 'Sensor trennen'}));
-    fireEvent.click(screen.getAllByRole('button', {name: 'Sensor trennen'})[1]);
+    const confirmation = screen.getByRole('dialog');
+    fireEvent.click(within(confirmation).getByRole('button', {name: 'Sensor trennen'}));
+    await waitForElementToBeRemoved(confirmation);
     expect(unassign).toHaveBeenCalledWith('mine', 'brew-1');
     rerender(<FinishedBrewDetailsView {...base} details={details} unassign={unassign} unassigning={['mine']} />);
     expect(screen.getByRole('button', {name: 'Wird getrennt …'})).toBeDisabled();
@@ -327,12 +331,14 @@ describe('fermentation measurement dashboard', () => {
     const details: any = {measurements: [], devices: [], actions: [
       {actionId: 'failed', status: 'PENDING', due: true, triggerType: 'PLATO_THRESHOLD', triggerValue: 5, triggerUnit: 'PLATO', sourceType: 'DRY_HOP', name: 'Cascade', amount: 50, unit: 'GRAMS'},
     ]};
-    render(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{'brew-1/failed': 'HTTP 409'}} dismissCompleteError={dismissCompleteError} />);
-    expect(screen.getByRole('button', {name: 'Zugabe erledigt'})).toBeEnabled();
-    expect(screen.getByText('Zugabe konnte nicht bestätigt werden')).toBeInTheDocument();
-    expect(screen.getByText('HTTP 409')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: 'Ok'}));
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{'brew-1/failed': 'HTTP 409'}} dismissCompleteError={dismissCompleteError} />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Zugabe konnte nicht bestätigt werden');
+    expect(dialog).toHaveTextContent('HTTP 409');
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Ok'}));
     expect(dismissCompleteError).toHaveBeenCalledWith('brew-1', 'failed');
+    rerender(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{}} dismissCompleteError={dismissCompleteError} />);
+    expect(screen.getByRole('button', {name: 'Zugabe erledigt'})).toBeEnabled();
   });
   it('shows localized pending and completed fermentation actions with backend timestamps', () => {
     const details: any = {measurements: [], devices: [], actions: [
@@ -340,6 +346,7 @@ describe('fermentation measurement dashboard', () => {
       {actionId: 'spice', status: 'COMPLETED', triggerType: 'PLATO_THRESHOLD', triggerValue: 5, triggerUnit: 'PLATO', sourceType: 'ADDITIONAL_INGREDIENT', name: 'Koriandersamen', amount: 1, unit: 'PIECES', completedAt: '2026-09-11T10:22:00Z', contactEndsAt: '2026-09-14T10:22:00Z'},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} />);
+    fireEvent.click(screen.getByRole('button', {name: /Bereits durchgeführt/}));
     expect(screen.getByText('Citra · 50 g')).toBeInTheDocument();
     expect(screen.getByText('Hopfen')).toBeInTheDocument();
     expect(screen.getByText('4 Tage nach Gärbeginn')).toBeInTheDocument();
@@ -347,10 +354,11 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getByText('Koriandersamen · 1 Stück')).toBeInTheDocument();
     expect(screen.getByText('Zutat')).toBeInTheDocument();
     expect(screen.getByText('bei ≤ 5 °P')).toBeInTheDocument();
-    expect(screen.getByText(/11\.09\.26, 10:22/)).toBeInTheDocument();
+    const completedAt = new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'}).format(new Date('2026-09-11T10:22:00Z'));
+    expect(screen.getByText(completedAt)).toBeInTheDocument();
     expect(screen.getByText(/Standzeit (läuft|beendet)/)).toBeInTheDocument();
     expect(screen.getByText('Erledigt')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', {name: 'Zugabe erledigt'})).toHaveLength(0);
+    expect(screen.queryAllByRole('button', {name: 'Zugabe erledigt'})).toHaveLength(0);
   });
   it('does not infer fermentationStartedAt or a fermentation day from legacy startDate', () => {
     render(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationStartedAt: undefined, startDate: '2020-01-01'}} />);

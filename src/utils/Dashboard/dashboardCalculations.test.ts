@@ -64,8 +64,8 @@ describe('dashboard calculations', () => {
     ]);
 
     expect(result.linkedBrewCount).toBe(3);
-    expect(result.malts[0]).toMatchObject({ name: 'Malz ID m1', quantity: 10000, brewCount: 2 });
-    expect(result.hops[0]).toMatchObject({ name: 'Hopfen ID h1', quantity: 100, brewCount: 2 });
+    expect(result.malts[0]).toMatchObject({ name: 'Malz ID m1', quantity: 15000, brewCount: 3 });
+    expect(result.hops[0]).toMatchObject({ name: 'Hopfen ID h1', quantity: 150, brewCount: 3 });
     expect(result.yeasts[0]).toMatchObject({ name: 'Hefe ID y1', brewCount: 3, type: '' });
     expect(result.additionalIngredients).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'Zutat ID a1', unit: 'g', quantity: 200 }),

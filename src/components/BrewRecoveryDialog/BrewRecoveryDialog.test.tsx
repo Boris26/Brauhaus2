@@ -34,7 +34,7 @@ it('stays hidden without an available recovery snapshot', () => {
 
 it('shows the saved snapshot and exposes explicit resume/discard commands', () => {
     const dispatch = renderDialog();
-    expect(screen.getByRole('dialog', {name: 'Unterbrochener Brauvorgang gefunden'})).toHaveTextContent('Testbier');
+    expect(screen.getByRole('dialog', {name: /Unterbrochener Brauvorgang gefunden/})).toHaveTextContent('Testbier');
     expect(screen.getByText('Maltoserast')).toBeInTheDocument();
     expect(screen.getByText(/12 \/ 20 Minuten/)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', {name: '60 Prozent abgeschlossen'})).toHaveAttribute('aria-valuenow', '60');

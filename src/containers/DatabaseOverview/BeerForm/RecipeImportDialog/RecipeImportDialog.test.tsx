@@ -7,7 +7,10 @@ jest.mock('../../../../utils/recipeImport', () => ({createImportIdempotencyKey: 
 import {createImportIdempotencyKey} from '../../../../utils/recipeImport';
 
 const jsonFile = (content: string) => ({name: 'recipe.json', text: jest.fn().mockResolvedValue(content)}) as unknown as File;
-const selectFormat = (label: string) => { fireEvent.mouseDown(screen.getByLabelText('Importformat')); fireEvent.click(screen.getByRole('option', {name: label})); };
+const selectFormat = (label: string) => fireEvent.change(screen.getByLabelText('Importformat'), {
+    target: {value: label === 'Brauhaus' ? RecipeImportFormat.BRAUHAUS : RecipeImportFormat.MMUM},
+});
+const selectIngredient = (select: HTMLElement, id: string) => fireEvent.change(select, {target: {value: id}});
 const selectFile = (file: File) => fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {target: {files: [file]}});
 const resolutionResult = (ingredients: IngredientResolution[]): RecipeImportResult => ({resolutionRequired: true, ingredients, warnings: [], ingredientMappings: [], createdMasterData: [], replayed: false});
 
@@ -32,7 +35,7 @@ describe('RecipeImportDialog', () => {
         expect(screen.getByRole('dialog')).toHaveClass('recipe-import-dialog');
         expect(screen.getByText('Rezept importieren')).toHaveClass('app-dialog__title');
         expect(screen.getByRole('button', {name: 'Datei auswählen'})).toHaveClass('recipe-import-dialog__file-button');
-        expect(screen.getByRole('button', {name: 'Abbrechen'})).toHaveClass('recipe-import-dialog__cancel-button');
+        expect(screen.getByRole('button', {name: 'Abbrechen'})).toHaveClass('app-dialog__cancel-action');
         expect(screen.getByRole('button', {name: 'Importieren'})).toHaveClass('recipe-import-dialog__import-button');
     });
 
@@ -85,7 +88,9 @@ describe('RecipeImportDialog', () => {
         selectFile(jsonFile('{"name":"first"}'));
         await waitFor(() => expect(screen.getByRole('button', {name: 'Importieren'})).toBeEnabled());
         fireEvent.click(screen.getByRole('button', {name: 'Importieren'}));
+        rerender(<RecipeImportDialog open onCancel={jest.fn()} onImport={onImport} />);
         rerender(<RecipeImportDialog open backendError="Netzwerkfehler" onCancel={jest.fn()} onImport={onImport} />);
+        await waitFor(() => expect(screen.getByRole('button', {name: 'Importieren'})).toBeEnabled());
         fireEvent.click(screen.getByRole('button', {name: 'Importieren'}));
         expect(onImport.mock.calls[0][0].idempotencyKey).toBe('key-a');
         expect(onImport.mock.calls[1][0].idempotencyKey).toBe('key-a');
@@ -105,24 +110,23 @@ describe('RecipeImportDialog', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Importieren'}));
         rerender(<RecipeImportDialog open onCancel={jest.fn()} onImport={onImport} result={{resolutionRequired: true, ingredients: [{ingredientType: 'HOP', sourceName: 'Hallertau Mittelfruh', candidates: [{ingredientId: 8, name: 'Hallertauer Mittelfrüh', matchType: 'FUZZY'}]}], warnings: [], ingredientMappings: [], createdMasterData: [], replayed: false}} />);
 
-        await waitFor(() => expect(screen.getByLabelText('Lokale Zuordnung')).toHaveTextContent('Hallertauer Mittelfrüh'));
+        await waitFor(() => expect(screen.getByLabelText('Lokale Zuordnung')).toHaveValue('8'));
         expect(screen.getByText('Vorschlag')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Import abschließen'})).toBeEnabled();
         fireEvent.click(screen.getByRole('button', {name: 'Import abschließen'}));
-        expect(onImport).toHaveBeenLastCalledWith({format: RecipeImportFormat.BRAUHAUS, recipe, idempotencyKey: 'key-a', ingredientMappings: [{ingredientType: 'HOP', sourceName: 'Hallertau Mittelfruh', ingredientId: '8'}]});
+        expect(onImport).toHaveBeenLastCalledWith({format: RecipeImportFormat.BRAUHAUS, recipe, idempotencyKey: 'key-a', ingredientMappings: [{ingredientType: 'HOP', sourceName: 'Hallertau Mittelfruh', ingredientId: 8}]});
     });
 
     it('sends a valid candidate ingredientId', async () => {
         const {onImport} = await startResolution([{ingredientType: 'HOP', sourceName: 'Hallertau', candidates: [{ingredientId: 8, name: 'Hallertauer', matchType: 'FUZZY'}]}]);
         await waitFor(() => expect(screen.getByRole('button', {name: 'Import abschließen'})).toBeEnabled());
         fireEvent.click(screen.getByRole('button', {name: 'Import abschließen'}));
-        expect(onImport).toHaveBeenLastCalledWith(expect.objectContaining({ingredientMappings: [{ingredientType: 'HOP', sourceName: 'Hallertau', ingredientId: '8'}]}));
+        expect(onImport).toHaveBeenLastCalledWith(expect.objectContaining({ingredientMappings: [{ingredientType: 'HOP', sourceName: 'Hallertau', ingredientId: 8}]}));
     });
 
     it('normalizes and sends a valid master-data id', async () => {
         const {onImport} = await startResolution([{ingredientType: 'ADDITIONAL_INGREDIENT', sourceName: 'Holz', candidates: []}], {MALT: [], HOP: [], YEAST: [], ADDITIONAL_INGREDIENT: [{id: 'oak-1', name: 'Eichenholzchips'}]});
-        fireEvent.mouseDown(screen.getByLabelText('Lokale Zuordnung'));
-        fireEvent.click(screen.getByRole('option', {name: 'Eichenholzchips'}));
+        selectIngredient(screen.getByLabelText('Lokale Zuordnung'), 'oak-1');
         fireEvent.click(screen.getByRole('button', {name: 'Import abschließen'}));
         expect(onImport).toHaveBeenLastCalledWith(expect.objectContaining({ingredientMappings: [{ingredientType: 'ADDITIONAL_INGREDIENT', sourceName: 'Holz', ingredientId: 'oak-1'}]}));
     });
@@ -161,10 +165,10 @@ describe('RecipeImportDialog', () => {
             {ingredientType: 'YEAST', sourceName: 'Hefe', candidates: []},
         ], {MALT: [], HOP: [], YEAST: [{id: 'y-2', name: 'Lagerhefe'}], ADDITIONAL_INGREDIENT: []});
         await waitFor(() => expect(screen.getByText('1 von 2 zugeordnet.')).toBeInTheDocument());
-        fireEvent.mouseDown(screen.getAllByLabelText('Lokale Zuordnung')[1]); fireEvent.click(screen.getByRole('option', {name: 'Lagerhefe'}));
+        selectIngredient(screen.getAllByLabelText('Lokale Zuordnung')[1], 'y-2');
         fireEvent.click(screen.getByRole('button', {name: 'Import abschließen'}));
         expect(onImport).toHaveBeenLastCalledWith(expect.objectContaining({ingredientMappings: [
-            {ingredientType: 'MALT', sourceName: 'Malz', ingredientId: '4'},
+            {ingredientType: 'MALT', sourceName: 'Malz', ingredientId: 4},
             {ingredientType: 'YEAST', sourceName: 'Hefe', ingredientId: 'y-2'},
         ]}));
     });
@@ -206,8 +210,8 @@ describe('RecipeImportDialog', () => {
     it('keeps a manual choice instead of restoring the suggested candidate on rerender', async () => {
         const masterData = {MALT: [{id: 'm-3', name: 'Caramünch 3'}], HOP: [], YEAST: [], ADDITIONAL_INGREDIENT: []};
         const {rerender, result} = await startResolution([{ingredientType: 'MALT', sourceName: 'Caramünch II', candidates: [{ingredientId: 'm-2', name: 'Caramünch 2', matchType: 'FUZZY'}]}], masterData);
-        await waitFor(() => expect(screen.getByLabelText('Lokale Zuordnung')).toHaveTextContent('Caramünch 2'));
-        fireEvent.mouseDown(screen.getByLabelText('Lokale Zuordnung')); fireEvent.click(screen.getByRole('option', {name: 'Caramünch 3'}));
+        await waitFor(() => expect(screen.getByLabelText('Lokale Zuordnung')).toHaveValue('m-2'));
+        selectIngredient(screen.getByLabelText('Lokale Zuordnung'), 'm-3');
         rerender(<RecipeImportDialog open onCancel={jest.fn()} onImport={jest.fn()} result={result} masterData={masterData} />);
         expect(screen.getByLabelText('Lokale Zuordnung')).toHaveTextContent('Caramünch 3');
         expect(screen.getByText('Manuell gewählt')).toBeInTheDocument();

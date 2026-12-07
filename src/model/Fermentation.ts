@@ -36,11 +36,11 @@ export interface FermentationAction {
   name?: string;
   amount?: number;
   unit?: string;
-  triggerType?: TriggerType;
-  triggerValue?: number;
-  triggerUnit?: TriggerUnit;
-  contactTime?: number;
-  contactTimeUnit?: TimeUnit;
+  triggerType?: TriggerType | null;
+  triggerValue?: number | null;
+  triggerUnit?: TriggerUnit | null;
+  contactTime?: number | null;
+  contactTimeUnit?: TimeUnit | null;
   contactEndsAt?: string | null;
   status: FermentationActionState;
   /** Backend-calculated projection from the current trigger inputs. */
@@ -66,11 +66,11 @@ export const mapFermentationAction = (dto: FermentationActionDTO): FermentationA
   name: dto.name,
   amount: dto.amount,
   unit: dto.unit,
-  triggerType: dto.triggerType ?? undefined,
-  triggerValue: dto.triggerValue ?? undefined,
-  triggerUnit: dto.triggerUnit ?? undefined,
-  contactTime: dto.contactTime ?? undefined,
-  contactTimeUnit: dto.contactTimeUnit ?? undefined,
+  triggerType: dto.triggerType,
+  triggerValue: dto.triggerValue,
+  triggerUnit: dto.triggerUnit,
+  contactTime: dto.contactTime,
+  contactTimeUnit: dto.contactTimeUnit,
   status: dto.status === 'DUE' ? 'PENDING' : dto.status,
   due: dto.status === 'DUE' ? true : dto.due,
   completedAt: dto.completedAt,
