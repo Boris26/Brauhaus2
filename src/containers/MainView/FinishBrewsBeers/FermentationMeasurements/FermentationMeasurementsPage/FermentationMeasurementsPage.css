@@ -119,6 +119,26 @@
   overflow-wrap: anywhere;
 }
 
+.fermentation-temperature-value {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.fermentation-details .fermentation-temperature-request {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .25rem;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.fermentation-details .fermentation-temperature-request:hover:not(:disabled) {
+  color: var(--accent);
+}
+
 .fermentation-runtime-status {
   color: var(--text-secondary);
 }

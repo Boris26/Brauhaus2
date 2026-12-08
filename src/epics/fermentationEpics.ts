@@ -7,6 +7,7 @@ import {FermentationGatewayWebSocketController, FermentationGatewayMessage} from
 import {RootState} from '../reducers/rootReducer';
 import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from '../model/Fermentation';
 import {ApplicationActions, BeerActions} from '../actions/actions';
+import axios from 'axios';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
 
@@ -50,6 +51,33 @@ export const createMeasurementEpic = (action$: any) => action$.pipe(
       catchError(error => of(FermentationActions.createMeasurementFailure(brewId, error.message)))
     );
   })))
+);
+
+const temperatureRequestError = (error: unknown): string => {
+  const code: unknown = axios.isAxiosError(error) ? error.response?.data?.error : undefined;
+  switch (code) {
+    case 'BEER_NOT_FOUND': return 'Das Bier wurde nicht gefunden.';
+    case 'BEER_NOT_ASSIGNABLE': return 'In dieser Gärphase ist keine Temperaturmessung möglich.';
+    case 'DEVICE_UNASSIGNED': return 'Diesem Bier ist kein Sensor zugeordnet.';
+    case 'TEMPERATURE_REQUEST_UNSUPPORTED': return 'Der Sensor unterstützt keine Temperaturmessung auf Anforderung.';
+    case 'DEVICE_NOT_CONNECTED': return 'Der Sensor ist nicht verbunden.';
+    case 'REQUEST_ALREADY_PENDING': return 'Eine Temperaturmessung läuft bereits.';
+    case 'TEMPERATURE_REQUEST_TIMEOUT': return 'Die Temperaturmessung hat zu lange gedauert.';
+    case 'TEMPERATURE_MEASUREMENT_FAILED': return 'Die Temperaturmessung am Sensor ist fehlgeschlagen.';
+    default: return 'Die Temperaturmessung konnte nicht angefordert werden. Bitte erneut versuchen.';
+  }
+};
+
+export const requestTemperatureEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.REQUEST_TEMPERATURE),
+  groupBy((action: any) => action.payload.deviceUid),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => {
+    const {brewId, deviceUid} = action.payload;
+    return from(FermentationRepository.requestTemperature(brewId)).pipe(
+      map(measurement => FermentationActions.requestTemperatureSuccess(brewId, deviceUid, measurement)),
+      catchError(error => of(FermentationActions.requestTemperatureFailure(brewId, deviceUid, temperatureRequestError(error)))),
+    );
+  }))),
 );
 
 export const completeFermentationActionEpic = (action$: any) => action$.pipe(
@@ -112,7 +140,7 @@ export const gatewayMessageAction = (message: FermentationGatewayMessage) => {
   if (message.type === 'FERMENTATION_GATEWAY_SNAPSHOT') return FermentationActions.gatewaySnapshotReceived(message.sensors);
   if (message.type === 'FERMENTATION_SENSOR_STATUS_CHANGED') return FermentationActions.gatewaySensorStatusChanged(message.sensor);
   if (message.type === 'FERMENTATION_SENSOR_RUNTIME_CHANGED') return FermentationActions.gatewaySensorRuntimeChanged(message.deviceUid, message.measurementState, message.updatedAt);
-  if (message.type === 'FERMENTATION_MEASUREMENT_RECORDED') return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
+  if (message.type === 'FERMENTATION_MEASUREMENT_RECORDED' || message.type === 'FERMENTATION_MEASUREMENT_CREATED') return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
   if (message.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED') return FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity));
   return FermentationActions.gatewayDataChanged(message.beerId, message.change);
 };
@@ -198,4 +226,4 @@ export const loadBubbleActivityEpic = (action$: any) => action$.pipe(
   })))
 );
 
-export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];
+export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];

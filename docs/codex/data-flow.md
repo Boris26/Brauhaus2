@@ -174,6 +174,8 @@ Manual assignment flows from UI → Redux → fermentation epic → `POST fermen
 
 The detail mount owns one initial aggregate load. Persisted measurement and bubble-window socket payloads are appended to the existing Redux arrays with stable deduplication; legacy invalidations do not cause aggregate or history reloads. A reconnect requests only `/measurements?afterId=<last-known-id>`. Manual measurement POST responses follow the same append path. See `fermentation-data-loading.md` for the request-by-request analysis and cross-repository prerequisites.
 
+On-demand temperature requests use the assigned capable device and a current registered gateway status; they do not depend on the sensor's measurement runtime state. One request per sensor is active at a time, and success appends the canonical measurement through the same ID-deduplicating reducer path as live data. The UI accepts both `FERMENTATION_MEASUREMENT_RECORDED` and the inspected gateway's `FERMENTATION_MEASUREMENT_CREATED`; no page reload, new polling, or lifecycle command is involved. Failures are displayed inline and a subsequent manual attempt is allowed.
+
 
 ## Coordinated process realtime migration
 

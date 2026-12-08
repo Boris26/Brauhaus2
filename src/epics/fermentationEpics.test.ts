@@ -1,15 +1,47 @@
-import {of} from 'rxjs';
+import {firstValueFrom, of, Subject} from 'rxjs';
 import {toArray} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
-import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
+import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, requestTemperatureEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
 import {ApplicationActions, BeerActions} from '../actions/actions';
 import {beerDataReducer, initialBeerState} from '../reducers/beerReducer';
 
 jest.mock('../repositorys/FermentationRepository', () => ({FermentationRepository: {
-  createMeasurement: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
+  createMeasurement: jest.fn(), requestTemperature: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
 }}));
 const repository = FermentationRepository as jest.Mocked<typeof FermentationRepository>;
+
+it('allows only one temperature request per sensor and returns the measurement without a reload', async () => {
+  const measurement = {id: '1', finishedBeerId: 'brew', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 18};
+  let resolve!: (value: typeof measurement) => void;
+  repository.requestTemperature.mockReset().mockReturnValue(new Promise(res => { resolve = res; }));
+  const input = new Subject<any>();
+  const output: any[] = [];
+  const subscription = requestTemperatureEpic(input).subscribe((action: any) => output.push(action));
+  input.next(FermentationActions.requestTemperature('brew', 'sensor'));
+  input.next(FermentationActions.requestTemperature('brew', 'sensor'));
+  expect(repository.requestTemperature).toHaveBeenCalledTimes(1);
+  resolve(measurement);
+  await Promise.resolve();
+  expect(output).toEqual([FermentationActions.requestTemperatureSuccess('brew', 'sensor', measurement)]);
+  subscription.unsubscribe();
+});
+
+it.each([
+  ['BEER_NOT_FOUND', 'Das Bier wurde nicht gefunden.'],
+  ['BEER_NOT_ASSIGNABLE', 'In dieser Gärphase ist keine Temperaturmessung möglich.'],
+  ['DEVICE_UNASSIGNED', 'Diesem Bier ist kein Sensor zugeordnet.'],
+  ['TEMPERATURE_REQUEST_UNSUPPORTED', 'Der Sensor unterstützt keine Temperaturmessung auf Anforderung.'],
+  ['DEVICE_NOT_CONNECTED', 'Der Sensor ist nicht verbunden.'],
+  ['REQUEST_ALREADY_PENDING', 'Eine Temperaturmessung läuft bereits.'],
+  ['TEMPERATURE_REQUEST_TIMEOUT', 'Die Temperaturmessung hat zu lange gedauert.'],
+  ['TEMPERATURE_MEASUREMENT_FAILED', 'Die Temperaturmessung am Sensor ist fehlgeschlagen.'],
+  ['GATEWAY_UNAVAILABLE', 'Die Temperaturmessung konnte nicht angefordert werden. Bitte erneut versuchen.'],
+])('reports temperature request error %s', async (code, message) => {
+  repository.requestTemperature.mockRejectedValueOnce({isAxiosError: true, response: {data: {error: code}}});
+  const action = await firstValueFrom(requestTemperatureEpic(of(FermentationActions.requestTemperature('brew', 'sensor'))));
+  expect(action).toEqual(FermentationActions.requestTemperatureFailure('brew', 'sensor', message));
+});
 
 it('refreshes only the canonical device list and reports failures', done => {
   repository.getDevices.mockResolvedValueOnce([{deviceUid: 'sensor'}]).mockRejectedValueOnce(new Error('offline'));

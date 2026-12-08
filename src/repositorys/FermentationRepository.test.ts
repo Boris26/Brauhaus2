@@ -49,7 +49,25 @@ describe('FermentationRepository BeerDataStore routes', () => {
   it('maps the backend assignment DTO to the UI active assignment', async () => {
     mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor-1', name: 'Keller', assignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]});
     const devices = await FermentationRepository.getDevices();
-    expect(devices).toEqual([{deviceUid: 'sensor-1', deviceName: 'Keller', displayName: undefined, firmwareVersion: undefined, status: undefined, lastSeenAt: undefined, activeAssignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]);
+    expect(devices).toEqual([{deviceUid: 'sensor-1', deviceName: 'Keller', displayName: undefined, firmwareVersion: undefined, capabilities: undefined, status: undefined, lastSeenAt: undefined, activeAssignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]);
+  });
+  it('maps supported capabilities from the registered device', async () => {
+    mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor', capabilities: ['beer_temperature', 'temperature_request']}, {deviceUid: 'legacy'}]});
+    expect((await FermentationRepository.getDevices()).map(device => device.capabilities)).toEqual([['beer_temperature', 'temperature_request'], undefined]);
+  });
+  it('requests a temperature and maps the canonical BeerDataStore measurement', async () => {
+    mocked.post.mockResolvedValue({data: {requestId: 'req', supported: true, status: 'COMPLETED', measurement: {
+      id: 123, beerId: 'brew/a', measuredAt: '2026-09-05T12:00:00Z', source: 'SENSOR', sensorId: 7,
+      beerTemperatureC: 18.4, ambientTemperatureC: 17.1, plato: null, note: null,
+    }}});
+    const result = await FermentationRepository.requestTemperature('brew/a');
+    expect(mocked.post).toHaveBeenCalledWith('fermentation/beers/brew%2Fa/temperature-request', undefined);
+    expect(mocked.post).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({id: '123', finishedBeerId: 'brew/a', source: 'SENSOR', sensorId: '7', beerTemperatureC: 18.4, ambientTemperatureC: 17.1});
+  });
+  it.each([null, {}, {id: 5, beerId: 'other', measuredAt: '2026-09-05T12:00:00Z', source: 'SENSOR'}])('rejects unusable successful temperature responses', async measurement => {
+    mocked.post.mockResolvedValue({data: {requestId: 'req', supported: true, status: 'COMPLETED', measurement}});
+    await expect(FermentationRepository.requestTemperature('brew/a')).rejects.toThrow('Ungültige Antwort');
   });
   it('maps each device firmware version, including null and absent values', async () => {
     mocked.get.mockResolvedValue({data: [

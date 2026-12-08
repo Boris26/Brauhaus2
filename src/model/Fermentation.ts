@@ -20,15 +20,29 @@ export interface FermentationMeasurement {
 export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'source' | 'sensorId' | 'sourceId'>;
 
 /** Wire DTO. `temperatureC` is retained only as a read alias for older responses. */
-export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'beerTemperatureC'> {
+export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'id' | 'finishedBeerId' | 'sensorId' | 'beerTemperatureC' | 'note'> {
+  id: string | number;
+  beerId?: string;
+  finishedBeerId?: string;
+  sensorId?: string | number | null;
+  note?: string | null;
   beerTemperatureC?: number | null;
   temperatureC?: number | null;
 }
 
 export const mapFermentationMeasurement = (dto: FermentationMeasurementDTO): FermentationMeasurement => {
-  const {temperatureC, ...measurement} = dto;
-  return {...measurement, beerTemperatureC: measurement.beerTemperatureC ?? temperatureC};
+  const {temperatureC, beerId, sensorId, note, ...measurement} = dto;
+  const finishedBeerId = dto.finishedBeerId ?? beerId;
+  if (!finishedBeerId) throw new Error('Messwert ohne Bier-ID empfangen.');
+  return {...measurement, id: String(dto.id), finishedBeerId, ...('sensorId' in dto ? {sensorId: sensorId == null ? sensorId : String(sensorId)} : {}), ...(note == null ? {} : {note}), beerTemperatureC: measurement.beerTemperatureC ?? temperatureC};
 };
+
+export interface TemperatureRequestResultDTO {
+  requestId: string;
+  supported: boolean;
+  status: 'COMPLETED';
+  measurement?: FermentationMeasurementDTO | null;
+}
 
 export interface FermentationAction {
   actionId: string;
@@ -91,6 +105,7 @@ export interface FermentationDevice {
   deviceName?: string;
   displayName?: string | null;
   firmwareVersion?: string | null;
+  capabilities?: string[];
   status?: 'ONLINE' | 'OFFLINE' | string;
   lastSeenAt?: string | null;
   activeAssignment?: FermentationDeviceAssignment | null;
@@ -103,6 +118,7 @@ export interface FermentationDeviceDTO {
   name?: string;
   displayName?: string | null;
   firmwareVersion?: string | null;
+  capabilities?: string[];
   status?: 'ONLINE' | 'OFFLINE' | string;
   lastSeenAt?: string | null;
   assignment?: FermentationDeviceAssignment | null;
@@ -113,6 +129,7 @@ export const mapFermentationDevice = (dto: FermentationDeviceDTO): FermentationD
   deviceName: dto.deviceName ?? dto.name,
   displayName: dto.displayName,
   firmwareVersion: dto.firmwareVersion,
+  capabilities: dto.capabilities,
   status: dto.status,
   lastSeenAt: dto.lastSeenAt,
   activeAssignment: dto.assignment,

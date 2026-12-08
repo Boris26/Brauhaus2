@@ -16,6 +16,64 @@ it('loads the fermentation aggregate only when it is not already in Redux', () =
 });
 
 describe('fermentation measurement dashboard', () => {
+  it.each([eBrewState.WAITING_FOR_FERMENTATION, eBrewState.FERMENTATION, eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('offers an on-demand temperature request in %s even while idle', state => {
+    const requestTemperature = jest.fn();
+    const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}}]};
+    render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'ASSIGNED', measurementState: 'IDLE', updatedAt: ''}}} requestTemperature={requestTemperature} temperatureRequests={{}} />);
+    const button = screen.getByRole('button', {name: 'Temperatur jetzt messen'});
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('title', 'Temperatur jetzt messen');
+    fireEvent.click(button);
+    expect(requestTemperature).toHaveBeenCalledWith('brew-1', 'mine');
+  });
+
+  it('hides unsupported sensors and disables supported disconnected or ineligible sensors', () => {
+    const device = {deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}};
+    const details = {measurements: [], actions: [], devices: [device]};
+    const gateway = {mine: {deviceUid: 'mine', status: 'ASSIGNED', updatedAt: ''}};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={{...details, devices: [{...device, capabilities: []}]}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...base} details={{...details, devices: [{deviceUid: 'mine', activeAssignment: {beerId: 'brew-1'}}]}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected={false} sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady={false} sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{mine: {...gateway.mine, status: 'DISCONNECTED'}}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={{...details, devices: []}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+  });
+
+  it('renders pending, retryable errors and updated values without remounting the chart or changing brew state', () => {
+    const device = {deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}};
+    const details = {measurements: [{id: 'old', finishedBeerId: 'brew-1', measuredAt: '2026-09-01T10:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 18}], actions: [], devices: [device]};
+    const gateway = {mine: {deviceUid: 'mine', status: 'ASSIGNED', measurementState: 'IDLE', updatedAt: ''}};
+    const requestTemperature = jest.fn();
+    const transition = jest.fn();
+    const props = {...base, details, gatewayConnected: true, gatewaySnapshotReady: true, sensorsByDeviceUid: gateway, requestTemperature, transition};
+    const {rerender} = render(<FinishedBrewDetailsView {...props} temperatureRequests={{}} />);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+    rerender(<FinishedBrewDetailsView {...props} temperatureRequests={{'brew-1': 'mine'}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...props} temperatureRequests={{}} temperatureRequestError="Die Temperaturmessung hat zu lange gedauert." />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Temperaturmessung hat zu lange gedauert.');
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeEnabled();
+    const updated = {...details, measurements: [...details.measurements, {id: 'new', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T10:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 20.1, ambientTemperatureC: 19.2}]};
+    rerender(<FinishedBrewDetailsView {...props} details={updated} temperatureRequests={{}} />);
+    expect(screen.getByText('20,1 °C')).toBeInTheDocument();
+    expect(screen.getByText('19,2 °C')).toBeInTheDocument();
+    expect(screen.getByText('Letzte Messung').parentElement).toHaveTextContent('02.09.26');
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
+    expect(transition).not.toHaveBeenCalled();
+    expect(brew.state).toBe(eBrewState.FERMENTATION);
+  });
+
   it('shows measurement loading only before details exist', () => {
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={undefined} loading />);
     expect(screen.getByRole('status')).toHaveTextContent('Messdaten werden geladen …');

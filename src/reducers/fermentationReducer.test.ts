@@ -1,5 +1,7 @@
 import {FermentationActions} from '../actions/fermentation.actions';
 import {fermentationReducer, initialFermentationState} from './fermentationReducer';
+import {mapFermentationMeasurement} from '../model/Fermentation';
+import {gatewayMessageAction} from '../epics/fermentationEpics';
 
 describe('fermentationReducer', () => {
   it('refreshes devices across cached brews without replacing measurement or action histories', () => {
@@ -34,6 +36,15 @@ describe('fermentationReducer', () => {
     expect(changed.sensorsByDeviceUid).toEqual({one: assigned, two: second});
     expect(changed.sensorsByDeviceUid.two).toBe(snapshot.sensorsByDeviceUid.two);
   });
+  it('requires a new gateway snapshot after reconnection', () => {
+    const connected = fermentationReducer(initialFermentationState, FermentationActions.gatewayConnectionChanged(true));
+    const snapshot = fermentationReducer(connected, FermentationActions.gatewaySnapshotReceived([{deviceUid: 'one', status: 'ASSIGNED', updatedAt: 'now'}]));
+    expect(snapshot.gatewaySnapshotReady).toBe(true);
+    const disconnected = fermentationReducer(snapshot, FermentationActions.gatewayConnectionChanged(false));
+    const reconnected = fermentationReducer(disconnected, FermentationActions.gatewayConnectionChanged(true));
+    expect(reconnected.gatewaySnapshotReady).toBe(false);
+    expect(reconnected.sensorsByDeviceUid.one.status).toBe('ASSIGNED');
+  });
   it('keeps snapshot runtime state and updates only that runtime state and timestamp', () => {
     const first = {deviceUid: 'one', deviceName: 'FERM-1', status: 'ASSIGNED' as const, beerId: 'brew-1', measurementState: 'PAUSED' as const, updatedAt: 'old'};
     const second = {deviceUid: 'two', deviceName: 'FERM-2', status: 'REGISTERED' as const, measurementState: 'IDLE' as const, updatedAt: 'old'};
@@ -66,6 +77,30 @@ describe('fermentationReducer', () => {
     const duplicate = fermentationReducer(appended, FermentationActions.measurementsReceived('b', [second]));
     expect(appended.byBrewId.b.measurements).toEqual([first, second]);
     expect(duplicate).toBe(appended);
+  });
+  it.each([true, false])('deduplicates request and live results in either arrival order: live first %s', liveFirst => {
+    const dto = {id: 42, beerId: 'b', measuredAt: '2026-09-17T10:00:00Z', beerTemperatureC: 18, ambientTemperatureC: 17, source: 'SENSOR' as const};
+    const measurement = mapFermentationMeasurement(dto);
+    const details = {measurements: [], actions: [], devices: []};
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('b', details));
+    const pending = fermentationReducer(loaded, FermentationActions.requestTemperature('b', 'sensor'));
+    const live = gatewayMessageAction({type: 'FERMENTATION_MEASUREMENT_CREATED', beerId: 'b', measurement: dto});
+    const success = FermentationActions.requestTemperatureSuccess('b', 'sensor', measurement);
+    const first = fermentationReducer(pending, liveFirst ? live : success);
+    const last = fermentationReducer(first, liveFirst ? success : live);
+    expect(last.byBrewId.b.measurements).toEqual([measurement]);
+    expect(last.byBrewId.b.actions).toBe(details.actions);
+    expect(last.byBrewId.b.devices).toBe(details.devices);
+    expect(last.temperatureRequests).toEqual({});
+  });
+  it('clears a failed temperature request and permits another attempt', () => {
+    const pending = fermentationReducer(initialFermentationState, FermentationActions.requestTemperature('b', 'sensor'));
+    const failed = fermentationReducer(pending, FermentationActions.requestTemperatureFailure('b', 'sensor', 'Zeitüberschreitung'));
+    expect(failed.temperatureRequests).toEqual({});
+    expect(failed.temperatureRequestErrors.b).toBe('Zeitüberschreitung');
+    const retry = fermentationReducer(failed, FermentationActions.requestTemperature('b', 'sensor'));
+    expect(retry.temperatureRequests.b).toBe('sensor');
+    expect(retry.temperatureRequestErrors.b).toBe('');
   });
   it('does not optimistically complete actions or assignments and exposes failures', () => {
     const completing = fermentationReducer(initialFermentationState, FermentationActions.completeAction('b', 'a'));
