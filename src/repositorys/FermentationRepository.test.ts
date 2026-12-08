@@ -49,7 +49,21 @@ describe('FermentationRepository BeerDataStore routes', () => {
   it('maps the backend assignment DTO to the UI active assignment', async () => {
     mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor-1', name: 'Keller', assignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]});
     const devices = await FermentationRepository.getDevices();
-    expect(devices).toEqual([{deviceUid: 'sensor-1', deviceName: 'Keller', displayName: undefined, status: undefined, lastSeenAt: undefined, activeAssignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]);
+    expect(devices).toEqual([{deviceUid: 'sensor-1', deviceName: 'Keller', displayName: undefined, firmwareVersion: undefined, status: undefined, lastSeenAt: undefined, activeAssignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]);
+  });
+  it('maps each device firmware version, including null and absent values', async () => {
+    mocked.get.mockResolvedValue({data: [
+      {deviceUid: 'one', firmwareVersion: '1.2.3'},
+      {deviceUid: 'two', firmwareVersion: '2.0.0'},
+      {deviceUid: 'three', firmwareVersion: null},
+      {deviceUid: 'four'},
+    ]});
+    const devices = await FermentationRepository.getDevices();
+    expect(mocked.get).toHaveBeenCalledTimes(1);
+    expect(mocked.get).toHaveBeenCalledWith('fermentation/devices');
+    expect(devices.map(device => [device.deviceUid, device.firmwareVersion])).toEqual([
+      ['one', '1.2.3'], ['two', '2.0.0'], ['three', null], ['four', undefined],
+    ]);
   });
   it('maps a null backend assignment to a free UI device', async () => {
     mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor-free', deviceName: 'Frei', assignment: null}]});

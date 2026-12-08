@@ -164,6 +164,10 @@ Both the compact finished-beer detail and each existing finished-brew table row 
 
 The FinishedBeer measurement view obtains the registered device list through BeerDataStore `GET fermentation/devices`. The BeerDataStore wire field `assignment` is mapped to the UI model's `activeAssignment`; `assignment: null` becomes `activeAssignment: null`. A device's mapped `activeAssignment.beerId` is the canonical assignment truth: only a device whose active assignment points to the open `FinishedBrew.id` is shown as assigned, and only devices without an active assignment are offered as free. The independent gateway entry in `fermentationReducer.sensorsByDeviceUid` supplements that device solely with online/runtime state (and a fallback display name); its optional `beerId` is never assignment truth.
 
+The optional nullable device `firmwareVersion` is mapped from the same response and shown in the assigned sensor details. Existing device-list refreshes replace the cached device data, including firmware versions, without extra requests or timers.
+
+The Version page independently loads `GET fermentation/devices` once when opened and displays the firmware of each registered device, including unassigned devices. Missing or null firmware is shown as unknown; empty lists and request failures have separate states. It adds no polling.
+
 Manual assignment flows from UI → Redux → fermentation epic → `POST fermentation/devices/{encodedDeviceUid}/assignment` with exactly `{ beerId: finishedBeerId }`. Manual separation first uses the shared confirmation dialog, then flows through Redux and its epic to `DELETE fermentation/devices/{encodedDeviceUid}/assignment`; BeerDataStore ends the assignment and coordinates the gateway stop. Both successful commands trigger a fresh aggregate load, including the BeerDataStore device list, rather than creating optimistic assignment state. Separating a sensor does not delete measurements, device data, or assignment history.
 
 ## Incremental fermentation updates

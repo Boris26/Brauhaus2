@@ -90,6 +90,7 @@ export interface FermentationDevice {
   deviceUid: string;
   deviceName?: string;
   displayName?: string | null;
+  firmwareVersion?: string | null;
   status?: 'ONLINE' | 'OFFLINE' | string;
   lastSeenAt?: string | null;
   activeAssignment?: FermentationDeviceAssignment | null;
@@ -101,6 +102,7 @@ export interface FermentationDeviceDTO {
   deviceName?: string;
   name?: string;
   displayName?: string | null;
+  firmwareVersion?: string | null;
   status?: 'ONLINE' | 'OFFLINE' | string;
   lastSeenAt?: string | null;
   assignment?: FermentationDeviceAssignment | null;
@@ -110,6 +112,7 @@ export const mapFermentationDevice = (dto: FermentationDeviceDTO): FermentationD
   deviceUid: dto.deviceUid,
   deviceName: dto.deviceName ?? dto.name,
   displayName: dto.displayName,
+  firmwareVersion: dto.firmwareVersion,
   status: dto.status,
   lastSeenAt: dto.lastSeenAt,
   activeAssignment: dto.assignment,

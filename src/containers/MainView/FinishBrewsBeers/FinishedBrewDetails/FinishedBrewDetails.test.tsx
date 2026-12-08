@@ -1,6 +1,8 @@
 import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
+import {FermentationActions} from '../../../../actions/fermentation.actions';
+import {fermentationReducer, initialFermentationState} from '../../../../reducers/fermentationReducer';
 
 const brew: any = {id: 'brew-1', name: 'West Coast IPA', startDate: '2026-09-01', fermentationStartedAt: '2026-09-01T12:00:00+02:00', liters: 20, originalwort: 13.2, residual_extract: null, note: '', active: true, state: eBrewState.FERMENTATION};
 const base: any = {brew, details: {measurements: [], actions: [], devices: []}, bubbleActivity: [], bubbleActivityRange: '24h', bubbleActivityLoading: false, activeBrews: [brew], loading: false, saving: false, savingLifecycle: false, startingFermentation: false, completing: [], completeActionErrors: {}, dismissCompleteError: jest.fn(), skipping: [], assigning: [], unassigning: [], updatingDeviceDisplayNames: [], deviceDisplayNameErrors: {}, sensorsByDeviceUid: {}, load: jest.fn(), loadBubbleActivity: jest.fn(), save: jest.fn(), complete: jest.fn(), skip: jest.fn(), transition: jest.fn(), startFermentation: jest.fn(), assign: jest.fn(), unassign: jest.fn(), updateDeviceDisplayName: jest.fn()};
@@ -175,6 +177,33 @@ describe('fermentation measurement dashboard', () => {
     expect(unassign).toHaveBeenCalledWith('mine', 'brew-1');
     rerender(<FinishedBrewDetailsView {...base} details={details} unassign={unassign} unassigning={['mine']} />);
     expect(screen.getByRole('button', {name: 'Wird getrennt …'})).toBeDisabled();
+  });
+
+  it.each([undefined, null])('shows unknown firmware for an assigned sensor with version %s', firmwareVersion => {
+    const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', firmwareVersion, activeAssignment: {beerId: 'brew-1'}}]};
+    render(<FinishedBrewDetailsView {...base} details={details} />);
+    expect(screen.getByText('Firmwareversion: Unbekannt')).toBeInTheDocument();
+  });
+
+  it('shows the assigned sensor firmware and updates it when devices are refreshed', () => {
+    const devices = [
+      {deviceUid: 'mine', firmwareVersion: '1.2.3', activeAssignment: {beerId: 'brew-1'}},
+      {deviceUid: 'other', firmwareVersion: '2.0.0', activeAssignment: {beerId: 'brew-2'}},
+    ];
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('brew-1', {measurements: [], actions: [], devices}));
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={loaded.byBrewId['brew-1']} />);
+    expect(screen.getByText('Firmwareversion: 1.2.3')).toBeInTheDocument();
+    expect(screen.queryByText('Firmwareversion: 2.0.0')).not.toBeInTheDocument();
+
+    const refreshed = fermentationReducer(loaded, FermentationActions.refreshDevicesSuccess([
+      {...devices[0], firmwareVersion: '1.2.4'}, devices[1],
+    ]));
+    rerender(<FinishedBrewDetailsView {...base} details={refreshed.byBrewId['brew-1']} />);
+    expect(screen.getByText('Firmwareversion: 1.2.4')).toBeInTheDocument();
+    expect(screen.queryByText('Firmwareversion: 1.2.3')).not.toBeInTheDocument();
+
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, id: 'brew-2'}} details={refreshed.byBrewId['brew-1']} />);
+    expect(screen.getByText('Firmwareversion: 2.0.0')).toBeInTheDocument();
   });
 
   it('edits and resets the sensor alias inline without exposing its device UID', () => {
