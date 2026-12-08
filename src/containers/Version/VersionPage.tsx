@@ -93,9 +93,10 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
                     <p className="version-description">
                         Versionsinformationen für die Benutzeroberfläche, die Steuerung und die Datenbankanwendung.
                     </p>
-                    {this.renderVersionRow('UI', this.getVersion(), 'application-version', false)}
-                    {this.renderVersionRow('Control', controlVersion, 'control-version', isControlLoading)}
-                    {this.renderVersionRow('Database', databaseVersion, 'database-version', isDatabaseLoading)}
+                    {this.renderVersionRow('Brauhaus', this.getVersion(), 'application-version', false)}
+                    {this.renderVersionRow('Braumeister', controlVersion, 'control-version', isControlLoading)}
+                    {this.renderVersionRow('Beer Data Store', databaseVersion, 'database-version', isDatabaseLoading)}
+                    {this.renderVersionRow('Fermentation Sensor', databaseVersion, 'database-version', isDatabaseLoading)}// Hier die Fermentation Sensor Version anzeigen. databaseVersion ist nur gerade als Platzhalter,noch nicht geholt wird.
                 </section>
                 <section className="version-card socket-card" aria-labelledby="socket-connection-title">
                     <h2 id="socket-connection-title">Socket-Verbindung</h2>
