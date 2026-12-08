@@ -64,6 +64,20 @@
   white-space: nowrap;
 }
 
+.fermentation-page-actions .fermentation-lifecycle-select {
+  min-height: var(--control-height);
+  padding: .45rem .8rem;
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--border-radius-small);
+  font-weight: 700;
+}
+
+.fermentation-page-actions .fermentation-lifecycle-select:disabled {
+  opacity: .55;
+}
+
 .fermentation-page-actions .fermentation-lifecycle-button {
   color: var(--text-primary);
   background: var(--bg-panel);

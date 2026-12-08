@@ -1,6 +1,6 @@
 import { Beer } from '../../model/Beer';
 import { FinishedBrew } from '../../model/FinishedBrew';
-import { eBrewState, brewStateLabel } from '../../enums/eBrewState';
+import { eBrewState, brewStateLabel, isActiveBrewState, isActiveFermentation } from '../../enums/eBrewState';
 import { DashboardActiveBrewRow, DashboardAdditionalStats, DashboardCareHints, DashboardConsumption, DashboardIngredientSummary, DashboardIngredientUsage, DashboardKpis, DashboardMonthlyStat, DashboardRecipeHistory, DashboardYeastUsage } from './dashboardTypes';
 
 const TOP_LIMIT = 5;
@@ -38,8 +38,8 @@ export const calculateDashboardKpis = (beers: Beer[] = [], brews: FinishedBrew[]
   recipeCount: beers.length,
   brewCount: brews.length,
   totalLiters: brews.reduce((sum, brew) => sum + Math.max(0, safeNumber(brew.liters)), 0),
-  activeBeerCount: brews.filter((brew) => brew.state === eBrewState.WAITING_FOR_FERMENTATION || brew.state === eBrewState.FERMENTATION || brew.state === eBrewState.MATURATION).length,
-  fermentationCount: brews.filter((brew) => brew.state === eBrewState.FERMENTATION).length,
+  activeBeerCount: brews.filter((brew) => isActiveBrewState(brew.state)).length,
+  fermentationCount: brews.filter((brew) => isActiveFermentation(brew.state)).length,
   maturationCount: brews.filter((brew) => brew.state === eBrewState.MATURATION).length,
   finishedCount: brews.filter((brew) => brew.state === eBrewState.FINISHED).length,
 });
@@ -178,7 +178,7 @@ export const calculateCareHints = (beers: Beer[] = [], brews: FinishedBrew[] = [
 };
 
 export const buildActiveBrewRows = (brews: FinishedBrew[] = [], now = new Date()): DashboardActiveBrewRow[] => brews
-  .filter((brew) => brew.state === eBrewState.WAITING_FOR_FERMENTATION || brew.state === eBrewState.FERMENTATION || brew.state === eBrewState.MATURATION)
+  .filter((brew) => isActiveBrewState(brew.state))
   .map((brew) => {
     const days = calculateDaysSinceStart(brew.startDate, now);
     return {

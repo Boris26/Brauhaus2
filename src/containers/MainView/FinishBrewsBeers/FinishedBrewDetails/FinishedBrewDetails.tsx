@@ -3,14 +3,12 @@ import {parseRecordedTimelineExport} from '../../../../model/ProcessTimeline';
 import {connect} from 'react-redux';
 import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CloseIcon from '@mui/icons-material/Close';
 import EditIcon from '@mui/icons-material/Edit';
-import HourglassBottomOutlinedIcon from '@mui/icons-material/HourglassBottomOutlined';
 import SkipNextIcon from '@mui/icons-material/SkipNext';
 import {BeerActions} from '../../../../actions/actions';
 import {FinishedBrew} from '../../../../model/FinishedBrew';
-import {brewStateLabel, eBrewState} from '../../../../enums/eBrewState';
+import {brewStateLabel, eBrewState, FermentationPhases, isActiveFermentation} from '../../../../enums/eBrewState';
 import {FermentationActions} from '../../../../actions/fermentation.actions';
 import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationGatewaySensorStatus, FermentationMeasurementRuntimeState} from '../../../../model/Fermentation';
 import {actionAmountLabel, actionTriggerLabel, actionTypeLabel, assignedDeviceForBeer, canCompleteAction, contactStatus, contactTimeLabel, fermentationDay, freeFermentationDevices, isActionDue, isFermentationDeviceOnline, latestByDate, latestFermentationReadings} from '../../../../utils/fermentation';
@@ -73,7 +71,7 @@ const measurementAge = (value?: string): string => {
   return formatter.format(-days, 'day');
 };
 const actionText = (action: FermentationAction) => [action.name, actionAmountLabel(action.amount, action.unit)].filter(Boolean).join(' · ');
-export const initialFermentationChartRange = (state: eBrewState): FermentationChartRange => state === eBrewState.FERMENTATION
+export const initialFermentationChartRange = (state: eBrewState): FermentationChartRange => isActiveFermentation(state)
   ? '6h'
   : state === eBrewState.MATURATION || state === eBrewState.FINISHED ? 'all' : '24h';
 const FermentationMeasurementRuntime: React.FC<{state?: FermentationMeasurementRuntimeState}> = ({state}) => {
@@ -107,7 +105,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const displayNameWasPending = useRef(false);
   useEffect(() => { if (!props.details) props.load(props.brew.id); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCompletedActionsOpen(false); setLifecycleTarget(null); }, [props.brew.id]);
-  const initialChartRange = initialFermentationChartRange(props.brew.state);
+  const initialChartRange = useMemo(() => initialFermentationChartRange(props.brew.state), [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { props.loadBubbleActivity(props.brew.id, initialChartRange); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadedDetails = props.details ?? {measurements: [], actions: [], devices: []};
   const isInitialLoading = props.loading && !props.details;
@@ -128,10 +126,9 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
     ?? 'Gärsensor';
   const assignedOnline = assignedDevice ? isFermentationDeviceOnline(assignedDevice, assignedGatewayStatus) : false;
   const measurementRuntimeState = assignedOnline ? assignedGatewayStatus?.measurementState : undefined;
-  const canCreateMeasurement = props.brew.state === eBrewState.FERMENTATION;
-  const canManageAssignment = props.brew.state === eBrewState.WAITING_FOR_FERMENTATION || props.brew.state === eBrewState.FERMENTATION;
-  const canStartMaturation = canTransitionBrew(props.brew.state, eBrewState.MATURATION);
-  const canFinishBrew = canTransitionBrew(props.brew.state, eBrewState.FINISHED);
+  const canCreateMeasurement = isActiveFermentation(props.brew.state);
+  const canManageAssignment = props.brew.state === eBrewState.WAITING_FOR_FERMENTATION || canCreateMeasurement;
+  const lifecycleOptions = [...FermentationPhases, eBrewState.FINISHED].filter(state => canTransitionBrew(props.brew.state, state));
   const isAssigning = Boolean(selectedDeviceUid && props.assigning.includes(selectedDeviceUid));
   const isUnassigning = Boolean(assignedDevice && props.unassigning.includes(assignedDevice.deviceUid));
   const isUpdatingDisplayName = Boolean(assignedDevice && (props.updatingDeviceDisplayNames ?? []).includes(assignedDevice.deviceUid));
@@ -179,13 +176,9 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
     setLifecycleTarget(null);
     if (nextBrew.state !== props.brew.state) props.transition(nextBrew);
   };
-  const lifecycleDialogTitle = lifecycleTarget === eBrewState.MATURATION ? 'Reifung starten?' : 'Bier als fertig markieren?';
-  const lifecycleDialogContent = lifecycleTarget === eBrewState.MATURATION
-    ? 'Der Sud wechselt von der Gärung in die Reifung. Danach können keine neuen manuellen Gärungsmessungen mehr erfasst werden.'
-    : props.brew.state === eBrewState.FERMENTATION
+  const lifecycleDialogContent = props.brew.state !== eBrewState.MATURATION
       ? 'Das Bier wird direkt als fertig markiert und die Reifung übersprungen. Der Status „Fertig“ ist endgültig.'
       : 'Das Bier wird als fertig markiert. Der Status „Fertig“ ist endgültig.';
-  const lifecycleConfirmLabel = lifecycleTarget === eBrewState.MATURATION ? 'Reifung starten' : 'Bier fertig';
   const deviceNameEditor = assignedDevice && (editingDeviceName ? <>
     <div className="fermentation-device-name-edit"><input ref={deviceNameInput} aria-label="Sensor-Alias" maxLength={255} disabled={isUpdatingDisplayName} value={deviceNameDraft} onChange={event => { setDeviceNameDraft(event.target.value); setDeviceNameError(''); }} onKeyDown={event => { if (event.key === 'Enter') saveDeviceName(); else if (event.key === 'Escape') cancelDeviceNameEdit(); }} /><button type="button" disabled={isUpdatingDisplayName} aria-label="Sensor-Alias speichern" title="Sensor-Alias speichern" onClick={saveDeviceName}><CheckIcon fontSize="small" /></button><button type="button" disabled={isUpdatingDisplayName} aria-label="Bearbeiten abbrechen" title="Bearbeiten abbrechen" onClick={cancelDeviceNameEdit}><CloseIcon fontSize="small" /></button></div>
     {assignedDevice.displayName && <button className="fermentation-display-name-reset" type="button" disabled={isUpdatingDisplayName} onClick={resetDeviceName}>Technischen Namen verwenden</button>}
@@ -199,10 +192,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const completeErrorDialogs = Object.entries(props.completeActionErrors ?? {}).map(([requestId, message]) => requestId.startsWith(`${props.brew.id}/`) && <ModalDialog key={requestId} type={DialogType.ERROR} open header="Zugabe konnte nicht bestätigt werden" content={message || 'Bitte erneut versuchen.'} onConfirm={() => props.dismissCompleteError(props.brew.id, requestId.slice(props.brew.id.length + 1))} />);
 
   const latestMeasurementDate = date(latestMeasurement?.measuredAt);
-  const latestMeasurementPrimary = props.brew.state === eBrewState.FERMENTATION
+  const latestMeasurementPrimary = canCreateMeasurement
     ? measurementAge(latestMeasurement?.measuredAt)
     : latestMeasurementDate;
-  const showLatestMeasurementDate = props.brew.state === eBrewState.FERMENTATION && latestMeasurementDate !== '–';
+  const showLatestMeasurementDate = canCreateMeasurement && latestMeasurementDate !== '–';
   const actionItems = (actions: FermentationAction[]) => <ul className="fermentation-action-list">{actions.map(action => <ActionItem key={action.actionId} action={action} requestId={fermentationActionRequestId(props.brew.id, action.actionId)} completing={props.completing} skipping={props.skipping} complete={() => props.complete(props.brew.id, action.actionId)} skip={() => props.skip(props.brew.id, action.actionId)} />)}</ul>;
   const actionGroup = (title: string, actions: FermentationAction[]) => actions.length > 0 && <section className="fermentation-plan-group"><h5>{title}</h5>{actionItems(actions)}</section>;
   const completedActionGroup = completedActions.length > 0 && <section className="fermentation-plan-group fermentation-plan-group-completed"><button type="button" className="fermentation-completed-toggle" aria-expanded={completedActionsOpen} aria-label={`Bereits durchgeführt (${completedActions.length})`} onClick={() => setCompletedActionsOpen(open => !open)}><span className="fermentation-completed-chevron" aria-hidden="true">{completedActionsOpen ? '▾' : '▸'}</span><span>Bereits durchgeführt</span><span className="fermentation-completed-count">{completedActions.length}</span></button>{completedActionsOpen && actionItems(completedActions)}</section>;
@@ -210,15 +203,19 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
       <header className="fermentation-page-header">
         <div><button className="fermentation-back-button" onClick={props.closeMeasurements}>← Fertige Biere</button><h3>Messdaten · {props.brew.name}</h3><p className="fermentation-phase">{brewStateLabel(props.brew.state)}{day ? ` · Gärtag ${day}` : ''}</p></div>
         <div className="fermentation-page-actions">
-          {canStartMaturation && <button type="button" className="fermentation-lifecycle-button" disabled={props.savingLifecycle} onClick={() => setLifecycleTarget(eBrewState.MATURATION)}><HourglassBottomOutlinedIcon fontSize="small" />Reifung starten</button>}
-          {canFinishBrew && <button type="button" className="fermentation-lifecycle-button is-finish" disabled={props.savingLifecycle} onClick={() => setLifecycleTarget(eBrewState.FINISHED)}><CheckCircleOutlineIcon fontSize="small" />Bier fertig</button>}
+          {lifecycleOptions.length > 0 && <select aria-label="Gärphase wechseln" className="fermentation-lifecycle-select" value="" disabled={props.savingLifecycle} onChange={event => {
+            const target = event.target.value as eBrewState;
+            if (props.savingLifecycle || !canTransitionBrew(props.brew.state, target)) return;
+            if (target === eBrewState.FINISHED) setLifecycleTarget(target);
+            else props.transition(transitionFinishedBrew(props.brew, target));
+          }}><option value="" disabled>Gärphase wechseln</option>{lifecycleOptions.map(state => <option key={state} value={state}>{state === eBrewState.FINISHED ? 'Bier fertig' : brewStateLabel(state)}</option>)}</select>}
           <button type="button" className={canCreateMeasurement ? 'fermentation-new-measurement-button' : 'fermentation-lifecycle-button'} disabled={!canCreateMeasurement || props.savingLifecycle} title={canCreateMeasurement ? undefined : 'Messungen können nur während der Gärung erfasst werden.'} onClick={() => setFormOpen(true)}><AddIcon fontSize="small" />Neue Messung</button>
         </div>
       </header>
       {props.lifecycleError && <p className="fermentation-lifecycle-error" role="alert">{props.lifecycleError}</p>}
       {isInitialLoading && <p role="status">Messdaten werden geladen …</p>}{props.error && <p className="fermentation-error" role="alert">Die Messdaten konnten nicht geladen werden.</p>}
       <ManualMeasurementDialogView open={formOpen} beerId={props.brew.id} onClose={() => setFormOpen(false)} brewState={props.brew.state} saving={props.saving} error={props.error} saveMeasurement={props.save} />
-      <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header={lifecycleDialogTitle} content={lifecycleDialogContent} confirmLabel={lifecycleConfirmLabel} showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />
+      <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header="Bier als fertig markieren?" content={lifecycleDialogContent} confirmLabel="Bier fertig" showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />
 
       <section aria-labelledby="current-state-title"><h4 id="current-state-title" className="fermentation-section-title">Aktueller Zustand</h4><div className="fermentation-current-grid">
         <div><span>Biertemperatur</span><strong>{number(readings.beerTemperature, ' °C')}</strong></div><div><span>Außentemperatur</span><strong>{number(readings.ambientTemperature, ' °C')}</strong></div><div><span>Plato</span><strong>{number(readings.plato, ' °P')}</strong></div><div className="fermentation-measurement-runtime"><span>Messung</span><FermentationMeasurementRuntime state={measurementRuntimeState} /></div><div><span>Letzte Messung</span><strong>{latestMeasurementPrimary}</strong>{showLatestMeasurementDate && <small>{latestMeasurementDate}</small>}</div>

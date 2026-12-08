@@ -2,14 +2,38 @@ import {of} from 'rxjs';
 import {toArray} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
-import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
-import {BeerActions} from '../actions/actions';
+import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
+import {ApplicationActions, BeerActions} from '../actions/actions';
 import {beerDataReducer, initialBeerState} from '../reducers/beerReducer';
 
 jest.mock('../repositorys/FermentationRepository', () => ({FermentationRepository: {
-  createMeasurement: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(),
+  createMeasurement: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
 }}));
 const repository = FermentationRepository as jest.Mocked<typeof FermentationRepository>;
+
+it('refreshes only the canonical device list and reports failures', done => {
+  repository.getDevices.mockResolvedValueOnce([{deviceUid: 'sensor'}]).mockRejectedValueOnce(new Error('offline'));
+  refreshFermentationDevicesEpic(of(FermentationActions.refreshDevices())).subscribe((action: any) => {
+    expect(action).toEqual(FermentationActions.refreshDevicesSuccess([{deviceUid: 'sensor'}]));
+    refreshFermentationDevicesEpic(of(FermentationActions.refreshDevices())).subscribe((failure: any) => {
+      expect(failure.type).toBe(ApplicationActions.ActionTypes.OPEN_ERROR_DIALOG);
+      done();
+    });
+  });
+});
+
+it('refreshes the affected brew actions and reports failures', done => {
+  const actions = [{actionId: 'a', sourceType: 'DRY_HOP', status: 'PENDING' as const, due: true}];
+  repository.getActions.mockResolvedValueOnce(actions).mockRejectedValueOnce(new Error('offline'));
+  refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a'))).subscribe((action: any) => {
+    expect(repository.getActions).toHaveBeenCalledWith('brew-a');
+    expect(action).toEqual(FermentationActions.refreshActionsSuccess('brew-a', actions));
+    refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a'))).subscribe((failure: any) => {
+      expect(failure.type).toBe(ApplicationActions.ActionTypes.OPEN_ERROR_DIALOG);
+      done();
+    });
+  });
+});
 
 const gatewayState = (loadedIds: string[] = [], bubbleRange?: '6h' | '24h' | '7d' | 'all') => ({value: {
   fermentationReducer: {

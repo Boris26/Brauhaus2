@@ -89,6 +89,15 @@ describe('beerDataReducer finished brews', () => {
         expect(state.finishedBrews?.[0]).toMatchObject({id: 'ABC', state: eBrewState.MATURATION});
     });
 
+    it('keeps the previous canonical status after a failed phase change', () => {
+        const pending = beerDataReducer({...initialBeerState, finishedBrews: [brew]}, BeerActions.updateActiveBeer({...brew, state: eBrewState.COLD_CRASH}));
+        expect(pending.finishedBrews).toEqual([brew]);
+        const failed = beerDataReducer(pending, BeerActions.updateFinishedBrewFailure('ABC', 'HTTP 500'));
+        expect(failed.finishedBrews).toEqual([brew]);
+        expect(failed.finishedBrewUpdateErrors?.ABC).toBe('HTTP 500');
+        expect(failed.savingFinishedBrewIds).toEqual([]);
+    });
+
     it('does not append an update response with another id', () => {
         const pending = beerDataReducer({...initialBeerState, finishedBrews: [brew]}, BeerActions.updateActiveBeer(brew));
         const state = beerDataReducer(pending, BeerActions.updateFinishedBrewSuccess({...brew, id: 'NEW'}, 'ABC'));

@@ -249,7 +249,7 @@ Braumeister publishes `brew-recovery-state-changed` on the already shared defaul
 
 ## Fermentation lifecycle/action boundary
 
-The three-state finished-brew lifecycle and fermentation recipe-action evaluation belong to BeerDataStore, not PI control. Temperature remains a measurement and `TEMPERATURE_THRESHOLD` is not part of action v1. Existing controller Web Push must not be duplicated; cross-service delivery of BeerDataStore-owned `recipe action due` and `contact time ended` notifications is **Needs verification**.
+The finished-brew lifecycle and fermentation recipe-action evaluation belong to BeerDataStore, not PI control. Temperature remains a measurement and `TEMPERATURE_THRESHOLD` is not part of action v1. Existing controller Web Push must not be duplicated; cross-service delivery of BeerDataStore-owned `recipe action due` and `contact time ended` notifications is **Needs verification**.
 
 ## Coordinated water lifecycle corrections
 

@@ -59,7 +59,7 @@ Runtime status is normalized into process state, current step, temperature, hard
 
 Fields: `id`, `name`, `startDate`, nullable timezone-bearing `fermentationStartedAt`, optional `fermentationActions`, optional `endDate`, `liters`, `originalwort`, nullable `residual_extract`, `note`, `active`, optional `beer_id`, `state`, optional `brewValues`. `startDate` is historical/calendar metadata and is never an automatic substitute for `fermentationStartedAt`.
 
-`state` values are `WAITING_FOR_FERMENTATION`, `FERMENTATION`, `MATURATION`, and `FINISHED`. `WAITING_FOR_FERMENTATION` means that brewing is complete but fermentation has not actually started. `FERMENTATION` covers the complete time in the fermentation vessel; additions are recipe actions, not global states.
+`state` values are `WAITING_FOR_FERMENTATION`, `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, `MATURATION`, and `FINISHED`. Waiting precedes the explicit fermentation start. The four fermentation phases can be revisited or skipped manually; `FINISHED` is terminal. Additions remain separate recipe actions.
 
 ## Ingredients
 

@@ -42,6 +42,11 @@ const makeBrew = (id: string, beerId: string | undefined, state: eBrewState, lit
 });
 
 describe('dashboard calculations', () => {
+  it('includes optional fermentation phases in active rows and KPIs', () => {
+    const brews = [makeBrew('a', 'b', eBrewState.DIACETYL_REST, 10), makeBrew('b', 'b', eBrewState.COLD_CRASH, 10)];
+    expect(calculateDashboardKpis([], brews)).toMatchObject({activeBeerCount: 2, fermentationCount: 2, maturationCount: 0});
+    expect(buildActiveBrewRows(brews).map(row => row.stateLabel)).toEqual(['Diacetylrast', 'Cold Crash']);
+  });
   it('calculates recipe, brew, liter and status KPIs without NaN', () => {
     const result = calculateDashboardKpis([makeBeer('b1', 'Pils')], [
       makeBrew('f1', 'b1', eBrewState.FERMENTATION, 20),

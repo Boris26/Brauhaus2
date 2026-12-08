@@ -45,6 +45,17 @@ describe('FinishedBrewsTable measurement action', () => {
     expect(screen.queryByLabelText('Aktives Bier')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Messung für Test IPA erfassen'})).not.toBeInTheDocument();
   });
+
+  it.each([[eBrewState.DIACETYL_REST, 'Diacetylrast'], [eBrewState.COLD_CRASH, 'Cold Crash']])('shows %s as an active brew with measurement action', (state, label) => {
+    render(<FinishedBrewsTable {...props} brews={[{...brew, state}]} />);
+    expect(screen.getByText(label)).toHaveClass('is-active');
+    expect(screen.getByRole('button', {name: 'Messung für Test IPA erfassen'})).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Nur aktive anzeigen'));
+    expect(screen.getByText(label)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Nur aktive anzeigen'));
+    fireEvent.click(screen.getByLabelText('Aktive ausfiltern'));
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
 });
 
 it('sends the visible report filters, blocks duplicate clicks and supports a retry after failure', () => {

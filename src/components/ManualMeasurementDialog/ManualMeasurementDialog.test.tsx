@@ -38,6 +38,13 @@ describe('ManualMeasurementDialog', () => {
     expect(props.saveMeasurement).toHaveBeenCalledWith(expect.objectContaining({finishedBeerId: 'brew-1', beerTemperatureC: 18.4, ambientTemperatureC: 16.2, plato: 5.1, note: 'Kontrollmessung'}));
   });
 
+  it.each([eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('saves measurements in %s', brewState => {
+    render(<ManualMeasurementDialogView {...props} brewState={brewState} />);
+    fireEvent.change(screen.getByLabelText('Plato °P'), {target: {value: '5.1'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
+    expect(props.saveMeasurement).toHaveBeenCalledWith(expect.objectContaining({finishedBeerId: 'brew-1', plato: 5.1}));
+  });
+
   it('keeps the cancel action unchanged', () => {
     render(<ManualMeasurementDialogView {...props} />);
     fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));

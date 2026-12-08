@@ -5,11 +5,15 @@ export class FermentationRepository extends BaseRepository {
   static async getDetails(finishedBeerId: string): Promise<FermentationDetails> {
     const id = encodeURIComponent(finishedBeerId);
     const [actions, measurements, devices] = await Promise.all([
-      this.get<FermentationActionDTO[]>(`fermentation/beers/${id}/recipe-actions`),
+      this.getActions(finishedBeerId),
       this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${id}/measurements`),
       this.getDevices(),
     ]);
-    return {actions: actions.map(mapFermentationAction), measurements: measurements.map(mapFermentationMeasurement), devices};
+    return {actions, measurements: measurements.map(mapFermentationMeasurement), devices};
+  }
+  static async getActions(finishedBeerId: string): Promise<FermentationAction[]> {
+    const actions = await this.get<FermentationActionDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/recipe-actions`);
+    return actions.map(mapFermentationAction);
   }
   static async getDevices(): Promise<FermentationDevice[]> {
     const devices = await this.get<FermentationDeviceDTO[]>('fermentation/devices');

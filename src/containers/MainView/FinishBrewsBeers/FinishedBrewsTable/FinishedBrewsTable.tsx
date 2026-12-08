@@ -13,7 +13,7 @@ import SimpleBar from 'simplebar-react';
 import './FinishedBrewsTable.css';
 import {FinishedBrew, FinishedBrewCreatePayload} from "../../../../model/FinishedBrew";
 import isNil from "lodash/isNil";
-import { eBrewState, BrewStateGerman, brewStateLabel } from '../../../../enums/eBrewState';
+import { eBrewState, BrewStateGerman, brewStateLabel, isActiveFermentation } from '../../../../enums/eBrewState';
 import {createFinishedBrewId} from '../../../../utils/finishedBrewCreateId';
 import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalDialog';
 import ManualMeasurementDialog from '../../../../components/ManualMeasurementDialog/ManualMeasurementDialog';
@@ -272,7 +272,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                     <div className="finished-brews-row-actions app-table-actions">
                         <button className="app-table-action app-table-action--danger" onClick={() => this.handleDelete(brewId)} title="Löschen" aria-label="Löschen"><DeleteOutlineIcon sx={{fontSize: 22}} /></button>
                         <button className="app-table-action" onClick={() => this.props.openMeasurements(brewId)} title="Details" aria-label={`Details für ${brew.name}`}><VisibilityIcon sx={{fontSize: 22}} /></button>
-                        {brew.state === eBrewState.FERMENTATION && <button className="app-table-action" onClick={() => this.setState({measurementBeerId: brewId})} title="Messung erfassen" aria-label={`Messung für ${brew.name} erfassen`}><ScienceOutlinedIcon sx={{fontSize: 22}} /></button>}
+                        {isActiveFermentation(brew.state) && <button className="app-table-action" onClick={() => this.setState({measurementBeerId: brewId})} title="Messung erfassen" aria-label={`Messung für ${brew.name} erfassen`}><ScienceOutlinedIcon sx={{fontSize: 22}} /></button>}
                     </div>
                 </TableCell>
             </TableRow>

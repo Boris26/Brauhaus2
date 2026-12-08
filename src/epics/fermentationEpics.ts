@@ -6,7 +6,7 @@ import {FermentationRepository} from '../repositorys/FermentationRepository';
 import {FermentationGatewayWebSocketController, FermentationGatewayMessage} from '../utils/FermentationGatewayWebSocketController';
 import {RootState} from '../reducers/rootReducer';
 import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from '../model/Fermentation';
-import {BeerActions} from '../actions/actions';
+import {ApplicationActions, BeerActions} from '../actions/actions';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
 
@@ -19,6 +19,25 @@ export const loadFermentationEpic = (action$: any) => action$.pipe(
       catchError(error => of(FermentationActions.loadFailure(action.payload.brewId, error.message)))
     )
   )))
+);
+
+export const refreshFermentationDevicesEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.REFRESH_DEVICES),
+  switchMap(() => from(FermentationRepository.getDevices()).pipe(
+    map(devices => FermentationActions.refreshDevicesSuccess(devices)),
+    catchError(() => of(ApplicationActions.openErrorDialog(true, 'Sensorstatus nicht verfügbar', 'Die Sensorzuordnungen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.')))
+  )),
+);
+
+export const refreshFermentationActionsEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.REFRESH_ACTIONS),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(switchMap((action: any) =>
+    from(FermentationRepository.getActions(action.payload.brewId)).pipe(
+      map(actions => FermentationActions.refreshActionsSuccess(action.payload.brewId, actions)),
+      catchError(() => of(ApplicationActions.openErrorDialog(true, 'Gärungsaktionen nicht verfügbar', 'Die Gärungsaktionen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.')))
+    )
+  ))),
 );
 
 export const createMeasurementEpic = (action$: any) => action$.pipe(
@@ -179,4 +198,4 @@ export const loadBubbleActivityEpic = (action$: any) => action$.pipe(
   })))
 );
 
-export const fermentationEpics = [loadFermentationEpic, createMeasurementEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];
+export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];

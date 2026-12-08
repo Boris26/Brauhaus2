@@ -2,6 +2,20 @@ import {FermentationActions} from '../actions/fermentation.actions';
 import {fermentationReducer, initialFermentationState} from './fermentationReducer';
 
 describe('fermentationReducer', () => {
+  it('refreshes devices across cached brews without replacing measurement or action histories', () => {
+    const details = {measurements: [], actions: [], devices: []};
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('b', details));
+    const devices = [{deviceUid: 'sensor', deviceName: 'Frei', activeAssignment: null}];
+    const refreshed = fermentationReducer(loaded, FermentationActions.refreshDevicesSuccess(devices));
+    expect(refreshed.byBrewId.b.devices).toBe(devices);
+    expect(refreshed.byBrewId.b.measurements).toBe(details.measurements);
+    expect(refreshed.byBrewId.b.actions).toBe(details.actions);
+    const actions = [{actionId: 'a', sourceType: 'DRY_HOP', status: 'PENDING' as const, due: true}];
+    const withActions = fermentationReducer(refreshed, FermentationActions.refreshActionsSuccess('b', actions));
+    expect(withActions.byBrewId.b.actions).toBe(actions);
+    expect(withActions.byBrewId.b.measurements).toBe(details.measurements);
+    expect(withActions.byBrewId.b.devices).toBe(devices);
+  });
   it('tracks display-name saving and errors per device without changing canonical details', () => {
     const requesting = fermentationReducer(initialFermentationState, FermentationActions.updateDeviceDisplayName('sensor-a', 'brew', 'Garage'));
     expect(requesting.updatingDeviceDisplayNameIds).toEqual(['sensor-a']);

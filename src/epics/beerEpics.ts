@@ -11,6 +11,9 @@ import {FinishedBrew} from "../model/FinishedBrew";
 import {FinishedBeerRepository} from "../repositorys/FinishedBeerRepository";
 import {getRecipeImportErrorMessage} from '../utils/recipeImport';
 import {lifecycleErrorMessage} from '../utils/brewLifecycle';
+import {eBrewState, isActiveFermentation} from '../enums/eBrewState';
+import {FermentationActions} from '../actions/fermentation.actions';
+import {RootState} from '../reducers/rootReducer';
 
 /**
  * Epic to handle the GET_BEERS action.
@@ -94,20 +97,32 @@ export const deleteFinishedBeerEpic = (action$: any) =>
     ))
   );
 
-export const updateFinishedBeerEpic = (action$: any) =>
+export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}) =>
   action$.pipe(
     ofType(BeerActions.ActionTypes.UPDATE_ACTIVE_BEER),
     groupBy((action: any) => action.payload.beer.id),
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
-      exhaustMap((action: any) =>
-        from(FinishedBeerRepository.updateFinishedBeer(action.payload.beer)).pipe(
-          map((beer) => BeerActions.updateFinishedBrewSuccess({...action.payload.beer, ...beer}, action.payload.beer.id)),
+      exhaustMap((action: any) => {
+        const previous = state$?.value.beerDataReducer.finishedBrews?.find(brew => brew.id === action.payload.beer.id);
+        return from(FinishedBeerRepository.updateFinishedBeer(action.payload.beer)).pipe(
+          mergeMap((beer) => {
+            if (!beer || beer.id !== action.payload.beer.id || !Object.values(eBrewState).includes(beer.state)) {
+              throw new Error('Die Update-Antwort enthält keinen gültigen Sudstatus.');
+            }
+            const success = BeerActions.updateFinishedBrewSuccess(beer, action.payload.beer.id);
+            const needsDeviceRefresh = previous && beer.id === previous.id
+              && isActiveFermentation(previous.state) !== isActiveFermentation(beer.state)
+              && Object.keys(state$?.value.fermentationReducer.byBrewId ?? {}).length > 0;
+            const refreshActions = needsDeviceRefresh && state$?.value.fermentationReducer.byBrewId[previous.id];
+            return of(success, ...(needsDeviceRefresh ? [FermentationActions.refreshDevices()] : []),
+              ...(refreshActions ? [FermentationActions.refreshActions(previous.id)] : []));
+          }),
           catchError((aError: Error) => from([
               BeerActions.updateFinishedBrewFailure(action.payload.beer.id, lifecycleErrorMessage(aError)),
               ApplicationActions.openErrorDialog(true, "Statuswechsel nicht möglich", lifecycleErrorMessage(aError))
           ]))
-        )
-      )
+        );
+      })
     ))
   )
 ;

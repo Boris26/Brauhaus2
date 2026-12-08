@@ -18,6 +18,14 @@ export const fermentationReducer = (state = initialFermentationState, action: an
     case FermentationActionTypes.LOAD: return {...state, loadingIds: add(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: ''}};
     case FermentationActionTypes.LOAD_SUCCESS: return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: p.details}};
     case FermentationActionTypes.LOAD_FAILURE: return {...state, loadingIds: remove(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
+    case FermentationActionTypes.REFRESH_DEVICES_SUCCESS: {
+      const byBrewId = Object.fromEntries(Object.entries(state.byBrewId).map(([id, details]) => [id, {...details, devices: p.devices}]));
+      return Object.keys(byBrewId).length ? {...state, byBrewId} : state;
+    }
+    case FermentationActionTypes.REFRESH_ACTIONS_SUCCESS: {
+      const details = state.byBrewId[p.brewId];
+      return details ? {...state, byBrewId: {...state.byBrewId, [p.brewId]: {...details, actions: p.actions}}} : state;
+    }
     case FermentationActionTypes.CREATE_MEASUREMENT: return {...state, savingMeasurementIds: add(state.savingMeasurementIds, p.measurement.finishedBeerId), errors: {...state.errors, [p.measurement.finishedBeerId]: ''}};
     case FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS: {
       const details = state.byBrewId[p.brewId];

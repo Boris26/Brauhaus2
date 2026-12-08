@@ -45,27 +45,29 @@ const base: any = {
 };
 
 describe('measurement dashboard brew lifecycle controls', () => {
-  it('offers maturation and finish during fermentation and confirms maturation', () => {
+  it('offers the other phases and switches directly to maturation', () => {
     const transition = jest.fn();
     render(<FinishedBrewDetailsView {...base} transition={transition} />);
 
-    fireEvent.click(screen.getByRole('button', {name: 'Reifung starten'}));
-    expect(screen.getByText('Reifung starten?')).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Reifung starten'}));
+    const select = screen.getByRole('combobox', {name: 'Gärphase wechseln'});
+    expect(within(select).queryByRole('option', {name: 'Gärung'})).not.toBeInTheDocument();
+    expect(within(select).getByRole('option', {name: 'Diacetylrast'})).toBeInTheDocument();
+    expect(within(select).getByRole('option', {name: 'Cold Crash'})).toBeInTheDocument();
+    fireEvent.change(select, {target: {value: eBrewState.MATURATION}});
 
     expect(transition).toHaveBeenCalledWith(expect.objectContaining({
       id: 'brew-1',
       state: eBrewState.MATURATION,
       active: true,
     }));
-    expect(screen.getByRole('button', {name: 'Bier fertig'})).toBeInTheDocument();
+    expect(within(select).getByRole('option', {name: 'Bier fertig'})).toBeInTheDocument();
   });
 
   it('allows direct finish from fermentation and applies the finished invariant', () => {
     const transition = jest.fn();
     render(<FinishedBrewDetailsView {...base} transition={transition} />);
 
-    fireEvent.click(screen.getByRole('button', {name: 'Bier fertig'}));
+    fireEvent.change(screen.getByRole('combobox', {name: 'Gärphase wechseln'}), {target: {value: eBrewState.FINISHED}});
     expect(screen.getByText(/Reifung übersprungen/)).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Bier fertig'}));
 
@@ -77,22 +79,34 @@ describe('measurement dashboard brew lifecycle controls', () => {
     }));
   });
 
-  it('offers only finish in maturation and no lifecycle action after finish', () => {
+  it('offers backward transitions in maturation and no lifecycle action after finish', () => {
     const {rerender} = render(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} />);
 
-    expect(screen.queryByRole('button', {name: 'Reifung starten'})).not.toBeInTheDocument();
-    expect(screen.getByRole('button', {name: 'Bier fertig'})).toBeInTheDocument();
+    const select = screen.getByRole('combobox', {name: 'Gärphase wechseln'});
+    expect(within(select).queryByRole('option', {name: 'Reifung'})).not.toBeInTheDocument();
+    expect(within(select).getByRole('option', {name: 'Gärung'})).toBeInTheDocument();
+    expect(within(select).getByRole('option', {name: 'Bier fertig'})).toBeInTheDocument();
 
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.FINISHED, active: false}} />);
-    expect(screen.queryByRole('button', {name: 'Reifung starten'})).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', {name: 'Bier fertig'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', {name: 'Gärphase wechseln'})).not.toBeInTheDocument();
   });
 
   it('locks lifecycle and measurement actions while a status change is being saved', () => {
     render(<FinishedBrewDetailsView {...base} savingLifecycle />);
 
-    expect(screen.getByRole('button', {name: 'Reifung starten'})).toBeDisabled();
-    expect(screen.getByRole('button', {name: 'Bier fertig'})).toBeDisabled();
+    expect(screen.getByRole('combobox', {name: 'Gärphase wechseln'})).toBeDisabled();
     expect(screen.getByRole('button', {name: 'Neue Messung'})).toBeDisabled();
+  });
+
+  it.each([
+    [eBrewState.FERMENTATION, eBrewState.COLD_CRASH],
+    [eBrewState.COLD_CRASH, eBrewState.DIACETYL_REST],
+    [eBrewState.MATURATION, eBrewState.FERMENTATION],
+    [eBrewState.DIACETYL_REST, eBrewState.FERMENTATION],
+  ])('switches from %s to %s', (from, to) => {
+    const transition = jest.fn();
+    render(<FinishedBrewDetailsView {...base} brew={{...brew, state: from}} transition={transition} />);
+    fireEvent.change(screen.getByRole('combobox', {name: 'Gärphase wechseln'}), {target: {value: to}});
+    expect(transition).toHaveBeenCalledWith(expect.objectContaining({state: to}));
   });
 });

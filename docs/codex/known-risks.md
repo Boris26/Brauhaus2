@@ -39,7 +39,7 @@ Resolved items that should not be reopened without new evidence: `/Available/`, 
 
 - Production now sends the additive `WAITING_FOR_FERMENTATION` state and embedded `fermentationActions` create snapshot. Acceptance/persistence of the exact extended create DTO by the deployed BeerDataStore is **Needs verification**.
 
-- BeerDataStore validation for the three-state lifecycle, HTTP 409 `INVALID_FINISHED_BEER_TRANSITION`, and atomic completion timestamps is **Needs verification**. The UI never treats its transition projection as authoritative.
+- The extended lifecycle and phase-history contract is present in the supplied local BeerDataStore worktree, but rollout to the deployed backend is **Needs verification**. Older backends reject new phases and reverse transitions. The UI never treats its transition projection as authoritative.
 - Recipe action fields are additive and optional for legacy compatibility. Backend persistence and runtime action materialization are **Needs verification**; the UI deliberately does not reinterpret legacy dry-hop `additionTime`.
 - `TIME_OFFSET` uses `FinishedBrew.fermentationStartedAt` as its only fermentation epoch; `startDate` is never a fallback. The browser sets a timezone-bearing ISO instant only when the production workflow first creates the concrete brew. BeerDataStore persistence and calculation remain **Needs verification**.
 - This repository keys aggregate runtime state and measurements by `FinishedBrew.id`. The BeerDataStore `RecipeActionRuntime` foreign key and unique constraint could not be inspected here; it must be verified as semantically `(finished_beer_id, recipe_action_id)`, never `(recipe beer_id, recipe_action_id)`.

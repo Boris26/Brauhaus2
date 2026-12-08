@@ -1,7 +1,9 @@
-import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationGatewaySensorStatus, FermentationMeasurement, FermentationMeasurementRuntimeState} from '../model/Fermentation';
+import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationDevice, FermentationGatewaySensorStatus, FermentationMeasurement, FermentationMeasurementRuntimeState} from '../model/Fermentation';
 
 export enum FermentationActionTypes {
   LOAD = 'Fermentation.LOAD', LOAD_SUCCESS = 'Fermentation.LOAD_SUCCESS', LOAD_FAILURE = 'Fermentation.LOAD_FAILURE',
+  REFRESH_DEVICES = 'Fermentation.REFRESH_DEVICES', REFRESH_DEVICES_SUCCESS = 'Fermentation.REFRESH_DEVICES_SUCCESS',
+  REFRESH_ACTIONS = 'Fermentation.REFRESH_ACTIONS', REFRESH_ACTIONS_SUCCESS = 'Fermentation.REFRESH_ACTIONS_SUCCESS',
   CREATE_MEASUREMENT = 'Fermentation.CREATE_MEASUREMENT', CREATE_MEASUREMENT_SUCCESS = 'Fermentation.CREATE_MEASUREMENT_SUCCESS', CREATE_MEASUREMENT_FAILURE = 'Fermentation.CREATE_MEASUREMENT_FAILURE',
   COMPLETE_ACTION = 'Fermentation.COMPLETE_ACTION', COMPLETE_ACTION_SUCCESS = 'Fermentation.COMPLETE_ACTION_SUCCESS', COMPLETE_ACTION_FAILURE = 'Fermentation.COMPLETE_ACTION_FAILURE',
   DISMISS_COMPLETE_ACTION_ERROR = 'Fermentation.DISMISS_COMPLETE_ACTION_ERROR',
@@ -18,6 +20,10 @@ export const FermentationActions = {
   load: (brewId: string) => ({type: FermentationActionTypes.LOAD, payload: {brewId}}),
   loadSuccess: (brewId: string, details: FermentationDetails) => ({type: FermentationActionTypes.LOAD_SUCCESS, payload: {brewId, details}}),
   loadFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.LOAD_FAILURE, payload: {brewId, error}}),
+  refreshDevices: () => ({type: FermentationActionTypes.REFRESH_DEVICES}),
+  refreshDevicesSuccess: (devices: FermentationDevice[]) => ({type: FermentationActionTypes.REFRESH_DEVICES_SUCCESS, payload: {devices}}),
+  refreshActions: (brewId: string) => ({type: FermentationActionTypes.REFRESH_ACTIONS, payload: {brewId}}),
+  refreshActionsSuccess: (brewId: string, actions: FermentationAction[]) => ({type: FermentationActionTypes.REFRESH_ACTIONS_SUCCESS, payload: {brewId, actions}}),
   createMeasurement: (measurement: CreateFermentationMeasurement) => ({type: FermentationActionTypes.CREATE_MEASUREMENT, payload: {measurement}}),
   createMeasurementSuccess: (brewId: string, measurement: FermentationMeasurement) => ({type: FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS, payload: {brewId, measurement}}),
   createMeasurementFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.CREATE_MEASUREMENT_FAILURE, payload: {brewId, error}}),

@@ -237,6 +237,16 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.queryByRole('button', {name: 'Sensor zuweisen'})).not.toBeInTheDocument();
   });
 
+  it.each([eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('allows manual measurement and sensor assignment in %s', state => {
+    const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'free', deviceName: 'Frei', activeAssignment: null}]};
+    const assign = jest.fn();
+    render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} details={details} assign={assign} />);
+    expect(screen.getByRole('button', {name: 'Neue Messung'})).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Sensor auswählen'), {target: {value: 'free'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Sensor zuweisen'}));
+    expect(assign).toHaveBeenCalledWith('free', 'brew-1');
+  });
+
   it('reports when no free sensor is available and preserves request-specific errors', () => {
     const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'other', deviceName: 'Belegt', activeAssignment: {beerId: 'brew-2'}}]};
     render(<FinishedBrewDetailsView {...base} details={details} assignmentError="HTTP 409" />);
@@ -254,6 +264,8 @@ describe('fermentation measurement dashboard', () => {
 
   it.each([
     [eBrewState.FERMENTATION, '6h', '6 h'],
+    [eBrewState.DIACETYL_REST, '6h', '6 h'],
+    [eBrewState.COLD_CRASH, '6h', '6 h'],
     [eBrewState.MATURATION, 'all', 'Alles'],
     [eBrewState.FINISHED, 'all', 'Alles'],
   ])('initializes both chart ranges for %s', (state, range, label) => {
@@ -262,6 +274,18 @@ describe('fermentation measurement dashboard', () => {
 
     expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
     expect(screen.getAllByRole('button', {name: label}).every(button => button.getAttribute('aria-pressed') === 'true')).toBe(true);
+  });
+
+  it('preserves the mounted chart and selected range on phase changes', () => {
+    const loadBubbleActivity = jest.fn();
+    const details: any = {measurements: [{id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}], actions: [], devices: []};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} loadBubbleActivity={loadBubbleActivity} />);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).getByText('7 Tage'));
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} loadBubbleActivity={loadBubbleActivity} />);
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
+    expect(within(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(1);
   });
 
   it('keeps existing bubble activity mounted while loading another range', () => {
