@@ -1,6 +1,6 @@
 import {ofType} from 'redux-observable';
 import {EMPTY, from, Observable, of} from 'rxjs';
-import {catchError, exhaustMap, groupBy, map, mergeMap, switchMap} from 'rxjs/operators';
+import {catchError, exhaustMap, filter, groupBy, map, mergeMap, switchMap, take, takeUntil} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
 import {FermentationGatewayWebSocketController, FermentationGatewayMessage} from '../utils/FermentationGatewayWebSocketController';
@@ -48,15 +48,22 @@ export const refreshFermentationDevicesEpic = (action$: any) => action$.pipe(
   )),
 );
 
-export const refreshFermentationActionsEpic = (action$: any) => action$.pipe(
+export const refreshFermentationActionsEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.REFRESH_ACTIONS),
   groupBy((action: any) => action.payload.brewId),
-  mergeMap((group$: any) => group$.pipe(switchMap((action: any) =>
-    from(FermentationRepository.getActions(action.payload.brewId)).pipe(
-      map(actions => FermentationActions.refreshActionsSuccess(action.payload.brewId, actions)),
-      catchError(() => of(ApplicationActions.openErrorDialog(true, 'Gärungsaktionen nicht verfügbar', 'Die Gärungsaktionen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.')))
-    )
-  ))),
+  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => {
+    const {brewId, background} = action.payload;
+    const forBrew = filter((event: any) => event.payload.brewId === brewId);
+    // An invalidation during the aggregate read must be applied after its snapshot.
+    const ready$ = state$.value.fermentationReducer.loadingIds.includes(brewId)
+      ? action$.pipe(ofType(FermentationActionTypes.LOAD_SUCCESS, FermentationActionTypes.LOAD_FAILURE), forBrew, take(1))
+      : of(null);
+    return ready$.pipe(switchMap(() => from(FermentationRepository.getActions(brewId)).pipe(
+      map(actions => FermentationActions.refreshActionsSuccess(brewId, actions)),
+      takeUntil(action$.pipe(ofType(FermentationActionTypes.LOAD), forBrew)),
+      catchError(() => background ? EMPTY : of(ApplicationActions.openErrorDialog(true, 'Gärungsaktionen nicht verfügbar', 'Die Gärungsaktionen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.'))),
+    )));
+  }))),
 );
 
 export const createMeasurementEpic = (action$: any) => action$.pipe(
@@ -192,14 +199,22 @@ export const refreshFermentationAfterGatewayStatusEpic = (action$: any, _state$:
 );
 
 /** Translate gateway invalidations into targeted REST reloads; socket payloads never replace canonical data. */
-export const refreshFermentationAfterGatewayDataEpic = (action$: any, _state$: {value: RootState}) => action$.pipe(
-  ofType(FermentationActionTypes.GATEWAY_DATA_CHANGED),
+export const refreshFermentationAfterGatewayDataEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
+  ofType(FermentationActionTypes.GATEWAY_DATA_CHANGED, FermentationActionTypes.GATEWAY_CONNECTION_CHANGED),
   mergeMap((action: any) => {
-    const {change} = action.payload;
-    const actions: any[] = [];
-    if (change === 'STATE') actions.push(BeerActions.getFinishedBeers(true));
-    // Legacy invalidations are intentionally not translated into full-history reads.
-    return actions.length ? of(...actions) : EMPTY;
+    const {byBrewId, loadingIds} = state$.value.fermentationReducer;
+    if (action.type === FermentationActionTypes.GATEWAY_CONNECTION_CHANGED) {
+      if (!action.payload.connected) return EMPTY;
+      const brewIds = new Set([...Object.keys(byBrewId), ...loadingIds]);
+      return of(...Array.from(brewIds, brewId => FermentationActions.refreshActions(brewId, true)));
+    }
+    const {beerId, change} = action.payload;
+    if (change === 'STATE') return of(BeerActions.getFinishedBeers(true));
+    if (change === 'RECIPE_ACTIONS' && (Object.prototype.hasOwnProperty.call(byBrewId, beerId) || loadingIds.includes(beerId))) {
+      return of(FermentationActions.refreshActions(beerId, true));
+    }
+    // Legacy measurement invalidations do not trigger full-history reads.
+    return EMPTY;
   }),
 );
 

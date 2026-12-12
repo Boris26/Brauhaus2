@@ -11,6 +11,7 @@ interface ArrowItem<Id extends string> {
   tone?: ArrowTone;
   dashed?: boolean;
   showStatus?: boolean;
+  statusTooltip?: string;
   summary?: string;
   value?: string;
 }
@@ -58,7 +59,7 @@ export default function ProcessArrowBar<Id extends string>({label, items, compac
       const outline = `M ${inset},${inset} H ${shoulder} L ${arrowWidth - inset},${height / 2} ${shoulder},${bottom} H ${inset}${firstInRow ? '' : ` L ${inset + depth},${height / 2}`} Z`;
       const title = [item.label, item.value].filter(Boolean).join(' · ');
       const accessibleLabel = [title, item.status, item.summary].filter(Boolean).join(' · ');
-      return <button key={item.id} type="button" aria-haspopup="dialog" aria-label={accessibleLabel} title={item.showStatus ? accessibleLabel : title}
+      return <button key={item.id} type="button" aria-haspopup="dialog" aria-label={accessibleLabel} title={item.statusTooltip ?? (item.showStatus ? accessibleLabel : title)}
         className={`process-arrow is-${item.tone ?? 'neutral'}${firstInRow ? ' is-row-start' : ''}${item.dashed ? ' is-dashed' : ''}`}
         onClick={() => onSelect(item.id)}>
         <svg className="process-arrow__shape" aria-hidden="true" focusable="false" viewBox={`0 0 ${arrowWidth} ${height}`} preserveAspectRatio="none">

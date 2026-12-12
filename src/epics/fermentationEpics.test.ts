@@ -58,10 +58,10 @@ it('refreshes only the canonical device list and reports failures', done => {
 it('refreshes the affected brew actions and reports failures', done => {
   const actions = [{actionId: 'a', sourceType: 'DRY_HOP', status: 'PENDING' as const, due: true}];
   repository.getActions.mockResolvedValueOnce(actions).mockRejectedValueOnce(new Error('offline'));
-  refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a'))).subscribe((action: any) => {
+  refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a')), gatewayState(['brew-a'])).subscribe((action: any) => {
     expect(repository.getActions).toHaveBeenCalledWith('brew-a');
     expect(action).toEqual(FermentationActions.refreshActionsSuccess('brew-a', actions));
-    refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a'))).subscribe((failure: any) => {
+    refreshFermentationActionsEpic(of(FermentationActions.refreshActions('brew-a')), gatewayState(['brew-a'])).subscribe((failure: any) => {
       expect(failure.type).toBe(ApplicationActions.ActionTypes.OPEN_ERROR_DIALOG);
       done();
     });
@@ -70,6 +70,7 @@ it('refreshes the affected brew actions and reports failures', done => {
 
 const gatewayState = (loadedIds: string[] = [], bubbleRange?: '6h' | '24h' | '7d' | 'all') => ({value: {
   fermentationReducer: {
+    loadingIds: [],
     byBrewId: Object.fromEntries(loadedIds.map(id => [id, {measurements: [], actions: [], devices: []}])),
     bubbleActivityByBrewId: bubbleRange ? {'brew-a': {activity: [], loading: false, selectedRange: bubbleRange}} : {},
   },
@@ -223,6 +224,44 @@ it('refreshes finished beers but not unrelated fermentation details for unloaded
     expect(actions).toEqual([BeerActions.getFinishedBeers(true)]);
     done();
   });
+});
+
+it('refreshes only the canonical actions of the brew named by a recipe-action invalidation', async () => {
+  const state = gatewayState(['brew-a', 'brew-b']);
+  const events = of(
+    gatewayMessageAction({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-b', change: 'RECIPE_ACTIONS'}),
+    FermentationActions.gatewayDataChanged('unloaded', 'RECIPE_ACTIONS'),
+  );
+  repository.getActions.mockClear().mockResolvedValueOnce([]);
+  const refreshes = await firstValueFrom<ReturnType<typeof FermentationActions.refreshActions>[]>(
+    refreshFermentationAfterGatewayDataEpic(events, state).pipe(toArray()),
+  );
+  expect(refreshes).toEqual([FermentationActions.refreshActions('brew-b', true)]);
+  const result = await firstValueFrom(refreshFermentationActionsEpic(of(...refreshes), state));
+  expect(result).toEqual(FermentationActions.refreshActionsSuccess('brew-b', []));
+  expect(repository.getActions.mock.calls).toEqual([['brew-b']]);
+});
+
+it('synchronizes actions for each loaded brew after the socket reconnects', async () => {
+  const state = gatewayState(['brew-a', 'brew-b']);
+  const events = of(FermentationActions.gatewayConnectionChanged(false), FermentationActions.gatewayConnectionChanged(true));
+  expect(await firstValueFrom(refreshFermentationAfterGatewayDataEpic(events, state).pipe(toArray()))).toEqual([
+    FermentationActions.refreshActions('brew-a', true), FermentationActions.refreshActions('brew-b', true),
+  ]);
+});
+
+it('waits for the aggregate snapshot before refreshing actions invalidated during its load', async () => {
+  const state = gatewayState();
+  state.value.fermentationReducer.loadingIds = ['brew-a'];
+  const events = new Subject<any>();
+  repository.getActions.mockClear().mockResolvedValueOnce([]);
+  const result = firstValueFrom(refreshFermentationActionsEpic(events, state));
+  events.next(FermentationActions.refreshActions('brew-a', true));
+  events.next(FermentationActions.loadSuccess('brew-b', {actions: [], measurements: [], devices: []}));
+  expect(repository.getActions).not.toHaveBeenCalled();
+  events.next(FermentationActions.loadSuccess('brew-a', {actions: [], measurements: [], devices: []}));
+  expect(await result).toEqual(FermentationActions.refreshActionsSuccess('brew-a', []));
+  expect(repository.getActions.mock.calls).toEqual([['brew-a']]);
 });
 
 it('does not translate legacy data invalidations into full-history reads', done => {

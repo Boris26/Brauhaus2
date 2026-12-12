@@ -3,6 +3,7 @@ import {Button} from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import EventNoteIcon from '@mui/icons-material/EventNote';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 import SkipNextIcon from '@mui/icons-material/SkipNext';
 import AppDialog, {DialogCancelButton} from '../../../../components/AppDialog/AppDialog';
 import ProcessArrowBar from '../../../../components/ProcessArrowBar/ProcessArrowBar';
@@ -25,10 +26,10 @@ interface Props {
 }
 
 const actionAppearance = {
-  completed: {tone: 'success', icon: <CheckCircleOutlineIcon />, status: 'Erledigt'},
+  completed: {tone: 'success', icon: <CheckCircleOutlineIcon />, status: 'Bestätigt'},
   skipped: {tone: 'neutral', icon: <SkipNextIcon />, status: 'Übersprungen', dashed: true},
   due: {tone: 'highlight', icon: <ErrorOutlineIcon />, status: 'Jetzt fällig'},
-  manual: {tone: 'neutral', icon: <EventNoteIcon />, status: 'Offen'},
+  warning: {tone: 'warning', icon: <ScheduleIcon />, status: 'Bald fällig'},
   planned: {tone: 'neutral', icon: <EventNoteIcon />, status: 'Geplant'},
 } as const;
 
@@ -36,7 +37,7 @@ const appearance = (action: FermentationAction) => {
   if (action.status === 'COMPLETED') return actionAppearance.completed;
   if (action.status === 'SKIPPED') return actionAppearance.skipped;
   if (isActionDue(action)) return actionAppearance.due;
-  return action.triggerType === TriggerType.MANUAL ? actionAppearance.manual : actionAppearance.planned;
+  return action.warningActive === true ? actionAppearance.warning : actionAppearance.planned;
 };
 
 const dateFormat = new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'});
@@ -68,10 +69,11 @@ const FermentationActionSection = React.memo(({
     byId.forEach(action => ordered.push(action));
     return ordered.map(action => {
       const {icon, ...style} = appearance(action);
+      const statusTooltip = style.status === 'Bald fällig' ? style.status : undefined;
       return {
         id: action.actionId, label: action.name || 'Unbenannte Aktion',
         value: actionAmountLabel(action.amount, action.unit),
-        ...style, icon: <span title={style.status} style={{display: 'inline-flex'}}>{icon}</span>,
+        ...style, statusTooltip, icon: <span title={statusTooltip ? undefined : style.status} style={{display: 'inline-flex'}}>{icon}</span>,
       };
     });
   }, [actions, definitions]);
@@ -106,7 +108,7 @@ const FermentationActionSection = React.memo(({
       <dl className="fermentation-detail-fields">
         <div><dt>Kategorie</dt><dd>{actionTypeLabel(selected.sourceType)}</dd></div>
         {amount && <div><dt>Menge</dt><dd>{amount}</dd></div>}
-        <div><dt>Status</dt><dd>{appearance(selected).status}</dd></div>
+        <div><dt>Status</dt><dd aria-live="polite">{appearance(selected).status}</dd></div>
         <div><dt>Auslöser</dt><dd>{actionTriggerLabel(selected)}</dd></div>
         {triggerTime && <div><dt>Geplanter Auslösezeitpunkt</dt><dd>{triggerTime}</dd></div>}
         {selected.triggerType === TriggerType.PLATO_THRESHOLD && Number.isFinite(selected.latestPlato) &&

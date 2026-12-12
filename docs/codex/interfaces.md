@@ -245,3 +245,11 @@ remain **Needs verification**.
 ## PDF-Downloads
 
 `GET reports/shopping-list/{beer_id}/pdf` übergibt optional `volume` in Litern und `efficiency` in Prozent als Paar. `GET reports/finished-brews/pdf` akzeptiert das optionale Startjahr `year` und den Aktivfilter `active=all|active|inactive`. Beide Routen liegen unter `DatabaseURL` und liefern Attachments als `application/pdf`. [Migration und Messwerte](server-pdf-migration.md)
+
+### Aktueller Vorwarnzustand von Gärungsaktionen
+
+`GET fermentation/beers/{finishedBeerId}/recipe-actions` liefert
+`warningActive: boolean` pro Runtime-Aktion. Für ältere Backends darf das Feld
+fehlen. Der Gateway invalidiert diese Liste per `FERMENTATION_DATA_CHANGED` mit
+`beerId` und `change: "RECIPE_ACTIONS"`, wenn sich die Warnmenge ändert.
+REST bleibt maßgeblich. Siehe [Vorwarnzustand](fermentation-data-loading.md#vorwarnzustand-von-gärungsaktionen).

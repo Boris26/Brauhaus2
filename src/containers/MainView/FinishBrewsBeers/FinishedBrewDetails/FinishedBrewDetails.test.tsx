@@ -131,7 +131,7 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getByLabelText('Gärphasen')).toHaveTextContent('Aktiv');
   });
 
-  it('moves full histories and measurement entry to the separate measurements view', () => {
+  it('moves full histories and measurement entry to the separate measurements view', async () => {
     const save = jest.fn(); const closeMeasurements = jest.fn();
     render(<FinishedBrewDetailsView {...base} save={save} closeMeasurements={closeMeasurements} />);
 
@@ -152,7 +152,10 @@ describe('fermentation measurement dashboard', () => {
     fireEvent.change(screen.getByLabelText('Außentemperatur °C'), {target: {value: '17.2'}});
     fireEvent.click(screen.getByText('Speichern'));
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({beerTemperatureC: undefined, ambientTemperatureC: 17.2, plato: undefined}));
-    fireEvent.click(screen.getByText('← Fertige Biere'));
+    fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));
+    const back = await screen.findByRole('button', {name: 'Zur Übersicht'});
+    expect(back).toHaveClass('brauhaus-button-secondary');
+    fireEvent.click(back);
     expect(closeMeasurements).toHaveBeenCalledTimes(1);
   });
 
@@ -534,7 +537,7 @@ describe('fermentation measurement dashboard', () => {
     const confirmed = fermentationReducer(loaded, FermentationActions.completeActionSuccess(brew.id, {...first, status: 'COMPLETED', due: false}));
     rerender(<FinishedBrewDetailsView {...base} brew={batch} details={confirmed.byBrewId[brew.id]} />);
     expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
-    expect(screen.getByRole('button', {name: 'Citra · Erledigt'})).toHaveClass('is-success');
+    expect(screen.getByRole('button', {name: 'Citra · Bestätigt'})).toHaveClass('is-success');
 
     const skipped = fermentationReducer(confirmed, FermentationActions.skipActionSuccess(brew.id, {...second, status: 'SKIPPED', due: false}));
     rerender(<FinishedBrewDetailsView {...base} brew={batch} details={skipped.byBrewId[brew.id]} />);
@@ -545,6 +548,53 @@ describe('fermentation measurement dashboard', () => {
     const refreshedDetails = {...details, actions: [...skipped.byBrewId[brew.id].actions].reverse()};
     render(<FinishedBrewDetailsView {...base} brew={batch} details={refreshedDetails} />);
     expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
+  });
+
+  it('updates warning and due states in place while the action dialog is open', () => {
+    const first = {actionId: 'first', name: 'Citra', sourceType: 'DRY_HOP', status: 'PENDING' as const, triggerType: TriggerType.TIME_OFFSET};
+    const second = {...first, actionId: 'second', name: 'Simcoe', warningActive: false};
+    const details = {
+      ...base.details, actions: [first, second],
+      measurements: [{id: 'm1', finishedBeerId: brew.id, measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}],
+    };
+    let state = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess(brew.id, details));
+    const {rerender, container} = render(<FinishedBrewDetailsView {...base} details={details} />);
+    const rail = screen.getByRole('group', {name: 'Gärungsaktionen'});
+    const buttons = within(rail).getAllByRole('button');
+    const chart = container.querySelector('[aria-label="Zeitlicher Verlauf von Temperatur und Plato"]');
+    expect(chart).toBeInTheDocument();
+    fireEvent.click(within(rail).getByRole('button', {name: 'Citra · Geplant'}));
+    const dialog = screen.getByRole('dialog');
+    const update = (action: Parameters<typeof FermentationActions.refreshActionsSuccess>[1][number], secondWarned = false) => {
+      state = fermentationReducer(state, FermentationActions.refreshActionsSuccess(brew.id, [{...second, warningActive: secondWarned}, action]));
+      rerender(<FinishedBrewDetailsView {...base} details={state.byBrewId[brew.id]} />);
+      expect(within(rail).getAllByRole('button', {hidden: true})[0]).toBe(buttons[0]);
+      expect(within(rail).getAllByRole('button', {hidden: true})[1]).toBe(buttons[1]);
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      expect(container.querySelector('[aria-label="Zeitlicher Verlauf von Temperatur und Plato"]')).toBe(chart);
+    };
+
+    expect(within(dialog).getByText('Geplant')).toBeInTheDocument();
+    update({...first, warningActive: true}, true);
+    expect(buttons[0]).toHaveAttribute('aria-label', 'Citra · Bald fällig');
+    expect(buttons[1]).toHaveAttribute('aria-label', 'Simcoe · Bald fällig');
+    expect(within(rail).getAllByTitle('Bald fällig')).toEqual(buttons);
+    expect(buttons[0]).toHaveClass('is-warning');
+    expect(within(dialog).getByText('Bald fällig')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', {name: 'Zugabe bestätigen'})).not.toBeInTheDocument();
+
+    update({...first, warningActive: false});
+    expect(within(dialog).getByText('Geplant')).toBeInTheDocument();
+    update({...first, warningActive: true});
+    update({...first, warningActive: true, due: true});
+    expect(buttons[0]).toHaveClass('is-highlight');
+    expect(within(dialog).getByText('Jetzt fällig')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', {name: 'Zugabe bestätigen'})).toBeEnabled();
+
+    update({...first, status: 'COMPLETED', warningActive: true, due: true});
+    expect(buttons[0]).toHaveClass('is-success');
+    expect(within(dialog).getByText('Bestätigt')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
   });
 
   it('allows MANUAL + PENDING without due and never offers skipped actions', () => {
@@ -560,7 +610,7 @@ describe('fermentation measurement dashboard', () => {
     fireEvent.click(within(rail).getByRole('button', {name: /Übersprungen/}));
     expect(screen.queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
-    fireEvent.click(within(rail).getByRole('button', {name: /Offen/}));
+    fireEvent.click(within(rail).getByRole('button', {name: /Geplant/}));
     expect(complete).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', {name: 'Zugabe bestätigen'}));
     expect(complete).toHaveBeenCalledWith(brew.id, 'manual');
@@ -614,7 +664,7 @@ describe('fermentation measurement dashboard', () => {
     const completedAt = new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'}).format(new Date('2026-09-11T10:22:00Z'));
     expect(screen.getByText(completedAt)).toBeInTheDocument();
     expect(screen.getByText(/Standzeit endet/)).toBeInTheDocument();
-    expect(screen.getByText('Erledigt')).toBeInTheDocument();
+    expect(screen.getByText('Bestätigt')).toBeInTheDocument();
     expect(screen.queryAllByRole('button', {name: 'Zugabe bestätigen'})).toHaveLength(0);
   });
   it('does not infer fermentationStartedAt or a fermentation day from legacy startDate', () => {

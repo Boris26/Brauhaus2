@@ -59,6 +59,8 @@ export interface FermentationAction {
   status: FermentationActionState;
   /** Backend-calculated projection from the current trigger inputs. */
   due?: boolean;
+  /** Current server-side warning window. Older backends may omit this field. */
+  warningActive?: boolean;
   completedAt?: string | null;
   skippedAt?: string | null;
   latestPlato?: number | null;
@@ -87,6 +89,7 @@ export const mapFermentationAction = (dto: FermentationActionDTO): FermentationA
   contactTimeUnit: dto.contactTimeUnit,
   status: dto.status === 'DUE' ? 'PENDING' : dto.status,
   due: dto.status === 'DUE' ? true : dto.due,
+  warningActive: dto.warningActive,
   completedAt: dto.completedAt,
   skippedAt: dto.skippedAt,
   contactEndsAt: dto.contactEndsAt,

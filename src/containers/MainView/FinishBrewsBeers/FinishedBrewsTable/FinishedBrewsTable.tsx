@@ -6,7 +6,6 @@ import AddIcon from '@mui/icons-material/Add';
 import SaveIcon from '@mui/icons-material/Save';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import VisibilityIcon from '@mui/icons-material/Visibility';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import HistoryIcon from '@mui/icons-material/History';
 import SimpleBar from 'simplebar-react';
@@ -34,13 +33,12 @@ interface FinishedBrewsTableProps {
     isAddingFinishedBrew: boolean;
     addFinishedBrewError?: string;
     deletingFinishedBrewIds: string[];
+    filters: FinishedBrewsReport;
+    setFilters: (filters: FinishedBrewsReport) => void;
     openMeasurements: (id: string) => void;
 }
 
 interface FinishedBrewsTableState {
-    filterYear: string;
-    showOnlyActive: boolean;
-    filterOutActive: boolean;
     newRowActive?: boolean;
     newRowData?: Partial<FinishedBrew>;
     newRowSubmitting: boolean;
@@ -69,7 +67,7 @@ const formatValue = (value: number | null | undefined, unit: string) =>
 export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps, FinishedBrewsTableState> {
     constructor(props: FinishedBrewsTableProps) {
         super(props);
-        this.state = {filterYear: '', showOnlyActive: false, filterOutActive: false, newRowSubmitting: false};
+        this.state = {newRowSubmitting: false};
     }
 
     componentDidMount() {
@@ -88,26 +86,6 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         }
     }
 
-    handleFilterYearChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        this.setState({ filterYear: e.target.value });
-    };
-
-    handleActiveFilterChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        // Wenn "Aktive ausfiltern" aktiv ist, verhindere das Aktivieren von "Nur aktive anzeigen"
-        if (this.state.filterOutActive && e.target.checked) {
-            return;
-        }
-        this.setState({ showOnlyActive: e.target.checked });
-    };
-
-    handleFilterOutActiveChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const checked = e.target.checked;
-        this.setState(prevState => ({
-            filterOutActive: checked,
-            showOnlyActive: checked ? false : prevState.showOnlyActive
-        }));
-    };
-
     getYearsFromBrews = () => {
         const years = new Set<string>();
         (this.props.brews || []).forEach(brew => {
@@ -125,8 +103,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
     handleExportPdf = () => {
         const {exportPdf, finishedBrewsPdf} = this.props;
         if (finishedBrewsPdf?.pending) return;
-        const {filterYear, showOnlyActive, filterOutActive} = this.state;
-        exportPdf({year: filterYear || undefined, active: showOnlyActive ? 'active' : filterOutActive ? 'inactive' : 'all'});
+        exportPdf(this.props.filters);
     };
 
     handleDelete = (id: string) => {
@@ -140,7 +117,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         this.props.onDelete(brew.id);
     };
 
-    private filterBrewsByYearAndActive(aBrews: FinishedBrew[] = [], aFilterYear: string, aShowOnlyActive: boolean, aFilterOutActive: boolean) {
+    private filterBrewsByYearAndActive(aBrews: FinishedBrew[] = [], filters: FinishedBrewsReport) {
         return (aBrews || []).filter(brew => {
             let year = '';
             if (brew.startDate instanceof Date) {
@@ -148,15 +125,14 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
             } else if (typeof brew.startDate === 'string' && brew.startDate.length >= 4) {
                 year = brew.startDate.slice(0, 4);
             }
-            const yearMatch = aFilterYear ? year === aFilterYear : true;
-            const activeMatch = aShowOnlyActive ? brew.active : true;
-            const outActiveMatch = aFilterOutActive ? !brew.active : true;
-            return yearMatch && activeMatch && outActiveMatch;
+            const yearMatch = !filters.year || year === filters.year;
+            const activeMatch = filters.active === 'all' || (filters.active === 'active' ? brew.active : !brew.active);
+            return yearMatch && activeMatch;
         });
     }
 
     renderFilterControls(years: string[]) {
-        const { filterYear, showOnlyActive, filterOutActive } = this.state;
+        const {filters, setFilters} = this.props;
         return (
             <div className="finished-brews-filter">
                 <label htmlFor="year-filter" className="filter-label">
@@ -164,8 +140,8 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                 </label>
                 <select
                     id="year-filter"
-                    value={filterYear}
-                    onChange={this.handleFilterYearChange}
+                    value={filters.year ?? ''}
+                    onChange={event => setFilters({...filters, year: event.target.value || undefined})}
                     className="FinishedBrewsTable-year-filter"
                 >
                     <option value="">Alle</option>
@@ -176,18 +152,18 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                 <label className="active-filter-label">
                     <input
                         type="checkbox"
-                        checked={showOnlyActive}
-                        onChange={this.handleActiveFilterChange}
+                        checked={filters.active === 'active'}
+                        onChange={event => setFilters({...filters, active: event.target.checked ? 'active' : 'all'})}
                         className="active-filter-checkbox"
-                        disabled={filterOutActive}
+                        disabled={filters.active === 'inactive'}
                     />
                     <span>Nur aktive anzeigen</span>
                 </label>
                 <label className="active-filter-label">
                     <input
                         type="checkbox"
-                        checked={filterOutActive}
-                        onChange={this.handleFilterOutActiveChange}
+                        checked={filters.active === 'inactive'}
+                        onChange={event => setFilters({...filters, active: event.target.checked ? 'inactive' : 'all'})}
                         className="active-filter-checkbox"
                     />
                     <span>Aktive ausfiltern</span>
@@ -255,7 +231,17 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         const brewId = brew.id;
         const isActive = brew.active;
         return (
-            <TableRow key={brewId} className={`table-row app-table-row${isActive ? ' active-row' : ''}`}>
+            <TableRow key={brewId} className={`table-row app-table-row${isActive ? ' active-row' : ''}`}
+                tabIndex={0} aria-label={`Sud-Dashboard für ${brew.name || 'diesen Sud'} öffnen`}
+                onClick={event => {
+                    if (event.target instanceof Element && event.target.closest('button')) return;
+                    this.props.openMeasurements(brewId);
+                }}
+                onKeyDown={event => {
+                    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                    event.preventDefault();
+                    if (!event.repeat) this.props.openMeasurements(brewId);
+                }}>
                 <TableCell className="table-cell brew-name-cell">
                     {isActive && <span className="active-brew-dot" title="Aktives Bier" aria-label="Aktives Bier" />}
                     <span>{brew.name || '–'}</span>
@@ -271,7 +257,6 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                 <TableCell className="table-cell actions-cell">
                     <div className="finished-brews-row-actions app-table-actions">
                         <button className="app-table-action app-table-action--danger" onClick={() => this.handleDelete(brewId)} title="Löschen" aria-label="Löschen"><DeleteOutlineIcon sx={{fontSize: 22}} /></button>
-                        <button className="app-table-action" onClick={() => this.props.openMeasurements(brewId)} title="Details" aria-label={`Details für ${brew.name}`}><VisibilityIcon sx={{fontSize: 22}} /></button>
                         {isActiveFermentation(brew.state) && <button className="app-table-action" onClick={() => this.setState({measurementBeerId: brewId})} title="Messung erfassen" aria-label={`Messung für ${brew.name} erfassen`}><ScienceOutlinedIcon sx={{fontSize: 22}} /></button>}
                     </div>
                 </TableCell>
@@ -305,9 +290,8 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
 
     render() {
         const { brews, beers } = this.props;
-        const { filterYear, showOnlyActive, filterOutActive } = this.state;
         const years = this.getYearsFromBrews();
-        const filteredBrews = this.filterBrewsByYearAndActive(brews, filterYear, showOnlyActive, filterOutActive);
+        const filteredBrews = this.filterBrewsByYearAndActive(brews, this.props.filters);
         return (
             <>
             <ModalDialog type={DialogType.CONFIRM} open={Boolean(this.state.brewPendingDelete)} header="Sud löschen" content={`Soll ${this.state.brewPendingDelete?.name ?? 'dieser Sud'} endgültig gelöscht werden?`} onConfirm={this.confirmDelete} onCancel={() => this.setState({brewPendingDelete: undefined})} showCancelButton={true} actionsDisabled={Boolean(this.state.brewPendingDelete && this.props.deletingFinishedBrewIds.includes(this.state.brewPendingDelete.id))} />

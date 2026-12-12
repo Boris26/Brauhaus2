@@ -1,3 +1,4 @@
+import isEqual from 'lodash/isEqual';
 import {FermentationActionTypes} from '../actions/fermentation.actions';
 import {BubbleActivity, BubbleActivityRange, FermentationAction, FermentationDetails, FermentationGatewaySensorStatus, FermentationGuidance, FermentationJournalEntry, FermentationMeasurement} from '../model/Fermentation';
 
@@ -26,12 +27,31 @@ const adoptAction = (details: FermentationDetails | undefined, action: Fermentat
     : [...details.actions, action];
   return {...details, actions};
 };
+const reconcileActions = (current: FermentationAction[], incoming: FermentationAction[]): FermentationAction[] => {
+  const byId = new Map(incoming.map(action => [action.actionId, action]));
+  const ordered: FermentationAction[] = [];
+  for (const previous of current) {
+    const next = byId.get(previous.actionId);
+    if (!next) continue;
+    // A REST read started before a confirmed write can still report PENDING.
+    const stale = previous.status !== 'PENDING' && next.status === 'PENDING';
+    ordered.push(stale || isEqual(previous, next) ? previous : next);
+    byId.delete(previous.actionId);
+  }
+  ordered.push(...Array.from(byId.values()));
+  if (ordered.length === current.length && ordered.every((action, index) => action === current[index])) return current;
+  return ordered.length === incoming.length && ordered.every((action, index) => action === incoming[index]) ? incoming : ordered;
+};
 export const fermentationActionRequestId = (brewId: string, actionId: string) => `${brewId}/${actionId}`;
 export const fermentationReducer = (state = initialFermentationState, action: any): FermentationState => {
   const p = action.payload || {};
   switch (action.type) {
     case FermentationActionTypes.LOAD: return {...state, loadingIds: add(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: ''}};
-    case FermentationActionTypes.LOAD_SUCCESS: return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: p.details}};
+    case FermentationActionTypes.LOAD_SUCCESS: {
+      const current = state.byBrewId[p.brewId];
+      const details = current ? {...p.details, actions: reconcileActions(current.actions, p.details.actions)} : p.details;
+      return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: details}};
+    }
     case FermentationActionTypes.LOAD_FAILURE: return {...state, loadingIds: remove(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
     case FermentationActionTypes.REFRESH_DEVICES_SUCCESS: {
       const byBrewId = Object.fromEntries(Object.entries(state.byBrewId).map(([id, details]) => [id, {...details, devices: p.devices}]));
@@ -39,7 +59,9 @@ export const fermentationReducer = (state = initialFermentationState, action: an
     }
     case FermentationActionTypes.REFRESH_ACTIONS_SUCCESS: {
       const details = state.byBrewId[p.brewId];
-      return details ? {...state, byBrewId: {...state.byBrewId, [p.brewId]: {...details, actions: p.actions}}} : state;
+      if (!details) return state;
+      const actions = reconcileActions(details.actions, p.actions);
+      return actions === details.actions ? state : {...state, byBrewId: {...state.byBrewId, [p.brewId]: {...details, actions}}};
     }
     case FermentationActionTypes.CREATE_MEASUREMENT: return {...state, savingMeasurementIds: add(state.savingMeasurementIds, p.measurement.finishedBeerId), errors: {...state.errors, [p.measurement.finishedBeerId]: ''}};
     case FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS: {

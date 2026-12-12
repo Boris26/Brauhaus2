@@ -56,7 +56,8 @@
   font-size: var(--font-size-small);
 }
 
-.fermentation-page-actions button {
+.fermentation-page-actions button,
+.fermentation-page-header .fermentation-back-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -106,11 +107,8 @@
 }
 
 .fermentation-page-header .fermentation-back-button {
-  margin: 0;
-  padding: 0;
-  font-size: .82rem;
-  color: var(--accent);
-  background: transparent;
+  padding: .32rem .65rem;
+  font-size: var(--font-size-small);
 }
 
 .fermentation-analysis {
@@ -120,8 +118,8 @@
 .fermentation-page-header > div:first-child {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: .2rem .75rem;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-md);
   min-width: 0;
 }
 

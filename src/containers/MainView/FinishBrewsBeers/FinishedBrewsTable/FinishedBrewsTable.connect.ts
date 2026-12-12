@@ -9,6 +9,7 @@ import {withFinishedBrewCreateId} from '../../../../utils/finishedBrewCreateId';
 const mapStateToProps = (state: any) => ({
     brews: state.beerDataReducer.finishedBrews || finishedBrewsTestData,
     beers: state.beerDataReducer.beers || [],
+    filters: state.applicationReducer.finishedBrewsFilters,
     finishedBrewsPdf: state.beerDataReducer.finishedBrewsPdf,
     savingFinishedBrewIds: state.beerDataReducer.savingFinishedBrewIds || [],
     finishedBrewUpdateErrors: state.beerDataReducer.finishedBrewUpdateErrors || {},
@@ -33,6 +34,7 @@ const mapDispatchToProps = (dispatch: any) => ({
     onDelete: (id: string) => {
         dispatch(BeerActions.deleteFinishedBeer(id));
     },
+    setFilters: (filters: FinishedBrewsReport) => dispatch(ApplicationActions.setFinishedBrewsFilters(filters)),
     openMeasurements: (id: string) => dispatch(ApplicationActions.openMeasurementData(id)),
 });
 

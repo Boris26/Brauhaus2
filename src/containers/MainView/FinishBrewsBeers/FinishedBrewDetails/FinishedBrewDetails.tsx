@@ -74,6 +74,7 @@ export const initialFermentationChartRange = (state: eBrewState): FermentationCh
   ? '6h'
   : state === eBrewState.MATURATION || state === eBrewState.FINISHED ? 'all' : '24h';
 const emptyBubbleActivity: BubbleActivity[] = [];
+const emptySkipErrors: Record<string, string> = {};
 const emptyDetails: FermentationDetails = {measurements: [], actions: [], devices: []};
 const MemoizedBubbleActivityChart = React.memo(BubbleActivityChart);
 
@@ -82,10 +83,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const [journalOpen, setJournalOpen] = useState(false);
   const [lifecycleTarget, setLifecycleTarget] = useState<eBrewState | null>(null);
   const [phaseTarget, setPhaseTarget] = useState<FermentationPhaseState | null>(null);
-  const lifecycleWasPending = useRef(false);
+  const phaseStart = useRef<{target: eBrewState; pending: boolean; onSuccess: () => void}>();
   useEffect(() => { if (!props.details) props.load(props.brew.id); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!props.guidance) props.loadGuidance?.(props.brew.id); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setLifecycleTarget(null); setPhaseTarget(null); }, [props.brew.id]);
+  useEffect(() => { setLifecycleTarget(null); setPhaseTarget(null); phaseStart.current = undefined; }, [props.brew.id]);
   const initialChartRange = useMemo(() => initialFermentationChartRange(props.brew.state), [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { props.loadBubbleActivity(props.brew.id, initialChartRange); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadedDetails = props.details ?? emptyDetails;
@@ -102,12 +103,23 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const isFinished = props.brew.state === eBrewState.FINISHED;
   const lifecycleOptions = [...FermentationPhases, eBrewState.FINISHED].filter(state => canTransitionBrew(props.brew.state, state));
   useEffect(() => {
-    if (props.savingLifecycle) lifecycleWasPending.current = true;
-    else if (lifecycleWasPending.current) {
-      lifecycleWasPending.current = false;
-      if (!props.lifecycleError) setPhaseTarget(null);
+    const request = phaseStart.current;
+    if (!request) return;
+    if (props.savingLifecycle) {
+      request.pending = true;
+      return;
     }
-  }, [props.savingLifecycle, props.lifecycleError]);
+    const started = !props.lifecycleError && props.brew.state === request.target;
+    if (request.pending || props.lifecycleError || started) phaseStart.current = undefined;
+    if (started) request.onSuccess();
+  }, [props.brew.state, props.savingLifecycle, props.lifecycleError]);
+  const startPhase = (target: FermentationPhaseState, parameters: PhaseParameters, onSuccess: () => void) => {
+    if (props.savingLifecycle || phaseStart.current || guidancePendingIds.includes(`${props.brew.id}/plan`)) return;
+    const nextBrew = transitionFinishedBrew(props.brew, target as eBrewState);
+    if (nextBrew === props.brew) return;
+    phaseStart.current = {target: nextBrew.state, pending: false, onSuccess};
+    props.transition(nextBrew, parameters);
+  };
   const day = fermentationDay(props.brew.fermentationStartedAt || undefined);
   const confirmLifecycleTransition = () => {
     if (!lifecycleTarget || props.savingLifecycle) return;
@@ -132,7 +144,13 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const showLatestMeasurementDate = canCreateMeasurement && latestMeasurementDate !== '–';
   return <div className="finished-brew-details fermentation-details fermentation-measurements-page">
       <header className="fermentation-page-header">
-        <div><button className="fermentation-back-button" onClick={props.closeMeasurements}>← Fertige Biere</button><h3>Messdaten · {props.brew.name}</h3><p className="fermentation-phase">{brewStateLabel(props.brew.state)}{day ? ` · Gärtag ${day}` : ''}</p></div>
+        <div>
+          <button type="button" className="brauhaus-button brauhaus-button-secondary fermentation-back-button" onClick={props.closeMeasurements}>
+            <span aria-hidden="true">←</span>Zur Übersicht
+          </button>
+          <h3>Messdaten · {props.brew.name}</h3>
+          <p className="fermentation-phase">{brewStateLabel(props.brew.state)}{day ? ` · Gärtag ${day}` : ''}</p>
+        </div>
         <div className="fermentation-page-actions">
           {!isFinished && (props.sensorControl === undefined
             ? <FermentationSensorControl key={props.brew.id} brewId={props.brew.id} brewState={props.brew.state} savingLifecycle={props.savingLifecycle} />
@@ -156,7 +174,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
       {isInitialLoading && <p role="status">Messdaten werden geladen …</p>}{props.error && <p className="fermentation-error" role="alert">Die Messdaten konnten nicht geladen werden.</p>}
       {!isFinished && <ManualMeasurementDialogView open={formOpen} beerId={props.brew.id} onClose={() => setFormOpen(false)} brewState={props.brew.state} saving={props.saving} error={props.error} saveMeasurement={props.save} />}
       {!isFinished && <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header="Bier als fertig markieren?" content={lifecycleDialogContent} confirmLabel="Bier fertig" showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />}
-      {!isFinished && <FermentationTransitionDialog open={phaseTarget !== null} target={phaseTarget} plan={props.guidance?.plan.data ?? []} pending={props.savingLifecycle} planPending={guidancePendingIds.includes(`${props.brew.id}/plan`)} error={props.lifecycleError} planError={guidanceWriteErrors[`${props.brew.id}/plan`]} onClose={() => setPhaseTarget(null)} onStart={parameters => { if (phaseTarget) props.transition(transitionFinishedBrew(props.brew, phaseTarget as unknown as eBrewState), parameters); }} onSavePlan={plan => props.savePlan(props.brew.id, plan)} />}
+      {!isFinished && <FermentationTransitionDialog open={phaseTarget !== null} target={phaseTarget} plan={props.guidance?.plan.data ?? []} pending={props.savingLifecycle} planPending={guidancePendingIds.includes(`${props.brew.id}/plan`)} error={props.lifecycleError} planError={guidanceWriteErrors[`${props.brew.id}/plan`]} onClose={() => setPhaseTarget(null)} onStart={parameters => { if (phaseTarget) startPhase(phaseTarget, parameters, () => setPhaseTarget(null)); }} onSavePlan={plan => props.savePlan(props.brew.id, plan)} />}
 
       <section aria-labelledby="current-state-title"><h4 id="current-state-title" className="visually-hidden">Aktueller Zustand</h4><div className="fermentation-current-grid">
         <div><span>Biertemperatur</span><strong>{number(readings.beerTemperature, ' °C')}</strong></div>
@@ -165,10 +183,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
         <div><span>Letzte Messung</span><strong>{latestMeasurementPrimary}</strong>{showLatestMeasurementDate && <small>{latestMeasurementDate}</small>}</div>
       </div></section>
 
-      <FermentationPhaseGuidance brew={props.brew} guidance={props.guidance} pendingIds={guidancePendingIds} writeErrors={guidanceWriteErrors} savePlan={props.savePlan} transition={props.transition} addTemperatureChange={props.addTemperatureChange} updatePhaseNote={props.updatePhaseNote} createJournalEntry={props.createJournalEntry} updateJournalEntry={props.updateJournalEntry} deleteJournalEntry={props.deleteJournalEntry} />
+      <FermentationPhaseGuidance brew={props.brew} guidance={props.guidance} pendingIds={guidancePendingIds} writeErrors={guidanceWriteErrors} savePlan={props.savePlan} startPhase={startPhase} savingLifecycle={props.savingLifecycle} lifecycleError={props.lifecycleError} addTemperatureChange={props.addTemperatureChange} updatePhaseNote={props.updatePhaseNote} createJournalEntry={props.createJournalEntry} updateJournalEntry={props.updateJournalEntry} deleteJournalEntry={props.deleteJournalEntry} />
 
       <FermentationActionSection key={props.brew.id} brewId={props.brew.id} startedAt={props.brew.fermentationStartedAt} actions={actions} definitions={props.brew.fermentationActions}
-        historical={isFinished} completing={props.completing} skipping={props.skipping} skipErrors={props.skipActionErrors ?? {}}
+        historical={isFinished} completing={props.completing} skipping={props.skipping} skipErrors={props.skipActionErrors ?? emptySkipErrors}
         complete={props.complete} skip={props.skip} />
 
       <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} initialRange={initialChartRange} /></section>

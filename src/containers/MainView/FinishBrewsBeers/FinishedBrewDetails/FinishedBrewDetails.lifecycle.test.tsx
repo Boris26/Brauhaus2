@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
 
@@ -80,6 +80,87 @@ describe('measurement dashboard brew lifecycle controls', () => {
       state: eBrewState.MATURATION,
       active: true,
     }), {targetTemperature: 4, plannedDurationDays: 28, note: null});
+  });
+
+  it('starts a new run from phase details, preserves the draft on error and closes on canonical success', async () => {
+    const transition = jest.fn();
+    const savePlan = jest.fn();
+    const updatePhaseNote = jest.fn();
+    const props = {
+      ...base, sensorControl: null, transition, savePlan, updatePhaseNote,
+      details: {...base.details, measurements: [{id: 'm1', finishedBeerId: brew.id, measuredAt: '2026-09-02T18:00:00Z', source: 'SENSOR', beerTemperatureC: 18.1}]},
+      guidance: {...base.guidance, plan: {...base.guidance.plan, data: base.guidance.plan.data.map((entry: any) =>
+        entry.state === eBrewState.DIACETYL_REST ? {...entry, note: 'Aus dem Sudplan'} : entry)}},
+    };
+    const {rerender, container} = render(<FinishedBrewDetailsView {...props} />);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+    fireEvent.click(screen.getByRole('button', {name: /Diacetylrast.*Geplant/}));
+    const dialog = within(screen.getByRole('dialog'));
+    const start = dialog.getByRole('button', {name: 'Starten'});
+    expect(start).toHaveClass('brauhaus-button-primary');
+    expect(dialog.getByRole('button', {name: 'Schließen'})).toHaveClass('brauhaus-button-secondary');
+    const temperature = dialog.getByLabelText('Solltemperatur °C');
+    const duration = dialog.getByLabelText('Geplante Dauer (Tage, optional)');
+    const comment = dialog.getByLabelText('Kommentar');
+    expect(temperature).toHaveValue(18);
+    expect(duration).toHaveValue(3);
+    expect(comment).toHaveValue('Aus dem Sudplan');
+
+    fireEvent.change(temperature, {target: {value: '19.5'}});
+    fireEvent.change(duration, {target: {value: '-1'}});
+    fireEvent.click(start);
+    expect(dialog.getByRole('alert')).toHaveTextContent('gültige Plandauer');
+    expect(transition).not.toHaveBeenCalled();
+    fireEvent.change(duration, {target: {value: '2.5'}});
+    fireEvent.change(comment, {target: {value: '  Neuer Durchlauf  '}});
+    fireEvent.click(start);
+    fireEvent.click(start);
+    expect(transition).toHaveBeenCalledTimes(1);
+    expect(transition).toHaveBeenLastCalledWith({...brew, state: eBrewState.DIACETYL_REST}, {
+      targetTemperature: 19.5, plannedDurationDays: 2.5, note: 'Neuer Durchlauf',
+    });
+    expect(savePlan).not.toHaveBeenCalled();
+    expect(updatePhaseNote).not.toHaveBeenCalled();
+
+    rerender(<FinishedBrewDetailsView {...props} savingLifecycle />);
+    expect(start).toBeDisabled();
+    expect(dialog.getByRole('button', {name: 'Schließen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...props} lifecycleError="Wechsel fehlgeschlagen" />);
+    expect(dialog.getByRole('alert')).toHaveTextContent('Wechsel fehlgeschlagen');
+    expect(temperature).toHaveValue(19.5);
+    expect(duration).toHaveValue(2.5);
+    expect(comment).toHaveValue('  Neuer Durchlauf  ');
+    fireEvent.click(start);
+    expect(transition).toHaveBeenCalledTimes(2);
+
+    const canonical = {...brew, name: 'Kanonischer Sud', state: eBrewState.DIACETYL_REST};
+    const newRun = {id: 3, finishedBeerId: brew.id, state: eBrewState.DIACETYL_REST, startedAt: '2026-09-03T18:00:00Z',
+      endedAt: null, targetTemperature: 19.5, plannedDurationDays: 2.5, actualDurationSeconds: null, note: 'Neuer Durchlauf', temperatureChanges: []};
+    const guidance = {...props.guidance, phases: {status: 'loaded', data: [newRun]}};
+    rerender(<FinishedBrewDetailsView {...props} brew={canonical} guidance={guidance} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('Messdaten · Kanonischer Sud')).toBeInTheDocument();
+    expect(container.querySelector('[aria-label="Zeitlicher Verlauf von Temperatur und Plato"]')).toBe(chart);
+    fireEvent.click(screen.getByRole('button', {name: /Diacetylrast.*Aktiv/}));
+    expect(screen.getByLabelText('Phasenkommentar')).toHaveValue('Neuer Durchlauf');
+    expect(screen.queryByRole('button', {name: /^(Erneut starten|Starten)$/})).not.toBeInTheDocument();
+  });
+
+  it('offers restart for a completed phase and hides start for terminal and waiting brews', () => {
+    const previousRun = {id: 1, finishedBeerId: brew.id, state: eBrewState.FERMENTATION, startedAt: '2026-09-01T10:00:00Z',
+      endedAt: '2026-09-02T10:00:00Z', note: 'Früherer Kommentar', temperatureChanges: []};
+    const guidance = {...base.guidance, phases: {status: 'loaded', data: [previousRun]}};
+    const props = {...base, sensorControl: null, guidance};
+    const {rerender} = render(<FinishedBrewDetailsView {...props} brew={{...brew, state: eBrewState.DIACETYL_REST}} />);
+    fireEvent.click(screen.getByRole('button', {name: /Hauptgärung.*Abgeschlossen/}));
+    expect(screen.getByRole('button', {name: 'Erneut starten'})).toBeEnabled();
+    expect(screen.getByLabelText('Phasenkommentar')).toHaveValue('Früherer Kommentar');
+    expect(screen.getByLabelText('Kommentar')).toHaveValue('');
+    for (const state of [eBrewState.FINISHED, eBrewState.WAITING_FOR_FERMENTATION]) {
+      rerender(<FinishedBrewDetailsView {...props} brew={{...brew, state}} />);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.queryByRole('button', {name: /^(Erneut starten|Starten)$/})).not.toBeInTheDocument();
+    }
   });
 
   it('lets an unplanned phase be planned without changing the current lifecycle state', () => {

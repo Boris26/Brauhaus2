@@ -552,6 +552,7 @@ export namespace BeerActions {
 export namespace ApplicationActions {
     export enum ActionTypes {
         SET_VIEW = 'ApplicationActions.SET_VIEW',
+        SET_FINISHED_BREWS_FILTERS = 'ApplicationActions.SET_FINISHED_BREWS_FILTERS',
         OPEN_ERROR_DIALOG = 'ApplicationActions.OPEN_ERROR_DIALOG',
         SET_MESSAGE = 'ApplicationActions.SET_MESSAGE',
         REMOVE_MESSAGE = 'ApplicationActions.REMOVE_MESSAGE',
@@ -566,6 +567,11 @@ export namespace ApplicationActions {
     export interface SetView {
         readonly type: ActionTypes.SET_VIEW
         payload: { view: Views }
+    }
+
+    export interface SetFinishedBrewsFilters {
+        readonly type: ActionTypes.SET_FINISHED_BREWS_FILTERS
+        payload: FinishedBrewsReport
     }
 
     export interface OpenDialog {
@@ -597,6 +603,7 @@ export namespace ApplicationActions {
 
         ApplicationStart |
         SetView |
+        SetFinishedBrewsFilters |
         OpenDialog |
         SetMessage |
         RemoveMessage |
@@ -612,6 +619,10 @@ export namespace ApplicationActions {
 
     export function setViewState(view: Views): SetView {
         return viewFromLocation(pushViewPath(view));
+    }
+
+    export function setFinishedBrewsFilters(filters: FinishedBrewsReport): SetFinishedBrewsFilters {
+        return {type: ActionTypes.SET_FINISHED_BREWS_FILTERS, payload: filters};
     }
 
     export function openMeasurementData(finishedBeerId: string): SetView {

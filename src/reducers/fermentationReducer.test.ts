@@ -159,6 +159,22 @@ describe('fermentationReducer', () => {
     expect(afterB.byBrewId['brew-a'].actions[0].status).toBe('COMPLETED');
     expect(afterB.byBrewId['brew-b'].actions[0].status).toBe('PENDING');
   });
+  it('keeps warning refreshes scoped and ignores stale pending actions after completion', () => {
+    const action = {actionId: 'a', sourceType: 'DRY_HOP', status: 'PENDING' as const, warningActive: false};
+    const details = {measurements: [], devices: [], actions: [action]};
+    const loadedA = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('brew-a', details));
+    const loaded = fermentationReducer(loadedA, FermentationActions.loadSuccess('brew-b', details));
+    const warned = {...action, warningActive: true};
+    const refreshed = fermentationReducer(loaded, FermentationActions.refreshActionsSuccess('brew-a', [warned]));
+    expect(refreshed.byBrewId['brew-b']).toBe(details);
+    expect(refreshed.byBrewId['brew-a'].measurements).toBe(details.measurements);
+    expect(refreshed.byBrewId['brew-a'].devices).toBe(details.devices);
+    expect(refreshed.byBrewId['brew-a'].actions).toEqual([warned]);
+    expect(fermentationReducer(refreshed, FermentationActions.refreshActionsSuccess('brew-a', [{...warned}]))).toBe(refreshed);
+
+    const completed = fermentationReducer(refreshed, FermentationActions.completeActionSuccess('brew-a', {...action, status: 'COMPLETED'}));
+    expect(fermentationReducer(completed, FermentationActions.refreshActionsSuccess('brew-a', [warned]))).toBe(completed);
+  });
   it('replaces the backend due projection after Plato reload without completing the action', () => {
     const details = (due: boolean) => ({measurements: [], devices: [], actions: [{actionId: 'plato-action', sourceType: 'ADDITIONAL_INGREDIENT', status: 'PENDING' as const, due, triggerType: 'PLATO_THRESHOLD' as any, triggerValue: 5}]});
     const before = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('brew-a', details(false)));

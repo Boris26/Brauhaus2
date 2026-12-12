@@ -20,3 +20,33 @@ There is no interval or timer in the fermentation detail component. Its mount ef
 ## Cross-repository requirements
 
 BeerDataStore must support ordered, exclusive `afterId` reads and return canonical `FermentationMeasurement` DTOs. The gateway path must publish the two persisted-record events only after BeerDataStore persistence succeeds. Event delivery and the endpoint deployment are **Needs verification** in BeerDataStore/FermentationSensorGateway. During a mixed-version rollout, old invalidations are safely ignored, but live points appear only after the new event contract is deployed; reconnect recovery likewise requires `afterId` support.
+
+## Vorwarnzustand von Gärungsaktionen
+
+Der lokale BeerDataStore-Vertrag ab `a1faa69` definiert `warningActive` als
+aktuelle serverseitige Projektion auf dem Runtime-DTO von
+`GET /fermentation/beers/{finishedBeerId}/recipe-actions`. REST und Scheduler
+verwenden dieselbe Zeitfensterberechnung mit der aktuellen Konfiguration
+`fermentationActionWarningSeconds` in Sekunden. Ein fehlendes Feld bei älteren
+Backends ergibt den bisherigen Status ohne Vorwarnung. `warnedAt` bleibt ein
+Zeitstempel der Benachrichtigungshistorie.
+
+Der vorhandene UI-WebSocket sendet `FERMENTATION_DATA_CHANGED` mit
+`change: "RECIPE_ACTIONS"` und `beerId` (konkrete `FinishedBrew.id`). Bei einer
+Änderung der Warnmenge lädt die UI ausschließlich die REST-Aktionsliste des
+betroffenen geladenen Suds nach. Beim Wiederverbinden werden die Listen der
+bereits geladenen Sude einmalig aktualisiert. Eine Invalidierung während des
+initialen Ladens wartet auf den Abschluss des Aggregatabrufs. Die vorhandene
+Messhistorie, Sensorzuordnungen und Diagramme bleiben dabei erhalten.
+
+Pfeilleiste und geöffneter Aktionsdialog lesen dieselbe Aktionsliste. Die Anzeige
+verwendet `COMPLETED` und `SKIPPED` vor `due`, dann `warningActive`, dann
+„Geplant“. Die vorhandene Definitions- bzw. Anzeigereihenfolge bleibt stabil.
+Bestätigen und Überspringen verwenden die bestehenden Endpunkte, Regeln und
+kanonischen Antworten.
+
+Der Gateway-Vertrag signalisiert Änderungen der Warnmenge. Bei Vorwarnzeit
+null oder einer vollständig zwischen Scheduler-Ticks verstrichenen Warnphase
+kann ein Fälligkeitswechsel ohne eigenes `RECIPE_ACTIONS`-Signal auftreten.
+Die UI übernimmt ihn beim nächsten bestehenden REST-Abruf. Die Auslieferung von
+BeerDataStore und Gateway mit diesem Vertrag ist **Needs verification**.

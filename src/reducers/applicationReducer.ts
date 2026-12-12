@@ -1,3 +1,4 @@
+import type {FinishedBrewsReport} from '../model/PdfReport';
 import {ApplicationActions} from '../actions/actions';
 import {Views} from '../enums/eViews';
 import { resolveInitialView } from '../utils/viewRoutes';
@@ -11,6 +12,7 @@ export const MAX_APPLICATION_MESSAGES = 100;
 
 export interface ApplicationReducerState {
     view: Views;
+    finishedBrewsFilters: FinishedBrewsReport;
     errorDialogHeader: string;
     errorDialogMessage: string;
     errorDialogOpen: boolean;
@@ -20,6 +22,7 @@ export interface ApplicationReducerState {
 
 export const initialApplicationState: ApplicationReducerState = {
     view: resolveInitialView(),
+    finishedBrewsFilters: {active: 'all'},
     errorDialogHeader: '',
     errorDialogMessage: '',
     errorDialogOpen: false,
@@ -35,6 +38,8 @@ const applicationReducer = (
         case ApplicationActions.ActionTypes.SET_VIEW: {
             return { ...aState, view: resolveAllowedView(aAction.payload.view, getUiMode()) };
         }
+        case ActionTypes.SET_FINISHED_BREWS_FILTERS:
+            return {...aState, finishedBrewsFilters: aAction.payload};
         case ApplicationActions.ActionTypes.OPEN_ERROR_DIALOG: {
             return {
                 ...aState,

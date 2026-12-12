@@ -16,6 +16,7 @@ import FormField from '../../../../components/FormField/FormField';
 import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalDialog';
 import {eBrewState} from '../../../../enums/eBrewState';
 import {FinishedBrew} from '../../../../model/FinishedBrew';
+import {canTransitionBrew} from '../../../../utils/brewLifecycle';
 import {FermentationGuidance, FermentationJournalEntry, FermentationJournalWrite, FermentationPhaseHistory, FermentationPhaseState, FermentationPlanEntry, PhaseParameters} from '../../../../model/Fermentation';
 import {deriveFermentationPhaseCards, durationDaysLabel, durationSecondsLabel, FermentationPhaseCardStatus, fermentationPhaseLabel, localDateAndTimeToOffsetIso} from '../../../../utils/fermentationGuidance';
 import './FermentationGuidance.css';
@@ -26,7 +27,9 @@ interface GuidanceProps {
   pendingIds: string[];
   writeErrors: Record<string, string>;
   savePlan: (brewId: string, plan: FermentationPlanEntry[]) => void;
-  transition: (brew: FinishedBrew, phaseParameters?: PhaseParameters) => void;
+  startPhase: (target: FermentationPhaseState, parameters: PhaseParameters, onSuccess: () => void) => void;
+  savingLifecycle?: boolean;
+  lifecycleError?: string;
   addTemperatureChange: (brewId: string, phaseId: number, targetTemperature: number) => void;
   updatePhaseNote: (brewId: string, phaseId: number, note: string | null) => void;
   createJournalEntry: (brewId: string, entry: FermentationJournalWrite) => void;
@@ -76,26 +79,62 @@ const FermentationPhaseRail = React.memo((props: {
   </section>;
 });
 
+const usePhaseRunParameters = (target: FermentationPhaseState | null, planned: FermentationPlanEntry | undefined, busy: boolean) => {
+  const [draft, setDraft] = useState<{temperature: string; duration: string; note: string}>();
+  const [validation, setValidation] = useState('');
+  useEffect(() => {
+    setDraft(undefined);
+    setValidation('');
+  }, [target]);
+
+  const values = draft ?? {
+    temperature: planned ? String(planned.targetTemperature) : '',
+    duration: planned?.plannedDurationDays == null ? '' : String(planned.plannedDurationDays),
+    note: planned?.note ?? '',
+  };
+  const parameters = (): PhaseParameters | undefined => {
+    const targetTemperature = values.temperature === '' ? null : Number(values.temperature);
+    const plannedDurationDays = values.duration === '' ? null : Number(values.duration);
+    if (targetTemperature !== null && (!Number.isFinite(targetTemperature) || targetTemperature < -273.15)) {
+      setValidation('Bitte eine gültige Solltemperatur eingeben.');
+      return undefined;
+    }
+    if (plannedDurationDays !== null && (!Number.isFinite(plannedDurationDays) || plannedDurationDays < 0)) {
+      setValidation('Bitte eine gültige Plandauer ab 0 Tagen eingeben.');
+      return undefined;
+    }
+    setDraft(values);
+    setValidation('');
+    return {targetTemperature, plannedDurationDays, note: values.note.trim() || null};
+  };
+  const fields = <>
+    {validation && <Alert severity="error">{validation}</Alert>}
+    <div className="brauhaus-form fermentation-transition-form">
+      <FormField label="Solltemperatur °C" type="number" step="0.1" value={values.temperature} disabled={busy} onChange={event => setDraft({...values, temperature: event.target.value})}/>
+      <FormField label="Geplante Dauer (Tage, optional)" type="number" min="0" step="0.1" value={values.duration} disabled={busy} onChange={event => setDraft({...values, duration: event.target.value})}/>
+      <FormField label="Kommentar" multiline rows={2} value={values.note} disabled={busy} onChange={event => setDraft({...values, note: event.target.value})}/>
+    </div>
+  </>;
+  return {parameters, fields, setValidation};
+};
+
+const PhaseStartButton: React.FC<{busy: boolean; pending?: boolean; onClick: () => void; children: React.ReactNode}> = ({busy, pending, onClick, children}) =>
+  <Button className="brauhaus-button brauhaus-button-primary" variant="contained" onClick={onClick} disabled={busy}
+    startIcon={pending ? <CircularProgress size={18}/> : <PlayArrowIcon/>}>{children}</Button>;
+
 export const FermentationTransitionDialog: React.FC<{open: boolean; target: FermentationPhaseState | null; plan: FermentationPlanEntry[]; pending: boolean; planPending: boolean; error?: string; planError?: string; onClose: () => void; onStart: (parameters: PhaseParameters) => void; onSavePlan: (plan: FermentationPlanEntry[]) => void}> = ({open, target, plan, pending, planPending, error, planError, onClose, onStart, onSavePlan}) => {
   const planned = target ? plan.find(entry => entry.state === target) : undefined;
-  const [temperature, setTemperature] = useState(''); const [duration, setDuration] = useState(''); const [note, setNote] = useState(''); const [validation, setValidation] = useState('');
+  const busy = pending || planPending;
+  const {parameters, fields, setValidation} = usePhaseRunParameters(open ? target : null, planned, busy);
   const planWasPending = useRef(false);
-  useEffect(() => { if (open && target) { setTemperature(planned ? String(planned.targetTemperature) : ''); setDuration(planned?.plannedDurationDays == null ? '' : String(planned.plannedDurationDays)); setNote(planned?.note ?? ''); setValidation(''); } }, [open, target, planned]);
   useEffect(() => { if (planPending) planWasPending.current = true; else if (open && planWasPending.current) { planWasPending.current = false; if (!planError) onClose(); } }, [planPending, planError, onClose, open]);
   if (!target) return null;
-  const parameters = (): PhaseParameters | undefined => {
-    const targetTemperature = temperature === '' ? null : Number(temperature); const plannedDurationDays = duration === '' ? null : Number(duration);
-    if (targetTemperature !== null && (!Number.isFinite(targetTemperature) || targetTemperature < -273.15)) { setValidation('Bitte eine gültige Solltemperatur eingeben.'); return undefined; }
-    if (plannedDurationDays !== null && (!Number.isFinite(plannedDurationDays) || plannedDurationDays < 0)) { setValidation('Bitte eine gültige Plandauer ab 0 Tagen eingeben.'); return undefined; }
-    setValidation(''); return {targetTemperature, plannedDurationDays, note: note.trim() || null};
-  };
   const saveOnly = () => { const values = parameters(); if (!values || values.targetTemperature == null) { if (values) setValidation('Eine geplante Phase benötigt eine Solltemperatur.'); return; } onSavePlan([...plan, {state: target, targetTemperature: values.targetTemperature, plannedDurationDays: values.plannedDurationDays, note: values.note}]); };
   const start = () => { const values = parameters(); if (values) onStart(values); };
-  const busy = pending || planPending;
   return <AppDialog open={open} onClose={onClose} disableClose={busy} title={fermentationPhaseLabel(target)} icon={<PlayArrowIcon/>}
-    actions={<><DialogCancelButton onClick={onClose} disabled={busy}/>{!planned && <Button className="brauhaus-button brauhaus-button-secondary" onClick={saveOnly} disabled={busy}>Nur einplanen</Button>}<Button className="brauhaus-button brauhaus-button-primary" variant="contained" onClick={start} disabled={busy} startIcon={pending ? <CircularProgress size={18}/> : <PlayArrowIcon/>}>{planned ? 'Phase starten' : 'Hinzufügen und starten'}</Button></>}>
-    {(error || planError) && <Alert severity="error">{error || planError}</Alert>}{validation && <Alert severity="error">{validation}</Alert>}
-    <div className="brauhaus-form fermentation-transition-form"><FormField label="Solltemperatur °C" type="number" step="0.1" value={temperature} disabled={busy} onChange={event => setTemperature(event.target.value)}/><FormField label="Geplante Dauer (Tage, optional)" type="number" min="0" step="0.1" value={duration} disabled={busy} onChange={event => setDuration(event.target.value)}/><FormField label="Kommentar" multiline rows={2} value={note} disabled={busy} onChange={event => setNote(event.target.value)}/></div>
+    actions={<><DialogCancelButton onClick={onClose} disabled={busy}/>{!planned && <Button className="brauhaus-button brauhaus-button-secondary" onClick={saveOnly} disabled={busy}>Nur einplanen</Button>}<PhaseStartButton busy={busy} pending={pending} onClick={start}>{planned ? 'Phase starten' : 'Hinzufügen und starten'}</PhaseStartButton></>}>
+    {(error || planError) && <Alert severity="error">{error || planError}</Alert>}
+    {fields}
   </AppDialog>;
 };
 
@@ -167,11 +206,14 @@ const FermentationPhaseDetailsDialog: React.FC<{
   planError?: string;
   active: boolean;
   allowPlanEditing: boolean;
+  savingLifecycle?: boolean;
+  lifecycleError?: string;
+  onStart?: (parameters: PhaseParameters) => void;
   onClose: () => void;
   onSavePlan: GuidanceProps['savePlan'];
   onTemperature: GuidanceProps['addTemperatureChange'];
   onNote: GuidanceProps['updatePhaseNote'];
-}> = ({state, guidance, brewId, pendingIds, errors, planPending, planError, active, allowPlanEditing, onClose, onSavePlan, onTemperature, onNote}) => {
+}> = ({state, guidance, brewId, pendingIds, errors, planPending, planError, active, allowPlanEditing, savingLifecycle, lifecycleError, onStart, onClose, onSavePlan, onTemperature, onNote}) => {
   const [editingPlan, setEditingPlan] = useState(false);
   const [temperature, setTemperature] = useState('');
   const [duration, setDuration] = useState('');
@@ -189,8 +231,17 @@ const FermentationPhaseDetailsDialog: React.FC<{
       if (!planError) setEditingPlan(false);
     }
   }, [planPending, planError]);
+  const plan = guidance.plan.data?.find(phase => phase.state === state);
+  const busy = planPending || Boolean(savingLifecycle);
+  const runForm = usePhaseRunParameters(state, plan, busy);
   if (!state) return null;
-  const recipe = guidance.recipe.data?.phases?.find(phase => phase.state === state); const plan = guidance.plan.data?.find(phase => phase.state === state); const runs = guidance.phases.data?.filter(run => run.state === state) ?? [];
+  const recipe = guidance.recipe.data?.phases?.find(phase => phase.state === state);
+  const runs = guidance.phases.data?.filter(run => run.state === state) ?? [];
+  const start = () => {
+    if (busy || editingPlan || !onStart) return;
+    const values = runForm.parameters();
+    if (values) onStart(values);
+  };
   const beginPlanEdit = () => {
     setTemperature(plan ? String(plan.targetTemperature) : '');
     setDuration(plan?.plannedDurationDays == null ? '' : String(plan.plannedDurationDays));
@@ -223,23 +274,33 @@ const FermentationPhaseDetailsDialog: React.FC<{
   const pastRuns = runs.filter(run => run !== currentRun);
   const runProps = {brewId, pendingIds, errors, onTemperature, onNote};
   const canEditPlan = allowPlanEditing && (!active || !plan) && guidance.plan.status === 'loaded';
-  return <AppDialog open onClose={onClose} disableClose={planPending} title={fermentationPhaseLabel(state)} icon={<ThermostatIcon/>} maxWidth="sm" className="fermentation-phase-details" actions={<DialogCancelButton onClick={onClose} disabled={planPending} label="Schließen"/>}>
+  return <AppDialog open onClose={onClose} disableClose={busy} title={fermentationPhaseLabel(state)} icon={<ThermostatIcon/>} maxWidth="sm" className="fermentation-phase-details" actions={<>
+      <DialogCancelButton onClick={onClose} disabled={busy} label="Schließen"/>
+      {onStart && <PhaseStartButton busy={busy || editingPlan} pending={savingLifecycle} onClick={start}>
+        {pastRuns.some(run => run.endedAt !== null) ? 'Erneut starten' : 'Starten'}
+      </PhaseStartButton>}
+    </>}>
     <div className="fermentation-comparison"><div><strong>Rezept</strong><span>{guidance.recipe.status === 'error' ? 'Nicht verfügbar' : guidance.recipe.data?.phases === null ? 'Unbekannt' : recipe ? `${decimal(recipe.targetTemperature, ' °C')} / ${durationDaysLabel(recipe.plannedDurationDays)}` : 'Nicht vorgesehen'}</span></div><div><strong>Individuelle Planung</strong><span>{guidance.plan.status === 'error' ? 'Nicht verfügbar' : plan ? `${decimal(plan.targetTemperature, ' °C')} / ${durationDaysLabel(plan.plannedDurationDays)}` : 'Nicht geplant'}</span>{plan?.note && <small>{plan.note}</small>}</div></div>
     {guidance.recipe.data?.phases === null && <p className="fermentation-basis-hint">Rezeptbasis unbekannt</p>}
     {planError && <Alert severity="error">{planError}</Alert>}
     {canEditPlan && !editingPlan && <div className="fermentation-plan-actions">
-      <button type="button" className="brauhaus-button brauhaus-button-secondary" disabled={planPending} onClick={beginPlanEdit}>
+      <button type="button" className="brauhaus-button brauhaus-button-secondary" disabled={busy} onClick={beginPlanEdit}>
         {plan ? <><EditIcon fontSize="small"/>Plan bearbeiten</> : <><AddIcon fontSize="small"/>Individuelle Planung hinzufügen</>}
       </button>
-      {plan && <button type="button" className="brauhaus-button brauhaus-button-danger" disabled={planPending} onClick={removePlan}><DeleteOutlineIcon fontSize="small"/>Aus Planung entfernen</button>}
+      {plan && <button type="button" className="brauhaus-button brauhaus-button-danger" disabled={busy} onClick={removePlan}><DeleteOutlineIcon fontSize="small"/>Aus Planung entfernen</button>}
     </div>}
     {canEditPlan && editingPlan && <div className="fermentation-plan-edit">
       {validation && <Alert severity="error">{validation}</Alert>}
-      <FormField label="Solltemperatur °C" type="number" step="0.1" value={temperature} disabled={planPending} onChange={event => setTemperature(event.target.value)}/>
-      <FormField label="Geplante Dauer (Tage, optional)" type="number" min="0" step="0.1" value={duration} disabled={planPending} onChange={event => setDuration(event.target.value)}/>
-      <FormField label="Kommentar" value={note} disabled={planPending} onChange={event => setNote(event.target.value)}/>
-      <div className="fermentation-plan-edit__actions"><button type="button" className="brauhaus-button brauhaus-button-secondary" disabled={planPending} onClick={() => setEditingPlan(false)}>Abbrechen</button><Button className="brauhaus-button brauhaus-button-primary" variant="contained" disabled={planPending} onClick={savePlan} startIcon={planPending ? <CircularProgress size={18}/> : <SaveOutlinedIcon/>}>{planPending ? 'Speichert …' : 'Plan speichern'}</Button></div>
+      <FormField label="Solltemperatur °C" type="number" step="0.1" value={temperature} disabled={busy} onChange={event => setTemperature(event.target.value)}/>
+      <FormField label="Geplante Dauer (Tage, optional)" type="number" min="0" step="0.1" value={duration} disabled={busy} onChange={event => setDuration(event.target.value)}/>
+      <FormField label="Kommentar" value={note} disabled={busy} onChange={event => setNote(event.target.value)}/>
+      <div className="fermentation-plan-edit__actions"><button type="button" className="brauhaus-button brauhaus-button-secondary" disabled={busy} onClick={() => setEditingPlan(false)}>Abbrechen</button><Button className="brauhaus-button brauhaus-button-primary" variant="contained" disabled={busy} onClick={savePlan} startIcon={planPending ? <CircularProgress size={18}/> : <SaveOutlinedIcon/>}>{planPending ? 'Speichert …' : 'Plan speichern'}</Button></div>
     </div>}
+    {onStart && !editingPlan && <section className="fermentation-run-section">
+      <h4>Neuer Durchlauf</h4>
+      {lifecycleError && <Alert severity="error">{lifecycleError}</Alert>}
+      {runForm.fields}
+    </section>}
     {guidance.phases.status === 'error' && <Alert severity="warning">Die tatsächlichen Durchläufe sind nicht verfügbar.</Alert>}
     {currentRun && <section className="fermentation-run-section">
       <h4>Aktueller Durchlauf</h4>
@@ -304,8 +365,17 @@ const FermentationJournal: React.FC<FermentationJournalProps> = ({brewId, guidan
 export const FermentationPhaseGuidance: React.FC<GuidanceProps> = props => {
   const [selectedPhase, setSelectedPhase] = useState<FermentationPhaseState | null>(null);
   const planRequest = `${props.brew.id}/plan`;
+  const closeDetails = () => setSelectedPhase(null);
+  const startPhase = props.startPhase;
+  const canStart = selectedPhase && canTransitionBrew(props.brew.state, selectedPhase as eBrewState);
   return <><FermentationPhaseRail brew={props.brew} guidance={props.guidance} onSelect={setSelectedPhase}/>
-    {props.guidance && <FermentationPhaseDetailsDialog state={selectedPhase} guidance={props.guidance} brewId={props.brew.id} pendingIds={props.pendingIds} errors={props.writeErrors} planPending={props.pendingIds.includes(planRequest)} planError={props.writeErrors[planRequest]} active={props.brew.state === (selectedPhase as string | null)} allowPlanEditing={props.brew.state !== eBrewState.FINISHED} onClose={() => setSelectedPhase(null)} onSavePlan={props.savePlan} onTemperature={props.addTemperatureChange} onNote={props.updatePhaseNote}/>}
+    {props.guidance && <FermentationPhaseDetailsDialog state={selectedPhase} guidance={props.guidance} brewId={props.brew.id}
+      pendingIds={props.pendingIds} errors={props.writeErrors} planPending={props.pendingIds.includes(planRequest)} planError={props.writeErrors[planRequest]}
+      active={props.brew.state === (selectedPhase as string | null)} allowPlanEditing={props.brew.state !== eBrewState.FINISHED}
+      savingLifecycle={props.savingLifecycle} lifecycleError={props.lifecycleError}
+      onStart={canStart ? parameters => startPhase(selectedPhase, parameters, closeDetails) : undefined}
+      onClose={closeDetails} onSavePlan={props.savePlan} onTemperature={props.addTemperatureChange} onNote={props.updatePhaseNote}/>}
+
   </>;
 };
 

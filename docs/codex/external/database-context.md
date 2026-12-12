@@ -276,3 +276,11 @@ Deployment of this commit and its exact OpenAPI behind the UI's `/api/database` 
 ## Normalized ingredient/reference contract (current)
 
 Recipe ingredients no longer embed master names or properties. Malt/yeast uses contain `{id, quantity}`; hop uses contain `{id, quantity, usage, additionTime?, timeUnit?, trigger...}`; additional uses contain `{id, quantity, unit, phase, additionTime?, timeUnit?, note?, trigger...}`. Recipe trigger/contact instructions have no `actionId`; only generated runtime fermentation actions do. `POST /importbeer` may return `resolutionRequired: true` with unresolved ingredients and candidates. It persists nothing in that case. The caller retries the original source and the same idempotency key with explicit ingredient mappings. Exact/alias resolution can complete directly. Fuzzy/unknown values require an explicit mapping, and master creation uses the regular master-data POST routes.
+
+## Vorwarnzustand von Gärungsaktionen
+
+Brauhaus2 übernimmt seit dem BeerDataStore-Vertrag `a1faa69` die optionale
+REST-Projektion `warningActive`. Der Gateway meldet Änderungen der Warnmenge
+je `FinishedBrew.id` über `FERMENTATION_DATA_CHANGED` / `RECIPE_ACTIONS`.
+Die UI lädt daraufhin die kanonische Aktionsliste. Details zu älteren Backends
+und Wiederverbindungen stehen unter [Vorwarnzustand](../fermentation-data-loading.md#vorwarnzustand-von-gärungsaktionen).

@@ -30,6 +30,9 @@ describe('FermentationGatewayWebSocketController', () => {
   it('parses fermentation data invalidations and validates their contract', () => {
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'STATE'}))).toEqual({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'STATE'});
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'MEASUREMENT'}))).toEqual({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'MEASUREMENT'});
+    const actions = {type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'RECIPE_ACTIONS'};
+    expect(parseFermentationGatewayMessage(JSON.stringify(actions))).toEqual(actions);
+    expect(parseFermentationGatewayMessage(JSON.stringify({...actions, beerId: ''}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: '', change: 'STATE'}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'UNKNOWN'}))).toBeUndefined();
   });

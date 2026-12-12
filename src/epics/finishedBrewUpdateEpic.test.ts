@@ -43,6 +43,22 @@ describe('updateFinishedBeerEpic', () => {
     expect(actions.slice(1)).toEqual(refresh ? [FermentationActions.refreshDevices(), FermentationActions.refreshActions('A')] : []);
   });
 
+  it('starts a concrete phase with its parameters and refreshes the phase history after canonical success', async () => {
+    const previous = brew('A', 'original');
+    const request = {...previous, state: eBrewState.DIACETYL_REST};
+    const parameters = {targetTemperature: 19.5, plannedDurationDays: 2.5, note: 'Neuer Durchlauf'};
+    const canonical = {...request, note: 'server'};
+    const state$ = {value: {beerDataReducer: {finishedBrews: [previous]}, fermentationReducer: {
+      byBrewId: {A: {}}, guidanceByBrewId: {A: {}},
+    }}} as any;
+    repository.updateFinishedBeer.mockResolvedValue(canonical);
+
+    const actions = await firstValueFrom<any[]>(updateFinishedBeerEpic(of(BeerActions.updateActiveBeer(request, parameters)), state$).pipe(toArray()));
+
+    expect(repository.updateFinishedBeer).toHaveBeenCalledWith(request, parameters);
+    expect(actions).toEqual([BeerActions.updateFinishedBrewSuccess(canonical, 'A'), FermentationActions.refreshPhases('A')]);
+  });
+
   it('reports an API failure without emitting success or refreshing sensors', done => {
     repository.updateFinishedBeer.mockRejectedValue({response: {status: 409, data: {error: 'INVALID_FINISHED_BEER_TRANSITION'}}});
     const request = {...brew('A', 'original'), state: eBrewState.COLD_CRASH};

@@ -34,7 +34,7 @@ const guidance = (overrides: Partial<FermentationGuidance> = {}): FermentationGu
 });
 
 const callbacks = () => ({
-  savePlan: jest.fn(), transition: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(),
+  savePlan: jest.fn(), startPhase: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(),
   createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(),
 });
 
@@ -51,10 +51,11 @@ it('opens phase details from the rail without causing a status transition', () =
 
   expect(screen.getByRole('dialog')).toHaveTextContent('Aktueller Durchlauf');
   expect(screen.getByLabelText('Neue Solltemperatur °C')).toHaveValue(18);
+  expect(screen.queryByRole('button', {name: /^(Erneut starten|Starten)$/})).not.toBeInTheDocument();
   expect(screen.queryByText('Ursprünglicher Sollwert')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name: 'Plan bearbeiten'})).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name: 'Aus Planung entfernen'})).not.toBeInTheDocument();
-  expect(actions.transition).not.toHaveBeenCalled();
+  expect(actions.startPhase).not.toHaveBeenCalled();
 });
 
 it('sizes the rail from its visible phase count and renders every phase status', () => {
@@ -125,7 +126,7 @@ it('edits an individual plan from phase details and preserves the other plan ent
     {state: 'DIACETYL_REST', targetTemperature: 19, plannedDurationDays: 4, note: 'Kontrolle geändert'},
     {state: 'MATURATION', targetTemperature: 4, plannedDurationDays: 28, note: null},
   ]);
-  expect(actions.transition).not.toHaveBeenCalled();
+  expect(actions.startPhase).not.toHaveBeenCalled();
 });
 
 it('can add a plan entry for an already active spontaneous phase without restarting it', () => {
@@ -148,7 +149,7 @@ it('can add a plan entry for an already active spontaneous phase without restart
     {state: 'DIACETYL_REST', targetTemperature: 18, plannedDurationDays: null, note: 'Gärverlauf beobachten'},
   ]);
   expect(dialog).toHaveTextContent('Aktueller Durchlauf');
-  expect(actions.transition).not.toHaveBeenCalled();
+  expect(actions.startPhase).not.toHaveBeenCalled();
 });
 
 it('removes only the selected plan entry and leaves its actual runs visible', () => {
@@ -164,7 +165,7 @@ it('removes only the selected plan entry and leaves its actual runs visible', ()
     {state: 'MATURATION', targetTemperature: 4, plannedDurationDays: 28, note: null},
   ]);
   expect(dialog).toHaveTextContent('Frühere Durchläufe');
-  expect(actions.transition).not.toHaveBeenCalled();
+  expect(actions.startPhase).not.toHaveBeenCalled();
 });
 
 it('marks an unknown recipe basis with a subtle hint', () => {
