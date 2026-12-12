@@ -283,7 +283,7 @@ describe('BeerForm section navigation', () => {
             fermentationSteps: expect.arrayContaining([expect.objectContaining({type: 'Kochen', temperature: 100, time: 60})]),
             malts: [{id: 'm1', quantity: 4000}],
             wortBoiling: {totalTime: 0, hops: [{id: '1', quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
-            fermentationMaturation: {fermentationTemperature: 0, carbonation: 0, yeast: [{id: '1', quantity: 1}]},
+            fermentationMaturation: {yeast: [{id: '1', quantity: 1}]},
         }));
     });
 
@@ -305,6 +305,70 @@ describe('BeerForm section navigation', () => {
 
         expect(props.onSubmitBeer).toHaveBeenCalledTimes(1);
         expect(props.onSubmitBeer).toHaveBeenCalledWith(expect.objectContaining({id: 'beer-1', name: 'Altbier'}));
+    });
+
+    it('keeps optional fermentation phases absent for compatible existing recipes', () => {
+        const existingBeer: Beer = {
+            id: 'beer-legacy', name: 'Alt', type: 'Ale', color: 'amber', alcohol: 5, originalwort: 12, bitterness: 30, description: '', rating: 3,
+            mashVolume: 18, spargeVolume: 8, cookingTime: 60, cookingTemperatur: 99,
+            fermentation: [{type: 'Einmaischen', temperature: 57}, {type: 'Abmaischen', temperature: 78}, {type: 'Kochen', temperature: 99, time: 60}],
+            malts: [{id: 'm1', quantity: 4000}], wortBoiling: {totalTime: 60, hops: [{id: 1, quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
+            fermentationMaturation: {fermentationTemperature: 18, carbonation: 5, yeast: [{id: 1, quantity: 1}]},
+        };
+        const {props} = renderBeerForm({beers: [existingBeer]});
+        fireEvent.change(screen.getByLabelText(/Rezept auswählen/), {target: {value: existingBeer.id}});
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+
+        expect(screen.getByLabelText('Diacetylrast vorsehen')).not.toBeChecked();
+        expect(screen.getByLabelText('Cold Crash vorsehen')).not.toBeChecked();
+
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+        const submitted = (props.onSubmitBeer as jest.Mock).mock.calls[0][0];
+        expect(submitted.fermentationMaturation).not.toHaveProperty('diacetylRestTemperature');
+        expect(submitted.fermentationMaturation).not.toHaveProperty('coldCrashTemperature');
+    });
+
+    it('adds optional phases with an optional duration and round-trips their recipe fields', () => {
+        const {props} = renderBeerForm();
+        fillValidRecipe();
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+
+        fireEvent.click(screen.getByLabelText('Diacetylrast vorsehen'));
+        fireEvent.change(screen.getByLabelText('Diacetylrast Solltemperatur (°C)'), {target: {value: '18'}});
+        fireEvent.click(screen.getByLabelText('Cold Crash vorsehen'));
+        fireEvent.change(screen.getByLabelText('Cold Crash Solltemperatur (°C)'), {target: {value: '2'}});
+        fireEvent.change(screen.getByLabelText('Cold Crash geplante Dauer (Tage, optional)'), {target: {value: '2.5'}});
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+
+        expect(props.onSubmitBeer).toHaveBeenCalledWith(expect.objectContaining({fermentationMaturation: expect.objectContaining({
+            diacetylRestTemperature: 18,
+            coldCrashTemperature: 2,
+            coldCrashDurationDays: 2.5,
+        })}));
+        expect((props.onSubmitBeer as jest.Mock).mock.calls[0][0].fermentationMaturation).not.toHaveProperty('diacetylRestDurationDays');
+    });
+
+    it('loads existing optional values and explicitly removes a phase according to the backend contract', () => {
+        const existingBeer: Beer = {
+            id: 'beer-guidance', name: 'Lager', type: 'Lager', color: 'gold', alcohol: 5, originalwort: 12, bitterness: 25, description: '', rating: 3,
+            mashVolume: 18, spargeVolume: 8, cookingTime: 60, cookingTemperatur: 100,
+            fermentation: [{type: 'Einmaischen', temperature: 57}, {type: 'Abmaischen', temperature: 78}, {type: 'Kochen', temperature: 100, time: 60}],
+            malts: [{id: 'm1', quantity: 4000}], wortBoiling: {totalTime: 60, hops: [{id: 1, quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
+            fermentationMaturation: {fermentationTemperature: 12, fermentationDurationDays: 10, diacetylRestTemperature: 18, diacetylRestDurationDays: 3, coldCrashTemperature: 2, coldCrashDurationDays: null, maturationTemperature: 4, maturationDurationDays: 28, carbonation: 5, yeast: [{id: 1, quantity: 1}]},
+        };
+        const {props} = renderBeerForm({beers: [existingBeer]});
+        fireEvent.change(screen.getByLabelText(/Rezept auswählen/), {target: {value: existingBeer.id}});
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+        expect(screen.getByLabelText('Diacetylrast Solltemperatur (°C)')).toHaveValue(18);
+        expect(screen.getByLabelText('Diacetylrast geplante Dauer (Tage, optional)')).toHaveValue(3);
+
+        fireEvent.click(screen.getByLabelText('Diacetylrast vorsehen'));
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+
+        const submitted = (props.onSubmitBeer as jest.Mock).mock.calls[0][0];
+        expect(submitted.fermentationMaturation.diacetylRestTemperature).toBeNull();
+        expect(submitted.fermentationMaturation).not.toHaveProperty('diacetylRestDurationDays');
+        expect(submitted.fermentationMaturation).toMatchObject({coldCrashTemperature: 2, maturationTemperature: 4, maturationDurationDays: 28});
     });
 
     it('round-trips a complete dry-hop instruction without creating a recipe action id', () => {

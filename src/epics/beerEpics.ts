@@ -104,7 +104,10 @@ export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
       exhaustMap((action: any) => {
         const previous = state$?.value.beerDataReducer.finishedBrews?.find(brew => brew.id === action.payload.beer.id);
-        return from(FinishedBeerRepository.updateFinishedBeer(action.payload.beer)).pipe(
+        const updateRequest = action.payload.phaseParameters === undefined
+          ? FinishedBeerRepository.updateFinishedBeer(action.payload.beer)
+          : FinishedBeerRepository.updateFinishedBeer(action.payload.beer, action.payload.phaseParameters);
+        return from(updateRequest).pipe(
           mergeMap((beer) => {
             if (!beer || beer.id !== action.payload.beer.id || !Object.values(eBrewState).includes(beer.state)) {
               throw new Error('Die Update-Antwort enthält keinen gültigen Sudstatus.');
@@ -112,10 +115,12 @@ export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}
             const success = BeerActions.updateFinishedBrewSuccess(beer, action.payload.beer.id);
             const needsDeviceRefresh = previous && beer.id === previous.id
               && isActiveFermentation(previous.state) !== isActiveFermentation(beer.state)
-              && Object.keys(state$?.value.fermentationReducer.byBrewId ?? {}).length > 0;
-            const refreshActions = needsDeviceRefresh && state$?.value.fermentationReducer.byBrewId[previous.id];
+              && Object.keys(state$?.value.fermentationReducer?.byBrewId ?? {}).length > 0;
+            const refreshActions = needsDeviceRefresh && state$?.value.fermentationReducer?.byBrewId[previous.id];
+            const refreshPhaseHistory = Boolean(state$?.value.fermentationReducer?.guidanceByBrewId?.[beer.id]);
             return of(success, ...(needsDeviceRefresh ? [FermentationActions.refreshDevices()] : []),
-              ...(refreshActions ? [FermentationActions.refreshActions(previous.id)] : []));
+              ...(refreshActions ? [FermentationActions.refreshActions(previous.id)] : []),
+              ...(refreshPhaseHistory ? [FermentationActions.refreshPhases(beer.id)] : []));
           }),
           catchError((aError: Error) => from([
               BeerActions.updateFinishedBrewFailure(action.payload.beer.id, lifecycleErrorMessage(aError)),
@@ -127,15 +132,19 @@ export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}
   )
 ;
 
-export const startFermentationEpic = (action$: any) =>
+export const startFermentationEpic = (action$: any, state$?: {value: RootState}) =>
   action$.pipe(
     ofType(BeerActions.ActionTypes.START_FERMENTATION),
     groupBy((action: any) => action.payload.finishedBrewId),
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
       exhaustMap((action: any) => {
         const requestedId = action.payload.finishedBrewId;
-        return from(FinishedBeerRepository.startFermentation(requestedId)).pipe(
-          map((beer) => BeerActions.startFermentationSuccess(beer, requestedId)),
+        const startRequest = action.payload.phaseParameters === undefined
+          ? FinishedBeerRepository.startFermentation(requestedId)
+          : FinishedBeerRepository.startFermentation(requestedId, action.payload.phaseParameters);
+        return from(startRequest).pipe(
+          mergeMap((beer) => of(BeerActions.startFermentationSuccess(beer, requestedId),
+            ...(state$?.value.fermentationReducer?.guidanceByBrewId?.[requestedId] ? [FermentationActions.refreshPhases(requestedId)] : []))),
           catchError((aError: Error) => from([
             BeerActions.startFermentationFailure(requestedId, lifecycleErrorMessage(aError)),
             ApplicationActions.openErrorDialog(true, "Gärung konnte nicht gestartet werden", lifecycleErrorMessage(aError))

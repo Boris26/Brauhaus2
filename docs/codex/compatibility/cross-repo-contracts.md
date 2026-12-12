@@ -285,6 +285,14 @@ The Settings UI uses BeerDataStore's existing `GET /config` and partial `PUT /co
 
 The UI supports manual transitions in both directions among `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, and `MATURATION`, and confirmed completion to terminal `FINISHED`. It uses existing `PUT finishedbeer`, not the initial-start endpoint, and relies on BeerDataStore for history and canonical state. The inspected local backend contract supports the new values; deployment is **Needs verification**. Dry hop and fermentation additions remain separate runtime actions. PI control owns neither lifecycle validation nor recipe-action completion.
 
+### Individual guidance and journal (BeerDataStore #94)
+
+Brauhaus2 is implemented against BeerDataStore commit `174c856673cfd9114a76b291be55f207c730c0ba`. New recipe fields and all `finishedbeer/{id}/fermentation-*` routes are additive, but their deployed availability is **Needs verification**. `PUT fermentation-plan` is replace-all and its response is canonical. Recipe snapshot, batch plan, actual run history, and personal journal must not be collapsed into one frontend source of truth.
+
+Manual run customization uses nested `phaseParameters` on the existing initial-start or full finished-beer update contract. Missing properties and explicit null have different meanings. HTTP 409 preserves the old local lifecycle/run state and is presented to the user. Temperature is Celsius, plan duration is decimal days, actual duration is seconds, and all persisted instants are ISO-8601. Journal requests carry an explicit offset; backend responses may normalize to UTC.
+
+There is deliberately no PI-control, gateway, sensor-firmware, heating, cooling, countdown, or automatic transition contract in this work. Optional recipe removal follows BeerDataStore's explicit-null temperature rule and must not be reinterpreted by another repository.
+
 ### BeerDataStore normalized recipe ingredients and Import V2 resolution
 
 The UI now requires the hard-cut normalized BeerDataStore recipe contract: ingredient uses identify master data only by `id`; hop/additional timing is `additionTime`; recipe additional notes are `note`; and recipe uses have no `actionId`. Runtime `FermentationAction.actionId` remains unchanged. Import resolution is stateless: `resolutionRequired` responses are not inserted into recipe state, and the retry resends the unchanged source document and idempotency key with explicit `{ingredientType, sourceName, ingredientId}` mappings. Deployment against the matching BeerDataStore refactor is required.

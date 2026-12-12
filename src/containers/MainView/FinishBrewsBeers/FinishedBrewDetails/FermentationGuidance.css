@@ -1,0 +1,60 @@
+.fermentation-journal { display:grid; gap:var(--spacing-md); }
+.fermentation-journal__heading { display:flex; align-items:center; justify-content:space-between; gap:var(--spacing-md); }
+.fermentation-journal__heading h4 { margin:0; }
+.fermentation-journal__heading button { display:inline-flex; align-items:center; gap:var(--spacing-xs); }
+.fermentation-basis-hint { margin:0; color:var(--text-secondary); font-size:var(--font-size-small); }
+.fermentation-basis-hint { width:max-content; max-width:100%; padding:var(--spacing-xs) var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-small); }
+.fermentation-phase-details.MuiPaper-root { width:min(100% - calc(2 * var(--spacing-lg)),680px); }
+.fermentation-phase-details .app-dialog__content.MuiDialogContent-root {
+  display: grid;
+  gap: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+}
+.fermentation-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--spacing-sm); }
+.fermentation-comparison>div { min-width:0; display:flex; flex-direction:column; gap:2px; padding:var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-medium); }
+.fermentation-comparison>div>strong { font-size:var(--font-size-small); }
+.fermentation-comparison span,.fermentation-comparison small { color:var(--text-secondary); font-size:var(--font-size-small); }
+.fermentation-plan-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--spacing-sm); }
+.fermentation-plan-actions button { display:inline-flex; align-items:center; gap:var(--spacing-xs); }
+.fermentation-plan-edit { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end; gap:var(--spacing-sm); padding:var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-medium); }
+.fermentation-plan-edit>.brauhaus-form-field:last-of-type { grid-column:1 / -1; }
+.fermentation-plan-edit__actions { grid-column:1 / -1; display:flex; justify-content:flex-end; gap:var(--spacing-sm); }
+.fermentation-plan-edit__actions button { display:inline-flex; align-items:center; gap:var(--spacing-xs); }
+.fermentation-transition-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.fermentation-transition-form .brauhaus-form-field:last-child { grid-column:1 / -1; }
+.fermentation-run-section,.fermentation-run { display:grid; gap:var(--spacing-sm); min-width:0; }
+.fermentation-run-section h4,.fermentation-run-section h5 { margin:0; font-size:var(--font-size-small); }
+.fermentation-run { padding:var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-default); border-radius:var(--border-radius-medium); }
+.fermentation-run-fields { display:grid; gap:var(--spacing-xs); margin:0; font-size:var(--font-size-small); }
+.fermentation-run-fields div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--spacing-xs) var(--spacing-md); padding-block:var(--spacing-xs); border-bottom:1px solid var(--border-subtle); }
+.fermentation-run-fields dt { color:var(--text-secondary); font-weight:400; }
+.fermentation-run-fields dd { margin:0; }
+.fermentation-run-disclosure summary { cursor:pointer; padding:var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-small); font-size:var(--font-size-small); }
+.fermentation-run-disclosure[open] .fermentation-run { margin-top:var(--spacing-xs); }
+.fermentation-temperature-history { font-size:var(--font-size-small); }
+.fermentation-temperature-history ol { margin:var(--spacing-xs) 0 0; padding-left:var(--spacing-lg); }
+.fermentation-inline-edit { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:var(--spacing-sm); }
+.fermentation-inline-edit button,.fermentation-note-edit button { display:inline-flex; align-items:center; gap:var(--spacing-xs); }
+.fermentation-inline-edit small,.fermentation-note-edit small { grid-column:1 / -1; color:var(--color-error); }
+.fermentation-note-edit { display:grid; gap:var(--spacing-xs); }
+.fermentation-note-edit button { justify-self:end; }
+.fermentation-journal-list { list-style:none; display:grid; gap:var(--spacing-xs); margin:0; padding:0; }
+.fermentation-journal-list li { position:relative; display:grid; grid-template-columns:minmax(120px,auto) minmax(0,1fr) auto; align-items:center; gap:var(--spacing-sm); padding:var(--spacing-sm); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-medium); }
+.fermentation-journal-list time,.fermentation-journal-list small { color:var(--text-secondary); font-size:var(--font-size-small); }
+.fermentation-journal-list p { margin:0; }
+.fermentation-journal-list small { grid-column:2; }
+.fermentation-journal-list li>div { grid-column:3; grid-row:1 / span 2; display:flex; gap:var(--spacing-xs); }
+.fermentation-journal-list button { display:inline-flex; align-items:center; justify-content:center; width:var(--touch-target-min); height:var(--touch-target-min); color:var(--text-secondary); background:transparent; border:1px solid var(--border-default); border-radius:var(--border-radius-medium); }
+.fermentation-journal-list button:hover { color:var(--accent); border-color:var(--accent-border); }
+.fermentation-journal-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.fermentation-journal-form .is-full { grid-column:1 / -1; }
+@media (max-width:640px) {
+  .fermentation-comparison,.fermentation-journal-form { grid-template-columns:1fr; }
+  .fermentation-plan-edit,.fermentation-transition-form { grid-template-columns:1fr; }
+  .fermentation-plan-edit>.brauhaus-form-field:last-of-type,.fermentation-plan-edit__actions,.fermentation-transition-form .brauhaus-form-field:last-child,.fermentation-journal-form .is-full { grid-column:1; }
+  .fermentation-plan-edit__actions { flex-wrap:wrap; }
+  .fermentation-journal-list li { grid-template-columns:1fr auto; }
+  .fermentation-journal-list time,.fermentation-journal-list p,.fermentation-journal-list small { grid-column:1; }
+  .fermentation-journal-list li>div { grid-column:2; grid-row:1 / span 3; }
+  .fermentation-inline-edit { grid-template-columns:1fr; }
+}

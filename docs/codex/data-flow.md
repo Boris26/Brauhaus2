@@ -152,6 +152,16 @@ Before the dedicated action read completes, the detail presentation can use the 
 
 Both the compact finished-beer detail and each existing finished-brew table row link to `/finished-brews/{encodedFinishedBeerId}/measurements`. The route resolves the existing `FinishedBrew.id`, restores the finished-brew list only for direct entry, and reuses `FinishedBrewDetails` in measurement mode. That shared component remains the single owner of the fermentation aggregate load, so opening the analysis view does not introduce a second measurement-loading path or endpoint. Current values are selected independently from the unified measurement history; completed action markers use only backend `completedAt` timestamps.
 
+## Individual fermentation guidance and journal
+
+On dashboard entry, one keyed guidance action starts four independent reads for recipe snapshot, plan, actual phase history, and journal. Each request resolves into `loaded` or `error`; one missing endpoint does not erase the other successful resources. RxJS `switchMap` cancels adoption of an older read for the same finished-beer ID, while reducer keys prevent a delayed response for another selected brew from replacing the visible brew's state.
+
+Plan editing sends the complete displayed array through one exhaust-mapped PUT. The reducer does not update optimistically and replaces its plan only with the canonical response. “Nur einplanen” uses only this path. “Hinzufügen und starten” uses only the lifecycle command with `phaseParameters`; it does not claim that a plan write and a lifecycle write are atomic.
+
+Successful lifecycle PUT/start responses update the canonical finished brew and request only current phase history when that guidance resource is cached. Existing measurement histories, journal entries, device lists, charts, and sockets remain untouched unless the pre-existing active-boundary rules require device/action refreshes. Target-temperature and phase-note writes patch only the selected run from the canonical response. Journal create/update/delete patch only the keyed journal and sort observations newest first.
+
+Journal dialogs convert the selected local date and time to ISO-8601 with the browser's explicit current offset. They never derive phase changes. Recipe, plan, actual run, and journal values are rendered as separate facts; null durations/temperatures remain unknown and are never coerced to zero.
+
 ## Fermentation gateway live status
 
 1. At app-shell startup, the UI independently opens the native same-origin WebSocket `/api/fermentation/ui` while retaining the existing BrewmasterController Socket.IO connection.

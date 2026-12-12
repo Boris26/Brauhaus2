@@ -24,8 +24,18 @@ Recipe scaling requires optional numeric `referenceVolume` (liters) and `referen
 | GET | `config` | Load BeerDataStore configuration for fermentation-action notifications | Includes integer `fermentationActionWarningSeconds >= 0` and integer `fermentationActionReminderIntervalSeconds > 0` |
 | PUT | `config` | Partially update BeerDataStore configuration | Sends only changed configuration fields and returns the canonical configuration; both fermentation notification values remain seconds |
 | POST | `finishedbeer` | Create finished brew | Complete payload without `id`; backend generates the UUID and returns the created `FinishedBrew` |
-| PUT | `finishedbeer` | Update finished brew | Complete `FinishedBrew` including its existing `id`; returns the updated `FinishedBrew` |
-| POST | `finishedbeer/{id}/start-fermentation` | Start fermentation manually | no request body; idempotently returns the canonical updated `FinishedBrew` with `state: FERMENTATION` and server-owned `fermentationStartedAt` |
+| PUT | `finishedbeer` | Update finished brew / change phase | Complete `FinishedBrew` including its existing `id`, optionally plus `phaseParameters`; returns the canonical updated `FinishedBrew` |
+| POST | `finishedbeer/{id}/start-fermentation` | Start fermentation manually | bodyless for the unchanged legacy flow or `{ phaseParameters }` for a customized concrete run; returns the canonical updated `FinishedBrew` with server-owned `fermentationStartedAt` |
+| GET | `finishedbeer/{id}/fermentation-recipe` | Load immutable recipe guidance snapshot | `{ phases: FermentationRecipePhase[] | null }`; `null` means unknown recipe basis |
+| GET | `finishedbeer/{id}/fermentation-plan` | Load batch-specific plan | complete ordered `FermentationPlanEntry[]` |
+| PUT | `finishedbeer/{id}/fermentation-plan` | Replace batch-specific plan | complete unique plan array; returns canonical complete array |
+| GET | `finishedbeer/{id}/fermentation-phases` | Load actual phase runs | ordered `FermentationPhaseHistory[]` including nullable values and temperature changes |
+| POST | `finishedbeer/{id}/fermentation-phases/{phaseId}/temperature-changes` | Change active-run target | `{ targetTemperature }`; returns canonical temperature-change record; closed runs conflict |
+| PATCH | `finishedbeer/{id}/fermentation-phases/{phaseId}/note` | Set/delete run note | `{ note: string | null }`; remains valid for closed runs |
+| GET | `finishedbeer/{id}/fermentation-journal` | Load personal observations | complete journal array |
+| POST | `finishedbeer/{id}/fermentation-journal` | Create observation | `{ observedAt, note, phaseHistoryId? }`; `observedAt` contains an explicit UTC offset |
+| PUT | `finishedbeer/{id}/fermentation-journal/{entryId}` | Replace observation | same write DTO; returns canonical entry |
+| DELETE | `finishedbeer/{id}/fermentation-journal/{entryId}` | Delete observation | no body |
 | DELETE | `finishedbeer/{id}` | Delete finished brew | no body |
 | GET | `hops` | Load hops | `Hops[]` |
 | POST | `hop` | Create hop | `Hops` |
@@ -171,7 +181,13 @@ Temperatures are Celsius, Plato values are degrees Plato, timestamps are ISO-860
 
 Finished-beer state values are `WAITING_FOR_FERMENTATION`, `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, `MATURATION`, and `FINISHED`. Bodyless `POST finishedbeer/{id}/start-fermentation` is reserved for the initial start. Subsequent manual phase changes use the existing complete `PUT finishedbeer` DTO and adopt its canonical response; all four fermentation phases can be revisited or skipped and `FINISHED` is terminal. BeerDataStore may reject stale/invalid writes with HTTP 409 and `INVALID_FINISHED_BEER_TRANSITION`. Unknown state strings are displayed defensively.
 
-The inspected BeerDataStore OpenAPI exposes `GET finishedbeer/{id}/fermentation-phases`: ordered entries `{id, finishedBeerId, state, startedAt, endedAt}`, with integer ID, ISO UTC timestamps, nullable end and potentially incomplete legacy history. This UI does not fetch or display the history in this stage. Deployment of the extended backend is **Needs verification**.
+The BeerDataStore contract pinned at commit `174c856673cfd9114a76b291be55f207c730c0ba` extends phase history with nullable `targetTemperature`, `plannedDurationDays`, `note`, `actualDurationSeconds`, and chronological `temperatureChanges`. Running duration is a read-only UI projection from `startedAt`; completed duration uses backend `actualDurationSeconds`. Null is never zero. The UI now fetches this history for phase details and refreshes it after a successful lifecycle change. Deployment of this exact backend commit behind `/api/database` is **Needs verification**.
+
+Recipe `fermentationMaturation` additively accepts `diacetylRestTemperature`, `diacetylRestDurationDays`, `coldCrashTemperature`, and `coldCrashDurationDays`. A duration requires its phase temperature. On recipe update, omitted optional fields preserve existing phase guidance; the explicit backend removal form is the phase temperature set to `null` without its duration. Existing recipes without these fields remain valid.
+
+`PhaseParameters` contains independently optional `targetTemperature`, `plannedDurationDays`, and `note`. Omission inherits an existing batch plan value; explicit `null` records an unknown/empty value. Plan entries require a non-null target temperature. `PUT fermentation-plan` replaces the complete array and its response is authoritative. A plan write never changes lifecycle state, phase history, measurements, sensor control, or the source recipe.
+
+Journal write timestamps must contain an explicit UTC offset. Response timestamps are canonical UTC instants. Journal editing and deletion remain allowed after `FINISHED`. Errors use the normal 400/404 envelopes; lifecycle races and closed-run target changes can return HTTP 409 and are shown without optimistic state changes.
 
 Dry-hop and fermentation-phase additional-ingredient DTOs use one Recipe Action Contract: `actionId`, `triggerType`, `triggerValue`, `triggerUnit`, `contactTime`, and `contactTimeUnit`. Trigger types are `TIME_OFFSET | PLATO_THRESHOLD | MANUAL`; units are `MINUTES | HOURS | DAYS | PLATO`, while contact time accepts only the three time units. `PLATO_THRESHOLD` always uses `PLATO`, and `MANUAL` has no value/unit. `Hop.additionTime/timeUnit` is used only by brew-day hop usages; `DRY_HOP` uses Recipe Action fields exclusively. BRAUHAUS v2 is a hard cut: the UI has no mapper, migration, fallback, or local-storage compatibility for older recipe-action fields.
 

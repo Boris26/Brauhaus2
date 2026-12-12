@@ -69,4 +69,24 @@ describe('FinishedBeerRepository', () => {
 
         expect(mockedApi.post).toHaveBeenCalledWith('finishedbeer/brew%20%2F%201/start-fermentation', undefined);
     });
+
+    it('sends phase parameters only when a concrete lifecycle run is customized', async () => {
+        const parameters = {targetTemperature: 18, plannedDurationDays: null, note: 'Spontane Rast'};
+        mockedApi.post.mockResolvedValueOnce({data: {...createPayload, id: 'brew-1', state: eBrewState.FERMENTATION}});
+
+        await FinishedBeerRepository.startFermentation('brew-1', parameters);
+
+        expect(mockedApi.post).toHaveBeenCalledWith('finishedbeer/brew-1/start-fermentation', {phaseParameters: parameters});
+    });
+
+    it('keeps explicit null phase parameters in lifecycle PUT payloads', async () => {
+        const {fermentationActions, ...existingFields} = createPayload;
+        const existing: FinishedBrew = {...existingFields, id: 'existing-id', state: eBrewState.DIACETYL_REST};
+        const parameters = {targetTemperature: null, plannedDurationDays: null, note: null};
+        mockedApi.put.mockResolvedValueOnce({data: existing});
+
+        await FinishedBeerRepository.updateFinishedBeer(existing, parameters);
+
+        expect(mockedApi.put).toHaveBeenCalledWith('finishedbeer', {...existing, phaseParameters: parameters});
+    });
 });

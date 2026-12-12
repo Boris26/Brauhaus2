@@ -1,4 +1,3 @@
-import { MashingType } from '../enums/eMashingType';
 import { RestExecutionMode } from '../enums/eRestExecutionMode';
 import { HopTimeUnit } from '../enums/eHopTimeUnit';
 import { HopUsage } from '../enums/eHopUsage';
@@ -39,8 +38,15 @@ export interface YeastDTO {
 }
 
 export interface FermentationMaturationDTO {
-    fermentationTemperature: number;
-    carbonation: number;
+    fermentationTemperature?: number | null;
+    fermentationDurationDays?: number | null;
+    diacetylRestTemperature?: number | null;
+    diacetylRestDurationDays?: number | null;
+    coldCrashTemperature?: number | null;
+    coldCrashDurationDays?: number | null;
+    maturationTemperature?: number | null;
+    maturationDurationDays?: number | null;
+    carbonation?: number | null;
     yeast: YeastDTO[];
 }
 

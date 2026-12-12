@@ -11,6 +11,24 @@ import axios from 'axios';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
 
+const guidanceErrorMessage = (error: unknown): string => {
+  if (axios.isAxiosError(error)) {
+    const body = error.response?.data as {message?: unknown; detail?: unknown; error?: unknown} | undefined;
+    const nestedError = body?.error && typeof body.error === 'object'
+      ? body.error as {message?: unknown; code?: unknown}
+      : undefined;
+    const candidate = nestedError?.message ?? body?.message ?? body?.detail
+      ?? (typeof body?.error === 'string' ? body.error : nestedError?.code);
+    return typeof candidate === 'string' && candidate.trim() ? candidate : error.message;
+  }
+  return error instanceof Error ? error.message : 'Die Gärdaten konnten nicht verarbeitet werden.';
+};
+
+const guidanceResource = async <T>(request: Promise<T>) => {
+  try { return {status: 'loaded' as const, data: await request}; }
+  catch (error) { return {status: 'error' as const, error: guidanceErrorMessage(error)}; }
+};
+
 export const loadFermentationEpic = (action$: any) => action$.pipe(
   ofType(FermentationActionTypes.LOAD),
   groupBy((action: any) => action.payload.brewId),
@@ -96,7 +114,7 @@ export const skipFermentationActionEpic = (action$: any) => action$.pipe(
   groupBy((action: any) => `${action.payload.brewId}/${action.payload.actionId}`),
   mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) =>
     from(FermentationRepository.skipAction(action.payload.brewId, action.payload.actionId)).pipe(
-      mergeMap(() => of(FermentationActions.skipActionSuccess(action.payload.brewId, action.payload.actionId), FermentationActions.load(action.payload.brewId))),
+      map(skippedAction => FermentationActions.skipActionSuccess(action.payload.brewId, skippedAction)),
       catchError(error => of(FermentationActions.skipActionFailure(action.payload.brewId, action.payload.actionId, error.message)))
     )
   )))
@@ -226,4 +244,81 @@ export const loadBubbleActivityEpic = (action$: any) => action$.pipe(
   })))
 );
 
-export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic];
+export const loadFermentationGuidanceEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.LOAD_GUIDANCE),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => {
+    const brewId = action.payload.brewId;
+    return from(Promise.all([
+      guidanceResource(FermentationRepository.getRecipeGuidance(brewId)),
+      guidanceResource(FermentationRepository.getPlan(brewId)),
+      guidanceResource(FermentationRepository.getPhaseHistory(brewId)),
+      guidanceResource(FermentationRepository.getJournal(brewId)),
+    ])).pipe(map(([recipe, plan, phases, journal]) => FermentationActions.loadGuidanceResult(brewId, {recipe, plan, phases, journal})));
+  })))
+);
+
+export const refreshFermentationPhasesEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.REFRESH_PHASES),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => from(FermentationRepository.getPhaseHistory(action.payload.brewId)).pipe(
+    map(phases => FermentationActions.refreshPhasesSuccess(action.payload.brewId, phases)),
+    catchError(error => of(FermentationActions.refreshPhasesFailure(action.payload.brewId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const saveFermentationPlanEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.SAVE_PLAN),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.replacePlan(action.payload.brewId, action.payload.plan)).pipe(
+    map(plan => FermentationActions.savePlanSuccess(action.payload.brewId, plan)),
+    catchError(error => of(FermentationActions.savePlanFailure(action.payload.brewId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const addFermentationTemperatureChangeEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.ADD_TEMPERATURE_CHANGE),
+  groupBy((action: any) => `${action.payload.brewId}/${action.payload.phaseId}`),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.addTemperatureChange(action.payload.brewId, action.payload.phaseId, action.payload.targetTemperature)).pipe(
+    map(change => FermentationActions.addTemperatureChangeSuccess(action.payload.brewId, action.payload.phaseId, change)),
+    catchError(error => of(FermentationActions.addTemperatureChangeFailure(action.payload.brewId, action.payload.phaseId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const updateFermentationPhaseNoteEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.UPDATE_PHASE_NOTE),
+  groupBy((action: any) => `${action.payload.brewId}/${action.payload.phaseId}`),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.updatePhaseNote(action.payload.brewId, action.payload.phaseId, action.payload.note)).pipe(
+    map(response => FermentationActions.updatePhaseNoteSuccess(action.payload.brewId, action.payload.phaseId, response.note ?? null)),
+    catchError(error => of(FermentationActions.updatePhaseNoteFailure(action.payload.brewId, action.payload.phaseId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const createFermentationJournalEntryEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.CREATE_JOURNAL_ENTRY),
+  groupBy((action: any) => action.payload.brewId),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.createJournalEntry(action.payload.brewId, action.payload.entry)).pipe(
+    map(entry => FermentationActions.createJournalEntrySuccess(action.payload.brewId, entry)),
+    catchError(error => of(FermentationActions.createJournalEntryFailure(action.payload.brewId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const updateFermentationJournalEntryEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.UPDATE_JOURNAL_ENTRY),
+  groupBy((action: any) => `${action.payload.brewId}/${action.payload.entryId}`),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.updateJournalEntry(action.payload.brewId, action.payload.entryId, action.payload.entry)).pipe(
+    map(entry => FermentationActions.updateJournalEntrySuccess(action.payload.brewId, entry)),
+    catchError(error => of(FermentationActions.updateJournalEntryFailure(action.payload.brewId, action.payload.entryId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const deleteFermentationJournalEntryEpic = (action$: any) => action$.pipe(
+  ofType(FermentationActionTypes.DELETE_JOURNAL_ENTRY),
+  groupBy((action: any) => `${action.payload.brewId}/${action.payload.entryId}`),
+  mergeMap((group$: any) => group$.pipe(exhaustMap((action: any) => from(FermentationRepository.deleteJournalEntry(action.payload.brewId, action.payload.entryId)).pipe(
+    map(() => FermentationActions.deleteJournalEntrySuccess(action.payload.brewId, action.payload.entryId)),
+    catchError(error => of(FermentationActions.deleteJournalEntryFailure(action.payload.brewId, action.payload.entryId, guidanceErrorMessage(error)))),
+  ))))
+);
+
+export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic, loadFermentationGuidanceEpic, refreshFermentationPhasesEpic, saveFermentationPlanEpic, addFermentationTemperatureChangeEpic, updateFermentationPhaseNoteEpic, createFermentationJournalEntryEpic, updateFermentationJournalEntryEpic, deleteFermentationJournalEntryEpic];

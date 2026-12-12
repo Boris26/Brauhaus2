@@ -2,12 +2,13 @@ import {firstValueFrom, of, Subject} from 'rxjs';
 import {toArray} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
-import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, requestTemperatureEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
+import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createFermentationJournalEntryEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, loadFermentationGuidanceEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, requestTemperatureEpic, saveFermentationPlanEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
 import {ApplicationActions, BeerActions} from '../actions/actions';
 import {beerDataReducer, initialBeerState} from '../reducers/beerReducer';
 
 jest.mock('../repositorys/FermentationRepository', () => ({FermentationRepository: {
   createMeasurement: jest.fn(), requestTemperature: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
+  getRecipeGuidance: jest.fn(), getPlan: jest.fn(), getPhaseHistory: jest.fn(), getJournal: jest.fn(), replacePlan: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(), createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(),
 }}));
 const repository = FermentationRepository as jest.Mocked<typeof FermentationRepository>;
 
@@ -113,11 +114,12 @@ it('appends the canonical manual measurement without reloading history', done =>
   });
 });
 
-it('skips by finished beer and action id and reloads backend state', done => {
+it('adopts the canonical skipped action without reloading the aggregate', done => {
   repository.skipAction.mockResolvedValue({actionId: 'action-a', sourceType: 'DRY_HOP', status: 'SKIPPED'});
   skipFermentationActionEpic(of(FermentationActions.skipAction('brew-a', 'action-a'))).pipe(toArray()).subscribe((actions: any[]) => {
     expect(repository.skipAction).toHaveBeenCalledWith('brew-a', 'action-a');
-    expect(actions.map(action => action.type)).toEqual([FermentationActionTypes.SKIP_ACTION_SUCCESS, FermentationActionTypes.LOAD]);
+    expect(actions.map(action => action.type)).toEqual([FermentationActionTypes.SKIP_ACTION_SUCCESS]);
+    expect(actions[0].payload.action).toMatchObject({actionId: 'action-a', status: 'SKIPPED'});
     done();
   });
 });
@@ -265,4 +267,42 @@ it('makes the canonical WAITING_FOR_FERMENTATION to FERMENTATION response visibl
   const refreshing = beerDataReducer({...initialBeerState, finishedBrews: [waiting]}, BeerActions.getFinishedBeers(true));
   const refreshed = beerDataReducer(refreshing, BeerActions.getFinishedBeersSuccess([fermenting]));
   expect(refreshed.finishedBrews?.[0].state).toBe('FERMENTATION');
+});
+
+it('loads guidance resources independently so an older backend is not reported as empty success', async () => {
+  repository.getRecipeGuidance.mockRejectedValueOnce({isAxiosError: true, message: '404', response: {status: 404, data: {error: 'NOT_FOUND'}}});
+  repository.getPlan.mockResolvedValueOnce([]);
+  repository.getPhaseHistory.mockRejectedValueOnce(new Error('HTTP 404'));
+  repository.getJournal.mockResolvedValueOnce([]);
+
+  const action: any = await firstValueFrom(loadFermentationGuidanceEpic(of(FermentationActions.loadGuidance('brew-a'))));
+
+  expect(action.type).toBe(FermentationActionTypes.LOAD_GUIDANCE_RESULT);
+  expect(action.payload.result).toEqual({
+    recipe: {status: 'error', error: 'NOT_FOUND'},
+    plan: {status: 'loaded', data: []},
+    phases: {status: 'error', error: 'HTTP 404'},
+    journal: {status: 'loaded', data: []},
+  });
+});
+
+it('serializes plan writes per brew and emits the canonical backend array', async () => {
+  const canonical = [{state: 'DIACETYL_REST' as const, targetTemperature: 18, plannedDurationDays: 3, note: null}];
+  let resolve!: (value: typeof canonical) => void;
+  repository.replacePlan.mockReset().mockReturnValue(new Promise(res => { resolve = res; }));
+  const input = new Subject<any>(); const output: any[] = [];
+  const subscription = saveFermentationPlanEpic(input).subscribe((action: any) => output.push(action));
+  input.next(FermentationActions.savePlan('brew-a', canonical));
+  input.next(FermentationActions.savePlan('brew-a', []));
+  expect(repository.replacePlan).toHaveBeenCalledTimes(1);
+  resolve(canonical); await Promise.resolve();
+  expect(output).toEqual([FermentationActions.savePlanSuccess('brew-a', canonical)]);
+  subscription.unsubscribe();
+});
+
+it('surfaces a structured lifecycle conflict for a journal write', async () => {
+  repository.createJournalEntry.mockRejectedValueOnce({isAxiosError: true, message: 'Request failed', response: {status: 409, data: {error: {code: 'LIFECYCLE_CONFLICT', message: 'Der Sud wurde zwischenzeitlich geändert.'}}}});
+  const entry = {observedAt: '2026-12-11T18:30:00+01:00', note: 'Kontrolle', phaseHistoryId: null};
+  const action: any = await firstValueFrom(createFermentationJournalEntryEpic(of(FermentationActions.createJournalEntry('brew-a', entry))));
+  expect(action).toEqual(FermentationActions.createJournalEntryFailure('brew-a', 'Der Sud wurde zwischenzeitlich geändert.'));
 });

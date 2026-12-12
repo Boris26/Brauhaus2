@@ -134,9 +134,21 @@ describe('fermentationReducer', () => {
   });
   it('does not optimistically skip actions and clears the pending marker on failure', () => {
     const skipping = fermentationReducer(initialFermentationState, FermentationActions.skipAction('b', 'a'));
-    expect(skipping.skippingActionIds).toEqual(['a']); expect(skipping.byBrewId.b).toBeUndefined();
+    expect(skipping.skippingActionIds).toEqual(['b/a']); expect(skipping.byBrewId.b).toBeUndefined();
     const failed = fermentationReducer(skipping, FermentationActions.skipActionFailure('b', 'a', 'HTTP 500'));
-    expect(failed.skippingActionIds).toEqual([]); expect(failed.errors.b).toBe('HTTP 500');
+    expect(failed.skippingActionIds).toEqual([]); expect(failed.skipActionErrors['b/a']).toBe('HTTP 500');
+  });
+  it('updates the skipped action while keeping measurement and device references stable', () => {
+    const pending = {actionId: 'a', status: 'PENDING' as const, sourceType: 'DRY_HOP'};
+    const details = {measurements: [], devices: [], actions: [pending]};
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('b', details));
+    const requesting = fermentationReducer(loaded, FermentationActions.skipAction('b', 'a'));
+    const canonical = {...pending, status: 'SKIPPED' as const, skippedAt: '2026-09-13T10:00:00Z'};
+    const skipped = fermentationReducer(requesting, FermentationActions.skipActionSuccess('b', canonical));
+    expect(skipped.skippingActionIds).toEqual([]);
+    expect(skipped.byBrewId.b.actions).toEqual([canonical]);
+    expect(skipped.byBrewId.b.measurements).toBe(details.measurements);
+    expect(skipped.byBrewId.b.devices).toBe(details.devices);
   });
   it('keeps runtime actions isolated by concrete FinishedBeer.id even for the same recipe action', () => {
     const action = {actionId: 'recipe-action-1', status: 'PENDING'} as any;
@@ -159,5 +171,47 @@ describe('fermentationReducer', () => {
     expect(loading.bubbleActivityByBrewId.b).toMatchObject({activity: [], loading: true, selectedRange: '24h'});
     const changed = fermentationReducer(loading, FermentationActions.loadBubbleActivity('b', '6h'));
     expect(fermentationReducer(changed, FermentationActions.loadBubbleActivitySuccess('b', '24h', []))).toBe(changed);
+  });
+  it('keeps unavailable guidance resources distinguishable from successfully loaded empty data', () => {
+    const result = {
+      recipe: {status: 'error' as const, error: 'HTTP 404'},
+      plan: {status: 'loaded' as const, data: []},
+      phases: {status: 'error' as const, error: 'HTTP 404'},
+      journal: {status: 'loaded' as const, data: []},
+    };
+    const state = fermentationReducer(initialFermentationState, FermentationActions.loadGuidanceResult('brew-a', result));
+    expect(state.guidanceByBrewId['brew-a'].recipe).toEqual({status: 'error', error: 'HTTP 404'});
+    expect(state.guidanceByBrewId['brew-a'].recipe).not.toHaveProperty('data');
+    expect(state.guidanceByBrewId['brew-a'].plan).toEqual({status: 'loaded', data: []});
+  });
+  it('adopts a canonical full plan only for the matching finished beer', () => {
+    const requested = [{state: 'DIACETYL_REST' as const, targetTemperature: 18, plannedDurationDays: null, note: null}];
+    const canonical = [{...requested[0], plannedDurationDays: 3}];
+    const pending = fermentationReducer(initialFermentationState, FermentationActions.savePlan('brew-a', requested));
+    const completed = fermentationReducer(pending, FermentationActions.savePlanSuccess('brew-a', canonical));
+    expect(completed.guidancePendingIds).toEqual([]);
+    expect(completed.guidanceByBrewId['brew-a'].plan.data).toBe(canonical);
+    expect(completed.guidanceByBrewId['brew-b']).toBeUndefined();
+  });
+  it('updates only the selected historical run from canonical temperature and note responses', () => {
+    const run = {id: 4, finishedBeerId: 'brew-a', state: 'DIACETYL_REST' as const, startedAt: '2026-12-08T10:00:00Z', endedAt: null, targetTemperature: 18, plannedDurationDays: 3, note: 'Alt', actualDurationSeconds: null, temperatureChanges: []};
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadGuidanceResult('brew-a', {
+      recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: [run]}, journal: {status: 'loaded', data: []},
+    }));
+    const temperaturePending = fermentationReducer(loaded, FermentationActions.addTemperatureChange('brew-a', 4, 19));
+    const changed = fermentationReducer(temperaturePending, FermentationActions.addTemperatureChangeSuccess('brew-a', 4, {changedAt: '2026-12-09T10:00:00Z', targetTemperature: 19}));
+    const notePending = fermentationReducer(changed, FermentationActions.updatePhaseNote('brew-a', 4, null));
+    const cleared = fermentationReducer(notePending, FermentationActions.updatePhaseNoteSuccess('brew-a', 4, null));
+    expect(cleared.guidanceByBrewId['brew-a'].phases.data?.[0]).toMatchObject({note: null, temperatureChanges: [{changedAt: '2026-12-09T10:00:00Z', targetTemperature: 19}]});
+  });
+  it('sorts journal canonical responses newest first and remains independent from measurement state', () => {
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadGuidanceResult('brew-a', {
+      recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: []},
+      journal: {status: 'loaded', data: [{id: 1, finishedBeerId: 'brew-a', observedAt: '2026-12-08T10:00:00Z', note: 'Alt', phaseHistoryId: null, createdAt: '2026-12-08T10:00:00Z', updatedAt: '2026-12-08T10:00:00Z'}]},
+    }));
+    const pending = fermentationReducer(loaded, FermentationActions.createJournalEntry('brew-a', {observedAt: '2026-12-11T10:00:00Z', note: 'Neu', phaseHistoryId: null}));
+    const completed = fermentationReducer(pending, FermentationActions.createJournalEntrySuccess('brew-a', {id: 2, finishedBeerId: 'brew-a', observedAt: '2026-12-11T10:00:00Z', note: 'Neu', phaseHistoryId: null, createdAt: '2026-12-11T10:00:00Z', updatedAt: '2026-12-11T10:00:00Z'}));
+    expect(completed.guidanceByBrewId['brew-a'].journal.data?.map(entry => entry.id)).toEqual([2, 1]);
+    expect(completed.byBrewId).toBe(loaded.byBrewId);
   });
 });

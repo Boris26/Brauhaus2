@@ -1,4 +1,4 @@
-import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationDevice, FermentationGatewaySensorStatus, FermentationMeasurement, FermentationMeasurementRuntimeState} from '../model/Fermentation';
+import {BubbleActivity, BubbleActivityRange, CreateFermentationMeasurement, FermentationAction, FermentationDetails, FermentationDevice, FermentationGatewaySensorStatus, FermentationGuidanceLoadResult, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementRuntimeState, FermentationPhaseHistory, FermentationPlanEntry, FermentationTemperatureChange} from '../model/Fermentation';
 
 export enum FermentationActionTypes {
   LOAD = 'Fermentation.LOAD', LOAD_SUCCESS = 'Fermentation.LOAD_SUCCESS', LOAD_FAILURE = 'Fermentation.LOAD_FAILURE',
@@ -16,6 +16,14 @@ export enum FermentationActionTypes {
   GATEWAY_SNAPSHOT_RECEIVED = 'Fermentation.GATEWAY_SNAPSHOT_RECEIVED', GATEWAY_SENSOR_STATUS_CHANGED = 'Fermentation.GATEWAY_SENSOR_STATUS_CHANGED', GATEWAY_SENSOR_RUNTIME_CHANGED = 'Fermentation.GATEWAY_SENSOR_RUNTIME_CHANGED', GATEWAY_DATA_CHANGED = 'Fermentation.GATEWAY_DATA_CHANGED',
   MEASUREMENTS_RECEIVED = 'Fermentation.MEASUREMENTS_RECEIVED', BUBBLE_ACTIVITY_RECEIVED = 'Fermentation.BUBBLE_ACTIVITY_RECEIVED', RECOVER_MEASUREMENTS = 'Fermentation.RECOVER_MEASUREMENTS',
   LOAD_BUBBLE_ACTIVITY = 'Fermentation.LOAD_BUBBLE_ACTIVITY', LOAD_BUBBLE_ACTIVITY_SUCCESS = 'Fermentation.LOAD_BUBBLE_ACTIVITY_SUCCESS', LOAD_BUBBLE_ACTIVITY_FAILURE = 'Fermentation.LOAD_BUBBLE_ACTIVITY_FAILURE',
+  LOAD_GUIDANCE = 'Fermentation.LOAD_GUIDANCE', LOAD_GUIDANCE_RESULT = 'Fermentation.LOAD_GUIDANCE_RESULT',
+  REFRESH_PHASES = 'Fermentation.REFRESH_PHASES', REFRESH_PHASES_SUCCESS = 'Fermentation.REFRESH_PHASES_SUCCESS', REFRESH_PHASES_FAILURE = 'Fermentation.REFRESH_PHASES_FAILURE',
+  SAVE_PLAN = 'Fermentation.SAVE_PLAN', SAVE_PLAN_SUCCESS = 'Fermentation.SAVE_PLAN_SUCCESS', SAVE_PLAN_FAILURE = 'Fermentation.SAVE_PLAN_FAILURE',
+  ADD_TEMPERATURE_CHANGE = 'Fermentation.ADD_TEMPERATURE_CHANGE', ADD_TEMPERATURE_CHANGE_SUCCESS = 'Fermentation.ADD_TEMPERATURE_CHANGE_SUCCESS', ADD_TEMPERATURE_CHANGE_FAILURE = 'Fermentation.ADD_TEMPERATURE_CHANGE_FAILURE',
+  UPDATE_PHASE_NOTE = 'Fermentation.UPDATE_PHASE_NOTE', UPDATE_PHASE_NOTE_SUCCESS = 'Fermentation.UPDATE_PHASE_NOTE_SUCCESS', UPDATE_PHASE_NOTE_FAILURE = 'Fermentation.UPDATE_PHASE_NOTE_FAILURE',
+  CREATE_JOURNAL_ENTRY = 'Fermentation.CREATE_JOURNAL_ENTRY', CREATE_JOURNAL_ENTRY_SUCCESS = 'Fermentation.CREATE_JOURNAL_ENTRY_SUCCESS', CREATE_JOURNAL_ENTRY_FAILURE = 'Fermentation.CREATE_JOURNAL_ENTRY_FAILURE',
+  UPDATE_JOURNAL_ENTRY = 'Fermentation.UPDATE_JOURNAL_ENTRY', UPDATE_JOURNAL_ENTRY_SUCCESS = 'Fermentation.UPDATE_JOURNAL_ENTRY_SUCCESS', UPDATE_JOURNAL_ENTRY_FAILURE = 'Fermentation.UPDATE_JOURNAL_ENTRY_FAILURE',
+  DELETE_JOURNAL_ENTRY = 'Fermentation.DELETE_JOURNAL_ENTRY', DELETE_JOURNAL_ENTRY_SUCCESS = 'Fermentation.DELETE_JOURNAL_ENTRY_SUCCESS', DELETE_JOURNAL_ENTRY_FAILURE = 'Fermentation.DELETE_JOURNAL_ENTRY_FAILURE',
 }
 export const FermentationActions = {
   load: (brewId: string) => ({type: FermentationActionTypes.LOAD, payload: {brewId}}),
@@ -36,7 +44,7 @@ export const FermentationActions = {
   completeActionFailure: (brewId: string, actionId: string, error: string) => ({type: FermentationActionTypes.COMPLETE_ACTION_FAILURE, payload: {brewId, actionId, error}}),
   dismissCompleteActionError: (brewId: string, actionId: string) => ({type: FermentationActionTypes.DISMISS_COMPLETE_ACTION_ERROR, payload: {brewId, actionId}}),
   skipAction: (brewId: string, actionId: string) => ({type: FermentationActionTypes.SKIP_ACTION, payload: {brewId, actionId}}),
-  skipActionSuccess: (brewId: string, actionId: string) => ({type: FermentationActionTypes.SKIP_ACTION_SUCCESS, payload: {brewId, actionId}}),
+  skipActionSuccess: (brewId: string, action: FermentationAction) => ({type: FermentationActionTypes.SKIP_ACTION_SUCCESS, payload: {brewId, actionId: action.actionId, action}}),
   skipActionFailure: (brewId: string, actionId: string, error: string) => ({type: FermentationActionTypes.SKIP_ACTION_FAILURE, payload: {brewId, actionId, error}}),
   assignDevice: (deviceId: string, brewId: string) => ({type: FermentationActionTypes.ASSIGN_DEVICE, payload: {deviceId, brewId}}),
   assignDeviceSuccess: (deviceId: string, brewId: string) => ({type: FermentationActionTypes.ASSIGN_DEVICE_SUCCESS, payload: {deviceId, brewId}}),
@@ -60,4 +68,27 @@ export const FermentationActions = {
   loadBubbleActivity: (brewId: string, range: BubbleActivityRange) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY, payload: {brewId, range}}),
   loadBubbleActivitySuccess: (brewId: string, range: BubbleActivityRange, activity: BubbleActivity[]) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_SUCCESS, payload: {brewId, range, activity}}),
   loadBubbleActivityFailure: (brewId: string, range: BubbleActivityRange, error: string) => ({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_FAILURE, payload: {brewId, range, error}}),
+  loadGuidance: (brewId: string) => ({type: FermentationActionTypes.LOAD_GUIDANCE, payload: {brewId}}),
+  loadGuidanceResult: (brewId: string, result: FermentationGuidanceLoadResult) => ({type: FermentationActionTypes.LOAD_GUIDANCE_RESULT, payload: {brewId, result}}),
+  refreshPhases: (brewId: string) => ({type: FermentationActionTypes.REFRESH_PHASES, payload: {brewId}}),
+  refreshPhasesSuccess: (brewId: string, phases: FermentationPhaseHistory[]) => ({type: FermentationActionTypes.REFRESH_PHASES_SUCCESS, payload: {brewId, phases}}),
+  refreshPhasesFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.REFRESH_PHASES_FAILURE, payload: {brewId, error}}),
+  savePlan: (brewId: string, plan: FermentationPlanEntry[]) => ({type: FermentationActionTypes.SAVE_PLAN, payload: {brewId, plan}}),
+  savePlanSuccess: (brewId: string, plan: FermentationPlanEntry[]) => ({type: FermentationActionTypes.SAVE_PLAN_SUCCESS, payload: {brewId, plan}}),
+  savePlanFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.SAVE_PLAN_FAILURE, payload: {brewId, error}}),
+  addTemperatureChange: (brewId: string, phaseId: number, targetTemperature: number) => ({type: FermentationActionTypes.ADD_TEMPERATURE_CHANGE, payload: {brewId, phaseId, targetTemperature}}),
+  addTemperatureChangeSuccess: (brewId: string, phaseId: number, change: FermentationTemperatureChange) => ({type: FermentationActionTypes.ADD_TEMPERATURE_CHANGE_SUCCESS, payload: {brewId, phaseId, change}}),
+  addTemperatureChangeFailure: (brewId: string, phaseId: number, error: string) => ({type: FermentationActionTypes.ADD_TEMPERATURE_CHANGE_FAILURE, payload: {brewId, phaseId, error}}),
+  updatePhaseNote: (brewId: string, phaseId: number, note: string | null) => ({type: FermentationActionTypes.UPDATE_PHASE_NOTE, payload: {brewId, phaseId, note}}),
+  updatePhaseNoteSuccess: (brewId: string, phaseId: number, note: string | null) => ({type: FermentationActionTypes.UPDATE_PHASE_NOTE_SUCCESS, payload: {brewId, phaseId, note}}),
+  updatePhaseNoteFailure: (brewId: string, phaseId: number, error: string) => ({type: FermentationActionTypes.UPDATE_PHASE_NOTE_FAILURE, payload: {brewId, phaseId, error}}),
+  createJournalEntry: (brewId: string, entry: FermentationJournalWrite) => ({type: FermentationActionTypes.CREATE_JOURNAL_ENTRY, payload: {brewId, entry}}),
+  createJournalEntrySuccess: (brewId: string, entry: FermentationJournalEntry) => ({type: FermentationActionTypes.CREATE_JOURNAL_ENTRY_SUCCESS, payload: {brewId, entry}}),
+  createJournalEntryFailure: (brewId: string, error: string) => ({type: FermentationActionTypes.CREATE_JOURNAL_ENTRY_FAILURE, payload: {brewId, error}}),
+  updateJournalEntry: (brewId: string, entryId: number, entry: FermentationJournalWrite) => ({type: FermentationActionTypes.UPDATE_JOURNAL_ENTRY, payload: {brewId, entryId, entry}}),
+  updateJournalEntrySuccess: (brewId: string, entry: FermentationJournalEntry) => ({type: FermentationActionTypes.UPDATE_JOURNAL_ENTRY_SUCCESS, payload: {brewId, entry}}),
+  updateJournalEntryFailure: (brewId: string, entryId: number, error: string) => ({type: FermentationActionTypes.UPDATE_JOURNAL_ENTRY_FAILURE, payload: {brewId, entryId, error}}),
+  deleteJournalEntry: (brewId: string, entryId: number) => ({type: FermentationActionTypes.DELETE_JOURNAL_ENTRY, payload: {brewId, entryId}}),
+  deleteJournalEntrySuccess: (brewId: string, entryId: number) => ({type: FermentationActionTypes.DELETE_JOURNAL_ENTRY_SUCCESS, payload: {brewId, entryId}}),
+  deleteJournalEntryFailure: (brewId: string, entryId: number, error: string) => ({type: FermentationActionTypes.DELETE_JOURNAL_ENTRY_FAILURE, payload: {brewId, entryId, error}}),
 };

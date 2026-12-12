@@ -185,6 +185,85 @@ export const mapBubbleActivity = (dto: BubbleActivityDTO): BubbleActivity => ({
 
 export type BubbleActivityRange = '6h' | '24h' | '7d' | 'all';
 
+export type FermentationPhaseState = 'FERMENTATION' | 'DIACETYL_REST' | 'COLD_CRASH' | 'MATURATION';
+
+export interface PhaseParameters {
+  targetTemperature?: number | null;
+  plannedDurationDays?: number | null;
+  note?: string | null;
+}
+
+export interface FermentationRecipePhase {
+  state: FermentationPhaseState;
+  targetTemperature: number | null;
+  plannedDurationDays: number | null;
+}
+
+export interface FermentationRecipe {
+  /** null means that no reliable recipe basis was captured for this batch. */
+  phases: FermentationRecipePhase[] | null;
+}
+
+export interface FermentationPlanEntry extends PhaseParameters {
+  state: FermentationPhaseState;
+  targetTemperature: number;
+}
+
+export interface FermentationTemperatureChange {
+  targetTemperature: number;
+  changedAt: string;
+}
+
+export interface FermentationPhaseHistory extends PhaseParameters {
+  id: number;
+  finishedBeerId: string;
+  state: FermentationPhaseState;
+  startedAt: string;
+  endedAt: string | null;
+  actualDurationSeconds: number | null;
+  targetTemperature: number | null;
+  plannedDurationDays: number | null;
+  note: string | null;
+  temperatureChanges: FermentationTemperatureChange[];
+}
+
+export interface FermentationJournalEntry {
+  id: number;
+  finishedBeerId: string;
+  phaseHistoryId: number | null;
+  observedAt: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FermentationJournalWrite {
+  observedAt: string;
+  note: string;
+  phaseHistoryId?: number | null;
+}
+
+export type GuidanceResourceStatus = 'idle' | 'loading' | 'loaded' | 'error';
+export interface GuidanceResource<T> {
+  status: GuidanceResourceStatus;
+  data?: T;
+  error?: string;
+}
+
+export interface FermentationGuidance {
+  recipe: GuidanceResource<FermentationRecipe>;
+  plan: GuidanceResource<FermentationPlanEntry[]>;
+  phases: GuidanceResource<FermentationPhaseHistory[]>;
+  journal: GuidanceResource<FermentationJournalEntry[]>;
+}
+
+export interface FermentationGuidanceLoadResult {
+  recipe: GuidanceResource<FermentationRecipe>;
+  plan: GuidanceResource<FermentationPlanEntry[]>;
+  phases: GuidanceResource<FermentationPhaseHistory[]>;
+  journal: GuidanceResource<FermentationJournalEntry[]>;
+}
+
 export interface FermentationDetails {
   measurements: FermentationMeasurement[];
   actions: FermentationAction[];

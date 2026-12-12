@@ -96,11 +96,21 @@ describe('FermentationRepository BeerDataStore routes', () => {
     expect(device).toMatchObject({deviceUid: 'sensor/a', deviceName: 'FERM-1', displayName: 'Garage'});
   });
   it('uses finished beer and action identity for complete and skip', async () => {
-    mocked.post.mockResolvedValue({data: {}});
+    const skipped = {actionId: 'action/b', sourceType: 'DRY_HOP', status: 'SKIPPED', skippedAt: '2026-09-11T10:22:00Z'};
+    mocked.post.mockResolvedValueOnce({data: {}}).mockResolvedValueOnce({data: skipped});
     await FermentationRepository.completeAction('brew/a', 'action/b');
-    await FermentationRepository.skipAction('brew/a', 'action/b');
+    expect(await FermentationRepository.skipAction('brew/a', 'action/b')).toMatchObject(skipped);
+    expect(mocked.get).not.toHaveBeenCalled();
     expect(mocked.post).toHaveBeenNthCalledWith(1, 'fermentation/beers/brew%2Fa/recipe-actions/action%2Fb/complete', {});
     expect(mocked.post).toHaveBeenNthCalledWith(2, 'fermentation/beers/brew%2Fa/recipe-actions/action%2Fb/skip', {});
+  });
+  it('reads only the runtime actions after an acknowledgement-only skip response', async () => {
+    const skipped = {actionId: 'action/b', sourceType: 'DRY_HOP', status: 'SKIPPED'};
+    mocked.post.mockResolvedValue({data: {}});
+    mocked.get.mockResolvedValue({data: [skipped]});
+    expect(await FermentationRepository.skipAction('brew/a', 'action/b')).toMatchObject(skipped);
+    expect(mocked.get).toHaveBeenCalledTimes(1);
+    expect(mocked.get).toHaveBeenCalledWith('fermentation/beers/brew%2Fa/recipe-actions');
   });
   it('posts measurements below the finished beer resource', async () => {
     const value = {finishedBeerId: 'brew/a', measuredAt: '2026-09-05T12:00:00Z', beerTemperatureC: 18.4, ambientTemperatureC: 17.1, plato: 5};
@@ -135,5 +145,70 @@ describe('FermentationRepository BeerDataStore routes', () => {
     expect(mocked.put).not.toHaveBeenCalled();
     expect(mocked.delete).toHaveBeenCalledWith('fermentation/devices/sensor%2Fa/assignment');
     expect(assigned.activeAssignment).toEqual({beerId: 'brew-1', assignmentType: 'manual'});
+  });
+  it('uses the finished-beer fermentation guidance read contracts with encoded ids', async () => {
+    mocked.get
+      .mockResolvedValueOnce({data: {phases: null}})
+      .mockResolvedValueOnce({data: []})
+      .mockResolvedValueOnce({data: []})
+      .mockResolvedValueOnce({data: []});
+
+    await expect(FermentationRepository.getRecipeGuidance('brew/a')).resolves.toEqual({phases: null});
+    await FermentationRepository.getPlan('brew/a');
+    await FermentationRepository.getPhaseHistory('brew/a');
+    await FermentationRepository.getJournal('brew/a');
+
+    expect(mocked.get.mock.calls.map(call => call[0])).toEqual([
+      'finishedbeer/brew%2Fa/fermentation-recipe',
+      'finishedbeer/brew%2Fa/fermentation-plan',
+      'finishedbeer/brew%2Fa/fermentation-phases',
+      'finishedbeer/brew%2Fa/fermentation-journal',
+    ]);
+  });
+  it('replaces the complete fermentation plan and adopts the canonical response', async () => {
+    const requested = [{state: 'DIACETYL_REST' as const, targetTemperature: 18, plannedDurationDays: null, note: null}];
+    const canonical = [{...requested[0], plannedDurationDays: 3}];
+    mocked.put.mockResolvedValue({data: canonical});
+
+    await expect(FermentationRepository.replacePlan('brew/a', requested)).resolves.toEqual(canonical);
+
+    expect(mocked.put).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-plan', requested);
+  });
+  it('writes temperature changes and nullable notes to the selected historical run', async () => {
+    mocked.post.mockResolvedValue({data: {changedAt: '2026-12-11T10:00:00Z', targetTemperature: 19}});
+    mocked.patch.mockResolvedValue({data: {note: null}});
+
+    await FermentationRepository.addTemperatureChange('brew/a', 42, 19);
+    await FermentationRepository.updatePhaseNote('brew/a', 42, null);
+
+    expect(mocked.post).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-phases/42/temperature-changes', {targetTemperature: 19});
+    expect(mocked.patch).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-phases/42/note', {note: null});
+  });
+  it('uses the journal CRUD contracts without changing null phase assignments', async () => {
+    const payload = {observedAt: '2026-12-11T18:30:00+01:00', note: 'Bier wird klarer.', phaseHistoryId: null};
+    const canonical = {id: 7, finishedBeerId: 'brew/a', ...payload, createdAt: '2026-12-11T17:30:00Z', updatedAt: '2026-12-11T17:30:00Z'};
+    mocked.post.mockResolvedValue({data: canonical});
+    mocked.put.mockResolvedValue({data: canonical});
+    mocked.delete.mockResolvedValue({data: undefined});
+
+    await FermentationRepository.createJournalEntry('brew/a', payload);
+    await FermentationRepository.updateJournalEntry('brew/a', 7, payload);
+    await FermentationRepository.deleteJournalEntry('brew/a', 7);
+
+    expect(mocked.post).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-journal', payload);
+    expect(mocked.put).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-journal/7', payload);
+    expect(mocked.delete).toHaveBeenCalledWith('finishedbeer/brew%2Fa/fermentation-journal/7');
+  });
+  it('rejects malformed guidance responses instead of presenting them as empty domain data', async () => {
+    mocked.get
+      .mockResolvedValueOnce({data: {phases: [{state: 'DIACETYL_REST', targetTemperature: '18', plannedDurationDays: 3}]}})
+      .mockResolvedValueOnce({data: [{state: 'DIACETYL_REST', targetTemperature: 18}, {state: 'DIACETYL_REST', targetTemperature: 19}]})
+      .mockResolvedValueOnce({data: [{id: 1, state: 'FERMENTATION'}]})
+      .mockResolvedValueOnce({data: [{id: 1, note: 'ohne Zeit'}]});
+
+    await expect(FermentationRepository.getRecipeGuidance('brew')).rejects.toThrow('Ungültige Antwort');
+    await expect(FermentationRepository.getPlan('brew')).rejects.toThrow('Ungültige Antwort');
+    await expect(FermentationRepository.getPhaseHistory('brew')).rejects.toThrow('Ungültige Antwort');
+    await expect(FermentationRepository.getJournal('brew')).rejects.toThrow('Ungültige Antwort');
   });
 });

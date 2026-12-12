@@ -263,6 +263,14 @@ Brauhaus2 exposes `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, and `MATURATION
 
 BeerDataStore exposes idempotent, bodyless `POST finishedbeer/{id}/start-fermentation` for `WAITING_FOR_FERMENTATION -> FERMENTATION`. It sets `fermentationStartedAt` and returns the complete canonical updated `FinishedBrew`; Brauhaus2 neither sends nor derives the timestamp.
 
+## Individual fermentation guidance contract (BeerDataStore #94)
+
+The binding implementation reference is BeerDataStore commit `174c856673cfd9114a76b291be55f207c730c0ba`, especially `docs/codex/fermentation-guidance.md` and the matching OpenAPI. It adds recipe fields `diacetylRestTemperature`, `diacetylRestDurationDays`, `coldCrashTemperature`, and `coldCrashDurationDays`, plus finished-brew recipe snapshot, replace-all plan, phase history/temperature/note, and journal CRUD routes documented in `interfaces.md`.
+
+Critical semantics: recipe `phases: null` is unknown, not empty; missing `phaseParameters` inherit plan values while explicit null stays unknown; completed durations come from `actualDurationSeconds`; journal write instants require an explicit offset; `FINISHED` is terminal but journal and run notes remain editable. Plan PUT and lifecycle writes are separate operations. No endpoint controls a FermentationSensor or automates phase timing.
+
+Deployment of this commit and its exact OpenAPI behind the UI's `/api/database` route is **Needs verification**. Brauhaus2 therefore retains the existing measurement dashboard when any or all new reads return 404/error and labels those resources unavailable instead of showing an empty success state.
+
 `FinishedBrew.fermentationStartedAt` is the timezone-bearing `TIME_OFFSET` epoch and must be stored/read unchanged; `startDate` must not be substituted. Recipe actions use the final BeerDataStore fields `actionId`, `triggerType`, `triggerValue`, `triggerUnit`, `contactTime`, and `contactTimeUnit`. Persisted runtime is only `PENDING | COMPLETED | SKIPPED`; `due` is a recalculated boolean projection, never a persisted `DUE` state. Runtime rows reference concrete `FinishedBrew.id`, because multiple brews may share one recipe `beer_id`. Due evaluation after Plato writes, `completedAt`, `skippedAt`, and `contactEndsAt` are server-owned. Finished-brew create idempotency remains unchanged: the client operation ID is created before dispatch/retry and `beer_id` is only a recipe reference.
 
 ## Normalized ingredient/reference contract (current)

@@ -5,9 +5,7 @@ import {FinishedBrew} from '../../../../../model/FinishedBrew';
 import {getFinishedBeerIdFromPath} from '../../../../../utils/viewRoutes';
 import {Views} from '../../../../../enums/eViews';
 import FinishedBrewDetails from '../../FinishedBrewDetails/FinishedBrewDetails';
-import '../FermentationDetails.css';
 import './FermentationMeasurementsPage.css';
-import '../FermentationActionRail.css';
 
 interface Props {
   finishedBrews?: FinishedBrew[];

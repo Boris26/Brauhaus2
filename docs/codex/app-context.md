@@ -112,6 +112,14 @@ The eye action in the finished-brews table opens `/finished-brews/{encodedFinish
 
 Production sends `FinishedBrew.fermentationStartedAt: null` when the completed brewing workflow creates the waiting record. The same request contains concrete, already scaled `fermentationActions`, and retries reuse the same payload. Detail displays never substitute `startDate`; records without the canonical timestamp show no inferred fermentation day.
 
+## Individual fermentation guidance and journal (#94)
+
+The existing finished-brew measurement dashboard owns recipe guidance, the batch-specific plan, actual phase runs, and the fermentation journal; there is no second route. `fermentationReducer.guidanceByBrewId` keys all four resources by concrete `FinishedBrew.id` and keeps their loading/error states separate. Missing new endpoints on an older backend stay explicit errors and never become successfully loaded empty histories. Writes are serialized by brew/entity, use canonical backend responses, and refresh only phase history after lifecycle changes.
+
+The horizontal phase rail is a memoized projection of recipe, plan, history, and current lifecycle state. Live measurement changes do not change those references and therefore do not recalculate the rail or remount either existing chart. The rail never dispatches a lifecycle action; it opens phase details. Plan editing replaces the complete plan array, whereas a lifecycle transition sends optional `phaseParameters` only for the concrete run. The two operations remain visibly separate for spontaneous phases.
+
+Recipe editing extends `fermentationMaturation` with optional Diacetyl-rest and Cold-Crash temperature/duration fields. Absent phases remain absent. Explicit phase removal sends the backend-defined nullable temperature marker and never changes the original recipe from a finished-brew plan dialog.
+
 ## Coordinated water lifecycle corrections
 
 See [Water filling lifecycle](water-filling-lifecycle.md). Brauhaus2 consumes additive controller

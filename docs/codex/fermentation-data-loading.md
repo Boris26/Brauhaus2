@@ -12,7 +12,10 @@ There is no interval or timer in the fermentation detail component. Its mount ef
 - Live operation: persisted `FERMENTATION_MEASUREMENT_RECORDED` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED` WebSocket payloads append to Redux. IDs (or device ID plus sequence for bubble windows) deduplicate repeated messages. Legacy invalidations no longer trigger history reads.
 - Manual measurement creation: the canonical POST response is appended without a follow-up aggregate GET.
 - Reconnect: each loaded beer with a last measurement requests only `GET .../measurements?afterId=<last-id>` and merges the returned suffix. Reconnect does not start polling.
-- Assignment, unassignment, alias changes, action skip, and explicit lifecycle changes retain their command-specific canonical reload behavior because they are infrequent user commands, not telemetry.
+- Assignment, unassignment, alias changes, and explicit lifecycle changes retain their command-specific canonical reload behavior because they are infrequent user commands, not telemetry.
+
+- Action completion and skip apply the canonical response to the selected action. When skip returns an acknowledgement without the action, the UI reads only that brew’s recipe actions to find the canonical skipped record.
+- The action rail uses the batch snapshot’s definition order for matching action IDs. Runtime rows absent from the snapshot retain the order returned by BeerDataStore. Runtime `due` and action status only affect presentation and permitted commands. Per-action advance warning in the runtime response is **Needs verification**. The notification setting alone is a duration.
 
 ## Cross-repository requirements
 

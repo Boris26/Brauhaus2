@@ -23,6 +23,7 @@ import {TemperatureSensorsSnapshot} from '../model/TemperatureSensors';
 import {AgitatorSettings} from '../model/AgitatorSettings';
 import {BrewRecoverySnapshot} from '../model/BrewRecovery';
 import {WaterFillMode} from '../model/WaterStatus';
+import {PhaseParameters} from '../model/Fermentation';
 
 export namespace BeerActions {
 
@@ -120,7 +121,8 @@ export namespace BeerActions {
     export interface UpdateActiveBeer {
         readonly type: ActionTypes.UPDATE_ACTIVE_BEER
         payload: {
-            beer: FinishedBrew
+            beer: FinishedBrew;
+            phaseParameters?: PhaseParameters;
         }
     }
 
@@ -174,7 +176,7 @@ export namespace BeerActions {
 
     export interface StartFermentation {
         readonly type: ActionTypes.START_FERMENTATION;
-        payload: { finishedBrewId: string };
+        payload: { finishedBrewId: string; phaseParameters?: PhaseParameters };
     }
 
     export interface StartFermentationSuccess {
@@ -407,10 +409,10 @@ export namespace BeerActions {
         };
     }
 
-    export function updateActiveBeer(aFinishedBrew: FinishedBrew): UpdateActiveBeer {
+    export function updateActiveBeer(aFinishedBrew: FinishedBrew, phaseParameters?: PhaseParameters): UpdateActiveBeer {
         return {
             type: BeerActions.ActionTypes.UPDATE_ACTIVE_BEER,
-            payload: {beer: aFinishedBrew}
+            payload: {beer: aFinishedBrew, phaseParameters}
         }
     }
 
@@ -481,8 +483,8 @@ export namespace BeerActions {
         };
     }
 
-    export function startFermentation(finishedBrewId: string): StartFermentation {
-        return {type: ActionTypes.START_FERMENTATION, payload: {finishedBrewId}};
+    export function startFermentation(finishedBrewId: string, phaseParameters?: PhaseParameters): StartFermentation {
+        return {type: ActionTypes.START_FERMENTATION, payload: {finishedBrewId, phaseParameters}};
     }
 
     export function startFermentationSuccess(beer: FinishedBrew, requestedId: string): StartFermentationSuccess {

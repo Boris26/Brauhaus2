@@ -1,6 +1,6 @@
 import React, { ChangeEvent, FormEvent } from 'react';
 import {AdditionalIngredientPhase, AdditionalIngredientTimeUnit, Beer, FermentationSteps} from "../../../model/Beer";
-import {AdditionalIngredientDTO, BeerDTO, HopDTO, MaltDTO, YeastDTO} from "../../../model/BeerDTO";
+import {AdditionalIngredientDTO, BeerDTO, FermentationMaturationDTO, HopDTO, MaltDTO, YeastDTO} from "../../../model/BeerDTO";
 import { HopUsage } from "../../../enums/eHopUsage";
 import { HopTimeUnit } from "../../../enums/eHopTimeUnit";
 import { hopTimeUnitsByUsage, normalizeHopDto, updateHopUsage, validateHopDto } from "./hopDefaults";
@@ -35,6 +35,7 @@ import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
+import DeviceThermostatIcon from '@mui/icons-material/DeviceThermostat';
 import {PageHeader} from '../../../components/PageLayout/PageLayout';
 import {CONTACT_TIME_UNITS, TIME_TRIGGER_UNITS, clearRecipeAction, unitLabel, RecipeActionFields, TriggerType, TriggerUnit, TimeUnit, hasRecipeAction, normalizeRecipeAction} from '../../../model/FermentationRecipeAction';
 
@@ -62,7 +63,7 @@ interface BeerFormProps {
     importError?: string;
 }
 
-type BeerFormSection = 'basic' | 'brewing' | 'mash' | 'malts' | 'hops' | 'yeast' | 'additional';
+type BeerFormSection = 'basic' | 'brewing' | 'mash' | 'fermentation' | 'malts' | 'hops' | 'yeast' | 'additional';
 
 const RecipeEditorSectionHeader: React.FC<{icon: React.ReactNode; title: string; id: string; action?: React.ReactNode}> = ({icon, title, id, action}) => (
     <div className="recipe-editor-section-header">
@@ -104,6 +105,19 @@ interface BeerFormState {
     referenceBrewhouseEfficiency?: number;
     cookingTime: number;
     cookingTemperatur: number;
+    fermentationTemperature?: number | string;
+    fermentationDurationDays?: number | string;
+    diacetylRestEnabled: boolean;
+    diacetylRestTemperature?: number | string;
+    diacetylRestDurationDays?: number | string;
+    diacetylRestRemoved: boolean;
+    coldCrashEnabled: boolean;
+    coldCrashTemperature?: number | string;
+    coldCrashDurationDays?: number | string;
+    coldCrashRemoved: boolean;
+    maturationTemperature?: number | string;
+    maturationDurationDays?: number | string;
+    carbonation?: number | string;
     fermentationSteps: FermentationSteps[];
     maltsDTO: MaltDTO[];
     hopsDTO: HopDTO[];
@@ -144,6 +158,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             referenceBrewhouseEfficiency: DEFAULT_REFERENCE_BREWHOUSE_EFFICIENCY,
             cookingTime: 0,
             cookingTemperatur: DEFAULT_COOKING_TEMPERATURE,
+            fermentationTemperature: '',
+            fermentationDurationDays: '',
+            diacetylRestEnabled: false,
+            diacetylRestTemperature: '',
+            diacetylRestDurationDays: '',
+            diacetylRestRemoved: false,
+            coldCrashEnabled: false,
+            coldCrashTemperature: '',
+            coldCrashDurationDays: '',
+            coldCrashRemoved: false,
+            maturationTemperature: '',
+            maturationDurationDays: '',
+            carbonation: '',
             fermentationSteps: createDefaultFermentationSteps(),
             maltsDTO: [{ id: '', quantity: undefined as any }],
             hopsDTO: [{ id: '', quantity: undefined as any, usage: HopUsage.BOIL }],
@@ -159,6 +186,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
                 basic: true,
                 brewing: true,
                 mash: false,
+                fermentation: false,
                 malts: false,
                 hops: false,
                 yeast: false,
@@ -189,6 +217,18 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
     handleChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
         this.setState({[name]: value} as unknown as Pick<BeerFormState, keyof BeerFormState>);
+    };
+
+    handleOptionalFermentationPhase = (phase: 'diacetylRest' | 'coldCrash', enabled: boolean) => {
+        const enabledKey = `${phase}Enabled` as 'diacetylRestEnabled' | 'coldCrashEnabled';
+        const removedKey = `${phase}Removed` as 'diacetylRestRemoved' | 'coldCrashRemoved';
+        const temperatureKey = `${phase}Temperature` as 'diacetylRestTemperature' | 'coldCrashTemperature';
+        const durationKey = `${phase}DurationDays` as 'diacetylRestDurationDays' | 'coldCrashDurationDays';
+        this.setState((previous) => ({
+            [enabledKey]: enabled,
+            [removedKey]: enabled ? false : Boolean(previous.id) && (previous[enabledKey] || previous[temperatureKey] !== ''),
+            ...(!enabled ? {[temperatureKey]: '', [durationKey]: ''} : {}),
+        } as unknown as Pick<BeerFormState, keyof BeerFormState>));
     };
 
     componentDidMount() {
@@ -240,6 +280,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
                 referenceBrewhouseEfficiency: importedBeer.referenceBrewhouseEfficiency,
                 cookingTime: importedBeer.cookingTime || 0,
                 cookingTemperatur: importedBeer.cookingTemperatur || 0,
+                fermentationTemperature: importedBeer.fermentationMaturation?.fermentationTemperature ?? '',
+                fermentationDurationDays: importedBeer.fermentationMaturation?.fermentationDurationDays ?? '',
+                diacetylRestEnabled: importedBeer.fermentationMaturation?.diacetylRestTemperature != null,
+                diacetylRestTemperature: importedBeer.fermentationMaturation?.diacetylRestTemperature ?? '',
+                diacetylRestDurationDays: importedBeer.fermentationMaturation?.diacetylRestDurationDays ?? '',
+                diacetylRestRemoved: false,
+                coldCrashEnabled: importedBeer.fermentationMaturation?.coldCrashTemperature != null,
+                coldCrashTemperature: importedBeer.fermentationMaturation?.coldCrashTemperature ?? '',
+                coldCrashDurationDays: importedBeer.fermentationMaturation?.coldCrashDurationDays ?? '',
+                coldCrashRemoved: false,
+                maturationTemperature: importedBeer.fermentationMaturation?.maturationTemperature ?? '',
+                maturationDurationDays: importedBeer.fermentationMaturation?.maturationDurationDays ?? '',
+                carbonation: importedBeer.fermentationMaturation?.carbonation ?? '',
                 // Mash-plan normalization is independent of the BRAUHAUS v2 Recipe Action contract.
                 fermentationSteps: normalizeMashPlan(importedBeer.fermentation || []),
                 maltsDTO: importedBeer.malts ? importedBeer.malts.map(m => ({ id: m.id, quantity: m.quantity })) : [],
@@ -543,6 +596,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             referenceBrewhouseEfficiency,
             cookingTime,
             cookingTemperatur,
+            fermentationTemperature,
+            fermentationDurationDays,
+            diacetylRestEnabled,
+            diacetylRestTemperature,
+            diacetylRestDurationDays,
+            diacetylRestRemoved,
+            coldCrashEnabled,
+            coldCrashTemperature,
+            coldCrashDurationDays,
+            coldCrashRemoved,
+            maturationTemperature,
+            maturationDurationDays,
+            carbonation,
             fermentationSteps,
             maltsDTO,
             hopsDTO,
@@ -594,6 +660,38 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
         const hops_DTO: HopDTO[] = normalizedHops.map(hop => ({...hop, id: hop.id, quantity: Number(hop.quantity)}));
         const yeasts_DTO: YeastDTO[] = yeastsDTO.map(yeast => ({id: yeast.id, quantity: Number(yeast.quantity)}));
 
+        const fermentationValidationErrors: Record<string, string> = {};
+        const validateOptionalPhase = (enabled: boolean, temperature: number | string | undefined, duration: number | string | undefined, prefix: string) => {
+            if (!enabled) return;
+            if (temperature === '' || temperature === undefined || !Number.isFinite(Number(temperature)) || Number(temperature) < -273.15) fermentationValidationErrors[`${prefix}Temperature`] = 'Bitte eine gültige Solltemperatur eingeben.';
+            if (duration !== '' && duration !== undefined && (!Number.isFinite(Number(duration)) || Number(duration) < 0)) fermentationValidationErrors[`${prefix}DurationDays`] = 'Bitte eine Dauer ab 0 Tagen eingeben.';
+        };
+        validateOptionalPhase(diacetylRestEnabled, diacetylRestTemperature, diacetylRestDurationDays, 'diacetylRest');
+        validateOptionalPhase(coldCrashEnabled, coldCrashTemperature, coldCrashDurationDays, 'coldCrash');
+        if (Object.keys(fermentationValidationErrors).length > 0) {
+            this.setState(previous => ({validationErrors: {...previous.validationErrors, ...fermentationValidationErrors}, activeSection: 'fermentation'}));
+            this.openValidationDialog('Bitte korrigiere die markierten Vorgaben für Gärung und Reifung.');
+            return;
+        }
+
+        const fermentationMaturation: FermentationMaturationDTO = {yeast: yeasts_DTO};
+        const assignOptionalNumber = (field: keyof FermentationMaturationDTO, value: number | string | undefined) => {
+            if (value !== '' && value !== undefined && Number.isFinite(Number(value))) (fermentationMaturation as any)[field] = Number(value);
+        };
+        assignOptionalNumber('fermentationTemperature', fermentationTemperature);
+        assignOptionalNumber('fermentationDurationDays', fermentationDurationDays);
+        assignOptionalNumber('maturationTemperature', maturationTemperature);
+        assignOptionalNumber('maturationDurationDays', maturationDurationDays);
+        assignOptionalNumber('carbonation', carbonation);
+        if (diacetylRestEnabled) {
+            fermentationMaturation.diacetylRestTemperature = Number(diacetylRestTemperature);
+            assignOptionalNumber('diacetylRestDurationDays', diacetylRestDurationDays);
+        } else if (diacetylRestRemoved) fermentationMaturation.diacetylRestTemperature = null;
+        if (coldCrashEnabled) {
+            fermentationMaturation.coldCrashTemperature = Number(coldCrashTemperature);
+            assignOptionalNumber('coldCrashDurationDays', coldCrashDurationDays);
+        } else if (coldCrashRemoved) fermentationMaturation.coldCrashTemperature = null;
+
         if (!this.validateAdditionalIngredients(additionalIngredientsDTO)) {
             this.openValidationDialog('Bitte prüfe weitere Zutaten: Zutat (ID/Name), Menge > 0, Einheit und gültige Phase sind erforderlich. Zeit darf nur > 0 gesetzt werden.');
             return;
@@ -618,7 +716,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             cookingTemperatur,
             malts: malts_DTO,
             wortBoiling: { totalTime: 0, hops: hops_DTO },
-            fermentationMaturation: { fermentationTemperature: 0, carbonation: 0, yeast: yeasts_DTO},
+            fermentationMaturation,
             // additionalIngredients wird 1:1 aus dem Rezepteditor übernommen, damit Import/Load/Save verlustfrei bleibt.
             additionalIngredients: additionalIngredientsDTO
                 .map((aIngredient) => ({...this.normalizeAdditionalIngredient(aIngredient), quantity: Number(aIngredient.quantity)}))
@@ -652,6 +750,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             referenceBrewhouseEfficiency: DEFAULT_REFERENCE_BREWHOUSE_EFFICIENCY,
             cookingTime: 0,
             cookingTemperatur: DEFAULT_COOKING_TEMPERATURE,
+            fermentationTemperature: '',
+            fermentationDurationDays: '',
+            diacetylRestEnabled: false,
+            diacetylRestTemperature: '',
+            diacetylRestDurationDays: '',
+            diacetylRestRemoved: false,
+            coldCrashEnabled: false,
+            coldCrashTemperature: '',
+            coldCrashDurationDays: '',
+            coldCrashRemoved: false,
+            maturationTemperature: '',
+            maturationDurationDays: '',
+            carbonation: '',
             fermentationSteps: createDefaultFermentationSteps(),
             maltsDTO: [],
             hopsDTO: [],
@@ -662,6 +773,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
                 basic: true,
                 brewing: true,
                 mash: false,
+                fermentation: false,
                 malts: false,
                 hops: false,
                 yeast: false,
@@ -693,6 +805,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             referenceBrewhouseEfficiency: selectedBeer.referenceBrewhouseEfficiency,
             cookingTime: selectedBeer.cookingTime || 0,
             cookingTemperatur: selectedBeer.cookingTemperatur || 0,
+            fermentationTemperature: selectedBeer.fermentationMaturation?.fermentationTemperature ?? '',
+            fermentationDurationDays: selectedBeer.fermentationMaturation?.fermentationDurationDays ?? '',
+            diacetylRestEnabled: selectedBeer.fermentationMaturation?.diacetylRestTemperature != null,
+            diacetylRestTemperature: selectedBeer.fermentationMaturation?.diacetylRestTemperature ?? '',
+            diacetylRestDurationDays: selectedBeer.fermentationMaturation?.diacetylRestDurationDays ?? '',
+            diacetylRestRemoved: false,
+            coldCrashEnabled: selectedBeer.fermentationMaturation?.coldCrashTemperature != null,
+            coldCrashTemperature: selectedBeer.fermentationMaturation?.coldCrashTemperature ?? '',
+            coldCrashDurationDays: selectedBeer.fermentationMaturation?.coldCrashDurationDays ?? '',
+            coldCrashRemoved: false,
+            maturationTemperature: selectedBeer.fermentationMaturation?.maturationTemperature ?? '',
+            maturationDurationDays: selectedBeer.fermentationMaturation?.maturationDurationDays ?? '',
+            carbonation: selectedBeer.fermentationMaturation?.carbonation ?? '',
             fermentationSteps: normalizeMashPlan(selectedBeer.fermentation || []),
             maltsDTO: selectedBeer.malts.map((malt) => ({id: malt.id, quantity: malt.quantity})),
             hopsDTO: selectedBeer.wortBoiling?.hops.map((hop) => normalizeHopDto(hop)) || [],
@@ -820,6 +945,19 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
                 referenceBrewhouseEfficiency: selectedBeer.referenceBrewhouseEfficiency,
                 cookingTime: selectedBeer.cookingTime || 0,
                 cookingTemperatur: selectedBeer.cookingTemperatur || 0,
+                fermentationTemperature: selectedBeer.fermentationMaturation?.fermentationTemperature ?? '',
+                fermentationDurationDays: selectedBeer.fermentationMaturation?.fermentationDurationDays ?? '',
+                diacetylRestEnabled: selectedBeer.fermentationMaturation?.diacetylRestTemperature != null,
+                diacetylRestTemperature: selectedBeer.fermentationMaturation?.diacetylRestTemperature ?? '',
+                diacetylRestDurationDays: selectedBeer.fermentationMaturation?.diacetylRestDurationDays ?? '',
+                diacetylRestRemoved: false,
+                coldCrashEnabled: selectedBeer.fermentationMaturation?.coldCrashTemperature != null,
+                coldCrashTemperature: selectedBeer.fermentationMaturation?.coldCrashTemperature ?? '',
+                coldCrashDurationDays: selectedBeer.fermentationMaturation?.coldCrashDurationDays ?? '',
+                coldCrashRemoved: false,
+                maturationTemperature: selectedBeer.fermentationMaturation?.maturationTemperature ?? '',
+                maturationDurationDays: selectedBeer.fermentationMaturation?.maturationDurationDays ?? '',
+                carbonation: selectedBeer.fermentationMaturation?.carbonation ?? '',
                 fermentationSteps: normalizeMashPlan(selectedBeer.fermentation || []),
                 maltsDTO: selectedBeer.malts ? selectedBeer.malts.map(m => ({ id: m.id, quantity: m.quantity })) : [],
                 // Bestehende Rezepte ohne neue Felder werden im UI als Kochhopfen in Minuten dargestellt.
@@ -840,6 +978,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
         if (section === 'hops') return errorKeys.some((key) => key.startsWith('hopsDTO.'));
         if (section === 'yeast') return errorKeys.some((key) => key.startsWith('yeastsDTO.'));
         if (section === 'additional') return errorKeys.some((key) => key.startsWith('additionalIngredientsDTO.'));
+        if (section === 'fermentation') return errorKeys.some((key) => key.startsWith('diacetylRest') || key.startsWith('coldCrash') || key.startsWith('fermentation') || key.startsWith('maturation'));
         if (section === 'mash') return errorKeys.some((key) => key.startsWith('fermentationSteps.'));
         return false;
     };
@@ -851,7 +990,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
     };
 
     renderCreateBeerForm() {
-        const {maltsDTO, hopsDTO, yeastsDTO, additionalIngredientsDTO, isSubmitSuccessful, name, type, color, alcohol, originalwort, bitterness, description, rating, mashVolume, spargeVolume, fermentationSteps, cookingTime, cookingTemperatur} = this.state;
+        const {maltsDTO, hopsDTO, yeastsDTO, additionalIngredientsDTO, isSubmitSuccessful, name, type, color, alcohol, originalwort, bitterness, description, rating, mashVolume, spargeVolume, fermentationSteps, cookingTime, cookingTemperatur, fermentationTemperature, fermentationDurationDays, diacetylRestEnabled, diacetylRestTemperature, diacetylRestDurationDays, coldCrashEnabled, coldCrashTemperature, coldCrashDurationDays, maturationTemperature, maturationDurationDays, carbonation} = this.state;
         const { malts = [], hops = [], yeasts = [], additionalIngredients = [], beers = [] } = this.props;
         const { missingMalts = [], missingHops = [], missingYeasts = [] } = this.state;
 
@@ -925,6 +1064,28 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             </>
         );
 
+        const fermentationContent = (
+            <div className="recipe-form-card fermentation-guidance-form">
+                <p className="fermentation-guidance-form__intro">Rezeptvorgaben sind Empfehlungen. Individuelle Änderungen am späteren Sud verändern dieses Rezept nicht.</p>
+                <div className="fermentation-guidance-form__phase">
+                    <h3>Hauptgärung</h3><div className="fermentation-guidance-form__fields">
+                        <label>Solltemperatur (°C)<input aria-label="Hauptgärung Solltemperatur (°C)" type="number" step="0.1" name="fermentationTemperature" value={fermentationTemperature ?? ''} onChange={this.handleChange}/></label>
+                        <label>Geplante Dauer (Tage, optional)<input aria-label="Hauptgärung geplante Dauer (Tage, optional)" type="number" min={0} step="0.1" name="fermentationDurationDays" value={fermentationDurationDays ?? ''} onChange={this.handleChange}/></label>
+                    </div>
+                </div>
+                <div className={`fermentation-guidance-form__phase ${diacetylRestEnabled ? 'is-enabled' : ''}`}>
+                    <label className="fermentation-guidance-form__toggle"><input type="checkbox" checked={diacetylRestEnabled} onChange={event => this.handleOptionalFermentationPhase('diacetylRest', event.target.checked)}/><span>Diacetylrast vorsehen</span></label>
+                    {diacetylRestEnabled && <div className="fermentation-guidance-form__fields"><label>Solltemperatur (°C)<input aria-label="Diacetylrast Solltemperatur (°C)" type="number" step="0.1" name="diacetylRestTemperature" value={diacetylRestTemperature ?? ''} onChange={this.handleChange}/>{this.renderFieldError('diacetylRestTemperature')}</label><label>Geplante Dauer (Tage, optional)<input aria-label="Diacetylrast geplante Dauer (Tage, optional)" type="number" min={0} step="0.1" name="diacetylRestDurationDays" value={diacetylRestDurationDays ?? ''} onChange={this.handleChange}/>{this.renderFieldError('diacetylRestDurationDays')}</label></div>}
+                </div>
+                <div className={`fermentation-guidance-form__phase ${coldCrashEnabled ? 'is-enabled' : ''}`}>
+                    <label className="fermentation-guidance-form__toggle"><input type="checkbox" checked={coldCrashEnabled} onChange={event => this.handleOptionalFermentationPhase('coldCrash', event.target.checked)}/><span>Cold Crash vorsehen</span></label>
+                    {coldCrashEnabled && <div className="fermentation-guidance-form__fields"><label>Solltemperatur (°C)<input aria-label="Cold Crash Solltemperatur (°C)" type="number" step="0.1" name="coldCrashTemperature" value={coldCrashTemperature ?? ''} onChange={this.handleChange}/>{this.renderFieldError('coldCrashTemperature')}</label><label>Geplante Dauer (Tage, optional)<input aria-label="Cold Crash geplante Dauer (Tage, optional)" type="number" min={0} step="0.1" name="coldCrashDurationDays" value={coldCrashDurationDays ?? ''} onChange={this.handleChange}/>{this.renderFieldError('coldCrashDurationDays')}</label></div>}
+                </div>
+                <div className="fermentation-guidance-form__phase"><h3>Reifung</h3><div className="fermentation-guidance-form__fields"><label>Solltemperatur (°C)<input aria-label="Reifung Solltemperatur (°C)" type="number" step="0.1" name="maturationTemperature" value={maturationTemperature ?? ''} onChange={this.handleChange}/></label><label>Geplante Dauer (Tage, optional)<input aria-label="Reifung geplante Dauer (Tage, optional)" type="number" min={0} step="0.1" name="maturationDurationDays" value={maturationDurationDays ?? ''} onChange={this.handleChange}/></label></div></div>
+                <div className="fermentation-guidance-form__phase"><h3>Karbonisierung</h3><div className="fermentation-guidance-form__fields"><label>Rezeptwert<input type="number" min={0} step="0.1" name="carbonation" value={carbonation ?? ''} onChange={this.handleChange}/></label></div></div>
+            </div>
+        );
+
         const hopsContent = (
             <>
                 {hopsDTO.some(step => step.usage !== HopUsage.DRY_HOP) && <RecipeEditorColumnHeader className="hop-row-grid" labels={['Name', 'Menge', 'Verwendung', 'Zeitangabe', 'Einheit', 'Aktion']} />}
@@ -973,6 +1134,7 @@ export class BeerForm extends React.Component<BeerFormProps, BeerFormState> {
             {id: 'basic', label: 'Grunddaten', icon: <DescriptionOutlinedIcon />, content: basicContent},
             {id: 'brewing', label: 'Brauwasser', icon: <WaterDropOutlinedIcon />, content: brewingContent},
             {id: 'mash', label: 'Brauprozess', icon: <TimelineOutlinedIcon />, count: fermentationSteps.length, content: mashContent},
+            {id: 'fermentation', label: 'Gärung & Reifung', icon: <DeviceThermostatIcon />, count: Number(diacetylRestEnabled) + Number(coldCrashEnabled) + 2, content: fermentationContent},
             {id: 'malts', label: 'Malze', icon: <GrainIcon />, count: maltsDTO.length, content: maltsContent},
             {id: 'hops', label: 'Hopfen', icon: <LocalFloristOutlinedIcon />, count: hopsDTO.length, content: hopsContent},
             {id: 'yeast', label: 'Hefe', icon: <ScienceOutlinedIcon />, count: yeastsDTO.length, content: yeastContent},

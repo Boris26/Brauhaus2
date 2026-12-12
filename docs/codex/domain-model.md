@@ -83,6 +83,19 @@ Fermentation presentation labels are UI-only projections: `DRY_HOP` is shown as 
 
 Recipe actions have identity independent of ingredient master data: `actionId` is preserved when editing, while `Hop.id` and `AdditionalIngredient.id` remain master-data IDs. The canonical trigger fields are `triggerType`, `triggerValue`, and `triggerUnit`; optional contact fields are `contactTime` and `contactTimeUnit`. Leaving a recipe-action-capable usage/phase removes all six fields, so returning creates a new action identity when a trigger is selected.
 
+## Individual fermentation guidance (#94)
+
+Four backend-owned concepts remain distinct:
+
+- `FermentationRecipe` is the immutable recipe snapshot for the batch; `phases: null` means the basis is unknown, while `[]` means it is known to contain no phases.
+- `FermentationPlanEntry[]` is the replace-all plan for one finished brew. A plan entry has `state`, required `targetTemperature`, nullable/optional `plannedDurationDays`, and nullable/optional `note`.
+- `FermentationPhaseHistory[]` is actual execution. Each run has its own numeric ID, lifecycle state, start/end timestamps, original nullable target and planned duration, nullable note, nullable backend duration, and chronological target-temperature changes. Repeated states are separate runs.
+- `FermentationJournalEntry[]` is personal observation data with an observation instant and optional concrete phase-run relation. It is not phase history and never drives lifecycle state.
+
+`PhaseParameters` customizes one manually started run. Missing properties inherit plan values; explicit null is an intentionally unknown value. The UI phase card is derived display state only: at most one card per phase, with repeated-run count and aggregated known duration. A skipped label is shown only when terminal completion plus a known recipe basis makes the absence demonstrable; incomplete legacy history does not create inferred skips.
+
+Recipe `FermentationMaturation` adds nullable/optional phase temperatures and durations. Optional-phase absence is not represented by synthetic zeroes. The finished-brew plan is never written back to this recipe model.
+
 ## Coordinated water lifecycle corrections
 
 See [Water filling lifecycle](water-filling-lifecycle.md). Brauhaus2 consumes additive controller
