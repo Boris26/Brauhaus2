@@ -169,3 +169,18 @@
 .diagnosis-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .diagnosis-list div { grid-template-columns: 1fr; gap: 2px; } }
 @media (max-width: 600px) { .fermentation-time-field { grid-template-columns: minmax(0, 1fr); } }
+.system-service-field {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.75rem 0;
+}
+
+.system-service-field input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.6rem;
+    color: var(--text-primary);
+    background: var(--bg-input2);
+    border: 1px solid var(--border-default);
+    border-radius: 0.4rem;
+}

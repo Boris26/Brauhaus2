@@ -219,3 +219,11 @@ persistence, recovery identity and versioned archive contract. Existing local
 `elapsedTime` fields retain their meaning. No deployment or product database
 migration is performed. Target-Pi rendering, disk latency and real sensor behavior
 remain **Needs verification**.
+
+## System service links
+
+`ServiceSettingsRepository` uses existing DatabaseURL and `GET/PUT config/services`
+(BeerDataStore root `/config/services`). Fixed keys: `fermentationSensor`,
+`victoriaLogs`, `postgresql`; each `{webUiUrl: string | null}`. PUT sends all three;
+empty inputs become null. Backend-confirmed values replace the draft, errors retain
+input. No localStorage. See `../SYSTEM_SERVICES.md`.

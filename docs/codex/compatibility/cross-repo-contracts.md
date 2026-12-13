@@ -339,3 +339,11 @@ Legacy elapsedTime and local countdown/recovery semantics are unchanged. The
 existing BeerDataStore generic recovery JSON envelope preserves the optional
 clock fields; no database schema or BeerDataStore code changes are required.
 Coordinated deployment and real-Pi verification remain **Needs verification**.
+
+## File-based system-service URLs
+
+Coordinated with BeerDataStore: additive `GET/PUT /config/services` via existing
+DatabaseURL, fixed three-service full record with nullable `webUiUrl`. Existing
+notification `/config`, controller APIs, version probes and sensor protocol stay
+unchanged. Settings and Info consume the same repository; no browser persistence.
+See `../../SYSTEM_SERVICES.md`. Production rollout remains Needs verification.

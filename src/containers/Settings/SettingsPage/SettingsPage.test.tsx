@@ -12,6 +12,7 @@ jest.mock('../../../repositorys/AudioRepository');
 jest.mock('../../../repositorys/AgitatorSettingsRepository');
 jest.mock('../../../repositorys/OperationalSettingsRepository');
 jest.mock('../../../repositorys/FermentationNotificationSettingsRepository');
+jest.mock('../components/SystemServicesSettings/SystemServicesSettings', () => ({SystemServicesSettings: () => <div>Systemdienste</div>}));
 jest.mock('../../../utils/pushService', () => ({
     isPushSupported: jest.fn(() => true),
     getPermissionState: jest.fn(() => 'granted'),

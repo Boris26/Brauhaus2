@@ -2,6 +2,8 @@ import React from 'react';
 import './VersionPage.css';
 import {getApplicationVersion} from '../../utils/version/appVersion';
 import {ComponentVersionService} from '../../utils/version/componentVersions';
+import {ServiceKey, ServiceSettings, systemServices, validServiceUrl} from '../../model/ServiceSettings';
+import {ServiceSettingsRepository, serviceSettingsChanged} from '../../repositorys/ServiceSettingsRepository';
 
 const unavailableVersion = 'Unavailable';
 const loadingVersion = 'Loading…';
@@ -15,6 +17,8 @@ interface VersionPageProps {
 }
 
 interface VersionPageState {
+    services?: ServiceSettings;
+    servicesError?: string;
     controlVersion: string;
     databaseVersion: string;
     isControlLoading: boolean;
@@ -33,9 +37,32 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
     }
 
     componentDidMount(): void {
+        this.mounted = true;
+        void this.loadServices();
+        window.addEventListener(serviceSettingsChanged, this.loadServices);
+        window.addEventListener('focus', this.loadServices);
         this.loadControlVersion();
         this.loadDatabaseVersion();
     }
+
+    private mounted = false;
+    private servicesRequest = 0;
+
+    componentWillUnmount(): void {
+        this.mounted = false;
+        window.removeEventListener(serviceSettingsChanged, this.loadServices);
+        window.removeEventListener('focus', this.loadServices);
+    }
+
+    private loadServices = async (): Promise<void> => {
+        const request = ++this.servicesRequest;
+        try {
+            const services = await ServiceSettingsRepository.getSettings();
+            if (this.mounted && request === this.servicesRequest) this.setState({services, servicesError: undefined});
+        } catch {
+            if (this.mounted && request === this.servicesRequest) this.setState({services: undefined, servicesError: 'Systemdienste konnten nicht geladen werden.'});
+        }
+    };
 
     getVersion = (): string => {
         const {version} = this.props;
@@ -96,6 +123,14 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
                     {this.renderVersionRow('UI', this.getVersion(), 'application-version', false)}
                     {this.renderVersionRow('Control', controlVersion, 'control-version', isControlLoading)}
                     {this.renderVersionRow('Database', databaseVersion, 'database-version', isDatabaseLoading)}
+                    {(Object.keys(systemServices) as ServiceKey[]).map(key => {
+                        const url = this.state.services?.[key]?.webUiUrl;
+                        return validServiceUrl(url) ? <div className="version-value-row" key={key}>
+                            <span className="version-label">{systemServices[key]}</span>
+                            <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${systemServices[key]} – Weboberfläche öffnen`}>Weboberfläche öffnen</a>
+                        </div> : null;
+                    })}
+                    {this.state.servicesError && <p role="status">{this.state.servicesError}</p>}
                 </section>
                 <section className="version-card socket-card" aria-labelledby="socket-connection-title">
                     <h2 id="socket-connection-title">Socket-Verbindung</h2>

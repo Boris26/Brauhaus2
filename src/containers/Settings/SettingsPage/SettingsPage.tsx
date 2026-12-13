@@ -23,6 +23,7 @@ import {SettingsNumberField} from '../components/SettingsNumberField/SettingsNum
 import {SettingsAccordion} from '../components/SettingsAccordion/SettingsAccordion';
 import {FermentationNotificationSettings} from '../components/FermentationNotificationSettings/FermentationNotificationSettings';
 import {PageHeader} from '../../../components/PageLayout/PageLayout';
+import {SystemServicesSettings} from '../components/SystemServicesSettings/SystemServicesSettings';
 
 interface SettingsPageProps {
     debug: boolean;
@@ -506,6 +507,7 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                     </>}
 
                     <FermentationNotificationSettings onSaved={() => this.setState({statusMessage: 'Gärungsbenachrichtigungen gespeichert.'})}/>
+                    <SystemServicesSettings onSaved={() => this.setState({statusMessage: 'Systemdienste gespeichert.'})}/>
 
                     <SettingsAccordion icon={<PaletteOutlinedIcon />} title="Oberfläche" description="Darstellung und Funktionsumfang dieses Browsers.">
 
