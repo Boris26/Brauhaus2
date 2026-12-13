@@ -1,7 +1,6 @@
 import React from 'react';
-import {act, render, screen, waitFor, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import VersionPage from './VersionPage';
-import {getApplicationVersion} from '../../utils/version/appVersion';
 import {FermentationRepository} from '../../repositorys/FermentationRepository';
 import {ServiceSettingsRepository, serviceSettingsChanged} from '../../repositorys/ServiceSettingsRepository';
 
@@ -30,14 +29,16 @@ describe('VersionPage', () => {
         const control = jest.fn(async () => 'v1');
         const database = jest.fn(async () => 'v2');
         render(<VersionPage loadControlVersion={control} loadDatabaseVersion={database}/>);
-        const link = await screen.findByRole('link', {name: 'FermentationSensor – Weboberfläche öffnen'});
+        const link = await screen.findByRole('link', {name: 'Öffnen'});
         expect(link).toHaveAttribute('target', '_blank');
         expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link.querySelector('svg')).toBeInTheDocument();
+        expect(screen.queryByText('Weboberfläche öffnen')).not.toBeInTheDocument();
         expect(screen.getAllByRole('link')).toHaveLength(1);
         servicesRepository.getSettings.mockResolvedValue({...emptyServices, postgresql: {webUiUrl: 'https://pg/admin'}});
         act(() => { window.dispatchEvent(new Event(serviceSettingsChanged)); });
-        await screen.findByRole('link', {name: 'PostgreSQL Administration – Weboberfläche öffnen'});
-        expect(screen.queryByRole('link', {name: /FermentationSensor/})).not.toBeInTheDocument();
+        await screen.findByRole('link', {name: 'Öffnen'});
+        expect(screen.getAllByRole('link')).toHaveLength(1);
         expect(control).toHaveBeenCalledTimes(1);
         expect(database).toHaveBeenCalledTimes(1);
     });
@@ -55,7 +56,7 @@ describe('VersionPage', () => {
             />
         );
 
-        expect(screen.getByRole('heading', {name: 'Version'})).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Systeminformationen'})).toBeInTheDocument();
         expect(screen.getByTestId('application-version')).toHaveTextContent('v2.0.0');
         await waitFor(() => expect(screen.getByTestId('control-version')).toHaveTextContent('v1.2.3'));
         expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
@@ -70,7 +71,7 @@ describe('VersionPage', () => {
             />
         );
 
-        expect(screen.getByTestId('application-version')).toHaveTextContent(getApplicationVersion());
+        expect(screen.getByTestId('application-version')).toHaveTextContent('–');
     });
 
     it('displays loading states while diagnostics are pending', (): void => {
@@ -95,8 +96,8 @@ describe('VersionPage', () => {
             />
         );
 
-        await waitFor(() => expect(screen.getByTestId('control-version')).toHaveTextContent('unknown'));
-        expect(screen.getByTestId('database-version')).toHaveTextContent('unknown');
+        await waitFor(() => expect(screen.getByTestId('control-version')).toHaveTextContent('–'));
+        expect(screen.getByTestId('database-version')).toHaveTextContent('–');
     });
 
     it('keeps successful results visible when one request fails', async (): Promise<void> => {
@@ -109,14 +110,18 @@ describe('VersionPage', () => {
         );
 
         await waitFor((): void => {
-            expect(screen.getByTestId('control-version')).toHaveTextContent('Unavailable');
+            expect(screen.getByTestId('control-version')).toHaveTextContent('–');
         });
         expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
     });
 
-    it('shows the connected status and current socket id', (): void => {
+    it('shows the connected status and reveals the full socket id on demand', (): void => {
         render(<VersionPage socketConnected socketId="abc123" loadControlVersion={() => new Promise<string>(() => {})} loadDatabaseVersion={() => new Promise<string>(() => {})} />);
         expect(screen.getByText('Verbunden')).toBeInTheDocument();
+        const details = screen.getByText('Verbindungsdetails').closest('details') as HTMLDetailsElement;
+        expect(details).not.toHaveAttribute('open');
+        fireEvent.click(screen.getByText('Verbindungsdetails'));
+        expect(details).toHaveAttribute('open');
         expect(screen.getByTestId('socket-id')).toHaveTextContent('abc123');
     });
 
@@ -137,13 +142,14 @@ describe('VersionPage', () => {
 
         await screen.findByText('Fermentation Sensor · Keller');
         expect(FermentationRepository.getDevices).toHaveBeenCalledTimes(1);
-        const valueFor = (name: string) => within(screen.getByText(name).parentElement as HTMLElement).getByTestId('sensor-version');
+        const valueFor = (name: string) => within(screen.getByText(name).closest('.version-info-row') as HTMLElement).getByTestId('sensor-version');
         expect(valueFor('Fermentation Sensor · Keller')).toHaveTextContent('1.2.3');
         expect(valueFor('Fermentation Sensor · FERM-2')).toHaveTextContent('2.0.0');
-        expect(valueFor('Fermentation Sensor · Sensor 3')).toHaveTextContent('Unbekannt');
-        expect(valueFor('Fermentation Sensor · Sensor 4')).toHaveTextContent('Unbekannt');
+        expect(valueFor('Fermentation Sensor · Sensor 3')).toHaveTextContent('–');
+        expect(valueFor('Fermentation Sensor · Sensor 4')).toHaveTextContent('–');
         expect(screen.getByTestId('database-version')).toHaveTextContent('v2');
-        expect(screen.queryByText('one')).not.toBeInTheDocument();
+        expect(screen.getByText('Geräte-ID: one')).toBeInTheDocument();
+        expect(screen.getByText('Geräte-ID: two')).toBeInTheDocument();
     });
 
     it('distinguishes loading, empty and failed sensor lists', async (): Promise<void> => {
@@ -157,6 +163,6 @@ describe('VersionPage', () => {
         empty.unmount();
 
         render(<VersionPage loadControlVersion={never} loadDatabaseVersion={never} loadFermentationDevices={() => Promise.reject(new Error('offline'))} />);
-        expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId('sensor-version-status')).toHaveTextContent('–'));
     });
 });

@@ -1,31 +1,37 @@
 .version-page {
-  padding: 1.5rem 2rem;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 58rem;
+  padding: 1.25rem clamp(1rem, 3vw, 2rem);
   color: var(--text-primary);
   display: grid;
-  gap: 1rem;
-}
-
-.socket-card h2 {
-  margin-bottom: 0.5rem;
+  gap: 0.75rem;
 }
 
 .socket-status {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--bg-input2);
   font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .socket-status-indicator {
-  width: 0.7rem;
-  height: 0.7rem;
-  flex: 0 0 0.7rem;
-  border: 2px solid currentColor;
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 0.55rem;
+  border: 1px solid currentColor;
   border-radius: 50%;
 }
 
 .socket-status-connected {
-  color: var(--color-success-dark);
+  color: var(--color-success);
+  background: var(--color-success-subtle);
 }
 
 .socket-status-connected .socket-status-indicator {
@@ -33,76 +39,231 @@
 }
 
 .socket-status-disconnected {
-  color: var(--color-error-deep);
+  color: var(--color-error);
+  background: var(--color-error-subtle);
 }
 
-.socket-id {
-  min-width: 0;
-  max-width: 70%;
-  overflow-wrap: anywhere;
-  text-align: right;
+.socket-card-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
 }
 
-@media (max-width: 480px) {
-  .version-page {
-    padding: 1rem;
-  }
+.socket-card h2 {
+  margin: 0;
+}
+
+.socket-details {
+  margin-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.socket-details summary {
+  width: fit-content;
+  max-width: 100%;
+  padding-top: 0.55rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.socket-details summary:hover,
+.socket-details summary:focus-visible {
+  color: var(--accent-hover);
+}
+
+.socket-detail-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  padding-top: 0.55rem;
 }
 
 .version-card {
+  box-sizing: border-box;
+  width: 100%;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 1rem;
+  border-radius: var(--border-radius-large);
   box-shadow: 0 2px 6px var(--shadow-card-light);
-  padding: 1rem;
-  max-width: 34rem;
-}
-
-.version-eyebrow {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-weight: 700;
-  color: var(--color-orange-dark);
-  margin: 0 0 0.25rem 0;
+  padding: 0.875rem 1rem;
 }
 
 .version-card h2 {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
 }
 
-.version-description {
-  color: var(--text-secondary);
-  margin: 0.5rem 0 1rem 0;
+.version-info-header,
+.version-info-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7.25rem, auto) minmax(5.25rem, auto);
+  column-gap: 0.75rem;
 }
 
-.version-value-row {
-  display: flex;
+.version-info-header {
+  padding: 0.75rem 0 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.version-info-row {
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.75rem 0;
+  min-width: 0;
+  padding: 0.5rem 0;
   border-top: 1px solid var(--border-subtle);
 }
 
 .version-label {
-  font-weight: 700;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.version-label-secondary {
+  margin-top: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .version-value {
-  background: var(--bg-input2);
+  box-sizing: border-box;
+  justify-self: start;
+  min-width: 7rem;
+  max-width: 100%;
+  padding: 0.24rem 0.55rem;
+  overflow: hidden;
   border: 1px solid var(--color-input-border);
   border-radius: 999px;
+  background: var(--bg-input2);
   font-family: monospace;
+  font-size: 0.82rem;
   font-weight: 700;
-  padding: 0.45rem 0.75rem;
-  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-action {
+  display: flex;
+  align-items: center;
   min-width: 0;
+}
+
+.version-service-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--accent-hover);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  white-space: nowrap;
+}
+
+.version-service-link:hover,
+.version-service-link:focus-visible {
+  color: var(--color-orange-light);
+}
+
+.version-service-link svg {
+  flex: 0 0 auto;
+  font-size: 1rem;
+}
+
+.version-services-error {
+  margin: 0.55rem 0 0;
+  color: var(--color-error);
+  font-size: var(--font-size-small);
+  line-height: 1.3;
+}
+
+.socket-id {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.25rem 0.5rem;
+  overflow-wrap: anywhere;
+  background: var(--bg-input2);
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--border-radius-small);
+  color: var(--text-primary);
+  font-family: monospace;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .version-value-loading {
   color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .version-page {
+    padding: 1rem;
+  }
+
+  .version-info-header {
+    display: none;
+  }
+
+  .version-info-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label value'
+      'action action';
+    align-items: start;
+    gap: 0.35rem 0.65rem;
+    padding: 0.55rem 0;
+  }
+
+  .version-info-row > .version-label {
+    grid-area: label;
+  }
+
+  .version-info-row > .version-value {
+    grid-area: value;
+    min-width: 5.75rem;
+  }
+
+  .version-info-row > .version-action:not(:empty) {
+    grid-area: action;
+    margin-top: 0.05rem;
+  }
+
+  .version-info-row > .version-action:empty {
+    display: none;
+  }
+
+  .socket-detail-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .version-card {
+    padding-inline: 0.75rem;
+  }
+
+  .version-info-row > .version-value {
+    min-width: 5rem;
+  }
 }

@@ -6,9 +6,17 @@ import {ServiceKey, ServiceSettings, systemServices, validServiceUrl} from '../.
 import {ServiceSettingsRepository, serviceSettingsChanged} from '../../repositorys/ServiceSettingsRepository';
 import {FermentationRepository} from '../../repositorys/FermentationRepository';
 import {FermentationDevice} from '../../model/Fermentation';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
-const unavailableVersion = 'Unavailable';
+const unavailableVersion = '–';
 const loadingVersion = 'Loading…';
+
+const displayVersion = (aValue: string): string => {
+    const normalized = aValue.trim().toLowerCase();
+    return normalized.length === 0 || normalized === 'unknown' || normalized === 'unavailable'
+        ? unavailableVersion
+        : aValue;
+};
 
 interface VersionPageProps {
     version?: string;
@@ -116,24 +124,32 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
             });
     }
 
-    private renderVersionRow(aLabel: string, aValue: string, aTestId: string, aIsLoading: boolean, service?: ServiceKey): React.ReactNode {
+    private renderVersionRow(aLabel: string, aValue: string, aTestId: string, aIsLoading: boolean, service?: ServiceKey, aSecondaryLabel?: string): React.ReactNode {
         return (
-            <div className="version-value-row">
-                <span className="version-label">{aLabel}</span>
+            <div className="version-info-row">
+                <div className="version-label">
+                    <span>{aLabel}</span>
+                    {aSecondaryLabel && <small className="version-label-secondary">{aSecondaryLabel}</small>}
+                </div>
                 <span
                     className={`version-value ${aIsLoading ? 'version-value-loading' : ''}`}
                     data-testid={aTestId}
                 >
-                    {aValue}
+                    {aIsLoading ? aValue : displayVersion(aValue)}
                 </span>
-                {service && this.renderServiceLink(service)}
+                <div className="version-action">{service && this.renderServiceLink(service)}</div>
             </div>
         );
     }
 
     private renderServiceLink(service: ServiceKey): React.ReactNode {
         const url = this.state.services?.[service]?.webUiUrl;
-        return validServiceUrl(url) ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${systemServices[service]} – Weboberfläche öffnen`}>Weboberfläche öffnen</a> : null;
+        return validServiceUrl(url)
+            ? <a className="version-service-link" href={url} target="_blank" rel="noopener noreferrer" aria-label="Öffnen" title={`${systemServices[service]} öffnen`}>
+                <span>Öffnen</span>
+                <OpenInNewIcon aria-hidden="true" fontSize="inherit" />
+            </a>
+            : null;
     }
 
     render(): React.ReactNode {
@@ -142,11 +158,12 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
         return (
             <div className="version-page">
                 <section className="version-card">
-                    <p className="version-eyebrow">Anwendungsinformationen</p>
-                    <h2>Version</h2>
-                    <p className="version-description">
-                        Versionsinformationen für die Benutzeroberfläche, die Steuerung, die Datenbankanwendung und die Gärsensoren.
-                    </p>
+                    <h2>Systeminformationen</h2>
+                    <div className="version-info-header" aria-hidden="true">
+                        <span>Komponente</span>
+                        <span>Version</span>
+                        <span>Aktion</span>
+                    </div>
                     {this.renderVersionRow('Brauhaus', this.getVersion(), 'application-version', false)}
                     {this.renderVersionRow('Braumeister', controlVersion, 'control-version', isControlLoading)}
                     {this.renderVersionRow('Beer Data Store', databaseVersion, 'database-version', isDatabaseLoading)}
@@ -155,32 +172,41 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
                         : fermentationError
                             ? this.renderVersionRow('Fermentation Sensor', unavailableVersion, 'sensor-version-status', false, 'fermentationSensor')
                             : fermentationDevices.length === 0
-                                ? this.renderVersionRow('Fermentation Sensor', 'Kein Sensor verfügbar', 'sensor-version-status', false, 'fermentationSensor')
+                                ? this.renderVersionRow('Fermentation Sensor', unavailableVersion, 'sensor-version-status', false, 'fermentationSensor', 'Kein Sensor verfügbar')
                                 : fermentationDevices.map((device, index) => (
                                     <React.Fragment key={device.deviceUid}>
-                                        {this.renderVersionRow(`Fermentation Sensor · ${device.displayName || device.deviceName || `Sensor ${index + 1}`}`, device.firmwareVersion ?? 'Unbekannt', 'sensor-version', false, 'fermentationSensor')}
+                                        {this.renderVersionRow(
+                                            `Fermentation Sensor · ${device.displayName || device.deviceName || `Sensor ${index + 1}`}`,
+                                            device.firmwareVersion ?? unavailableVersion,
+                                            'sensor-version',
+                                            false,
+                                            'fermentationSensor',
+                                            `Geräte-ID: ${device.deviceUid}`
+                                        )}
                                     </React.Fragment>
                                 ))}
-                    {(['victoriaLogs', 'postgresql'] as ServiceKey[]).map(service => validServiceUrl(this.state.services?.[service]?.webUiUrl) ? <div className="version-value-row" key={service}>
-                        <span className="version-label">{systemServices[service]}</span>{this.renderServiceLink(service)}
-                    </div> : null)}
-                    {this.state.servicesError && <p role="status">{this.state.servicesError}</p>}
+                    {(['victoriaLogs', 'postgresql'] as ServiceKey[]).map(service => validServiceUrl(this.state.services?.[service]?.webUiUrl)
+                        ? this.renderVersionRow(systemServices[service], unavailableVersion, `${service}-version`, false, service)
+                        : null)}
+                    {this.state.servicesError && <p className="version-services-error" role="status">{this.state.servicesError}</p>}
                 </section>
                 <section className="version-card socket-card" aria-labelledby="socket-connection-title">
-                    <h2 id="socket-connection-title">Socket-Verbindung</h2>
-                    <div className="version-value-row">
-                        <span className="version-label">Status</span>
-                        <span className={`socket-status ${socketConnected ? 'socket-status-connected' : 'socket-status-disconnected'}`}>
+                    <div className="socket-card-header">
+                        <h2 id="socket-connection-title">Socket-Verbindung</h2>
+                        <span className={`socket-status ${socketConnected ? 'socket-status-connected' : 'socket-status-disconnected'}`} data-testid="socket-status">
                             <span className="socket-status-indicator" aria-hidden="true" />
                             {socketConnected ? 'Verbunden' : 'Nicht verbunden'}
                         </span>
                     </div>
-                    <div className="version-value-row">
-                        <span className="version-label">Socket-ID</span>
-                        <span className="version-value socket-id" data-testid="socket-id">
-                            {socketConnected && socketId ? socketId : '–'}
-                        </span>
-                    </div>
+                    <details className="socket-details">
+                        <summary>Verbindungsdetails</summary>
+                        <div className="socket-detail-row">
+                            <span className="version-label">Socket-ID</span>
+                            <code className="socket-id" data-testid="socket-id">
+                                {socketConnected && socketId ? socketId : '–'}
+                            </code>
+                        </div>
+                    </details>
                 </section>
             </div>
         );
