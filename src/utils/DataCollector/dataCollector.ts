@@ -1,12 +1,16 @@
 import { BrewingStatus, ProcessMode, ProcessPhase } from '../../model/brewingStatus.types';
 import { getStatusChangeKey } from '../brewingStatus/selectors';
-import {ProcessTimelineHistory, RecordedPhase, TimelineClock} from '../../model/ProcessTimeline';
+import {BrewThermalContext, isThermalObservation, ProcessTimelineHistory, RecordedPhase, ThermalObservation, TimelineClock} from '../../model/ProcessTimeline';
+import {ForecastComparison} from '../../model/ThermalForecast';
+import type {AmbientThermalContext} from '../../model/TemperatureSensors';
 
 export interface TimelineMeasurement {
   measurementSequence?: number;
   processElapsedSeconds?: number;
   measuredAt?: string;
   phaseSequence?: number;
+  thermalControl?: ThermalObservation;
+  ambient?: AmbientThermalContext;
   elapsedTime: number;
   Temperature: number | null;
   TargetTemperature: number | null;
@@ -23,6 +27,7 @@ export interface TimelineSnapshot {
   readonly measurements: readonly TimelineMeasurement[];
   readonly phases: readonly RecordedPhase[];
   readonly timeline?: TimelineClock;
+  readonly forecastComparisons?: readonly ForecastComparison[];
 }
 
 type BrewingStatusGrouped = {
@@ -35,6 +40,8 @@ export const MAX_TOTAL_MEASUREMENTS = 5000;
 class DataCollector {
   private timelineClock?: TimelineClock;
   private phases: readonly RecordedPhase[] = Object.freeze([]);
+  private forecastComparisons?: readonly ForecastComparison[];
+  private brewSession?: BrewThermalContext | null;
   private serverCursor = 0;
   private brewingStatus: BrewingStatus | null = null;
   private groupedData: BrewingStatusGrouped = {};
@@ -92,6 +99,8 @@ class DataCollector {
     const timelineChanged = this.timelineMeasurements.length > 0 || this.phases.length > 0 || !!this.timelineClock;
     this.timelineClock = undefined;
     this.phases = Object.freeze([]);
+    this.forecastComparisons = undefined;
+    this.brewSession = undefined;
     this.serverCursor = 0;
     this.brewingStatus = null;
     this.groupedData = {};
@@ -140,17 +149,23 @@ class DataCollector {
       measuredAt: p.measuredAt, Temperature: p.temperature, TargetTemperature: p.targetTemperature,
       stepIndex: p.stepIndex, stepPhase: p.stepPhase, stepMode: p.stepMode, stepName: p.stepName,
       phaseSequence: p.phaseSequence, collectionSequence: p.sequence,
+      ...(isThermalObservation(p.thermalControl) && {thermalControl: p.thermalControl}),
+      ...(p.ambient && {ambient: p.ambient}),
     }));
     const measurements = retained.concat(added).sort((a, b) => a.measurementSequence! - b.measurementSequence!).slice(-MAX_TOTAL_MEASUREMENTS);
+    const changedForecasts = Array.isArray(history.forecastComparisons)
+      && JSON.stringify(this.forecastComparisons) !== JSON.stringify(history.forecastComparisons);
+    if (history.reset) this.brewSession = history.brewSession;
     const changed = measurements.length !== previousMeasurements.length
       || measurements.some((p, index) => p.measurementSequence !== previousMeasurements[index]?.measurementSequence)
       || JSON.stringify(this.phases) !== JSON.stringify(history.phases)
-      || this.timelineClock?.durable !== history.timeline.durable;
+      || this.timelineClock?.durable !== history.timeline.durable || changedForecasts;
     this.serverCursor = history.nextSequence;
     this.timelineClock = Object.freeze({...history.timeline});
     if (!changed) return false;
     this.timelineMeasurements = measurements;
     this.phases = Object.freeze(history.phases.map(p => Object.freeze({...p})));
+    if (changedForecasts) this.forecastComparisons = Object.freeze(history.forecastComparisons!.slice());
     this.groupedData = {};
     for (const p of measurements) {
       const key = `ACTIVE|${p.stepIndex}|${p.stepPhase}|${p.stepMode}|${p.stepName ?? ''}|NONE`;
@@ -199,6 +214,7 @@ class DataCollector {
         measurements: Object.freeze(this.timelineMeasurements.slice()),
         phases: this.phases,
         timeline: this.timelineClock,
+        ...(this.forecastComparisons && {forecastComparisons: this.forecastComparisons}),
       });
     }
     return this.cachedTimelineSnapshot;
@@ -216,6 +232,8 @@ class DataCollector {
   getAllDataAsJSONString(): string {
     return JSON.stringify({ groupedData: this.groupedData, ...(this.timelineClock ? {
       schemaVersion: 2, timeline: this.timelineClock, phases: this.phases, measurements: this.timelineMeasurements,
+      ...(this.forecastComparisons && {forecastComparisons: this.forecastComparisons}),
+      ...(this.brewSession && {brewSession: this.brewSession}),
     } : {}) }, null, 2);
   }
 }

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DashboardPage } from './DashboardPage';
 import { Beer } from '../../model/Beer';
 import { FinishedBrew } from '../../model/FinishedBrew';
+import { TriggerType } from '../../model/FermentationRecipeAction';
 import { eBrewState } from '../../enums/eBrewState';
 import { BrewingStatus, ProcessMode, ProcessPhase, ProcessState, WaitingFor } from '../../model/brewingStatus.types';
 
@@ -65,6 +66,22 @@ const renderDashboard = (overrides: Partial<React.ComponentProps<typeof Dashboar
 
 describe('DashboardPage', () => {
   afterEach(() => jest.useRealTimers());
+  it('does not reload fermentation histories when an active brew changes phase', () => {
+    const loadFermentation = jest.fn();
+    const props = {beers: [beer], finishedBrews: [brew], isFetching: false, isBackendAvailable: true, getBeers: jest.fn(), getFinishedBrews: jest.fn(), loadFermentation};
+    const {rerender} = render(<DashboardPage {...props} />);
+    expect(loadFermentation).toHaveBeenCalledTimes(1);
+    rerender(<DashboardPage {...props} finishedBrews={[{...brew, state: eBrewState.COLD_CRASH}]} />);
+    expect(loadFermentation).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Cold Crash')).toBeInTheDocument();
+  });
+  it('prefers canonical runtime actions over the embedded brew snapshot', () => {
+    const snapshot = {actionId: 'a', sourceType: 'DRY_HOP', name: 'Alter Hopfen', status: 'PENDING' as const};
+    const runtime = {...snapshot, name: 'Aktueller Hopfen', due: true};
+    renderDashboard({finishedBrews: [{...brew, fermentationActions: [snapshot]}], fermentationByBrewId: {[brew.id]: {measurements: [], devices: [], actions: [runtime]}}});
+    expect(screen.getByText(/Aktueller Hopfen/)).toBeInTheDocument();
+    expect(screen.queryByText(/Alter Hopfen/)).not.toBeInTheDocument();
+  });
   it('renders KPI cards and empty production status', () => {
     renderDashboard();
 
@@ -96,6 +113,25 @@ describe('DashboardPage', () => {
     fireEvent.keyDown(row, {key: 'Enter'});
     expect(openMeasurements).toHaveBeenCalledTimes(2);
     expect(openMeasurements).toHaveBeenLastCalledWith('finished-1');
+  });
+
+  it('rounds gram amounts for pending additional ingredients without changing their unit display', () => {
+    const brewWithPendingIngredient: FinishedBrew = {
+      ...brew,
+      fermentationActions: [{
+        actionId: 'action-1',
+        sourceType: 'ADDITIONAL_INGREDIENT',
+        name: 'Koriander',
+        amount: 100.38,
+        unit: 'GRAMS',
+        triggerType: TriggerType.MANUAL,
+        status: 'PENDING',
+      }],
+    };
+
+    renderDashboard({finishedBrews: [brewWithPendingIngredient]});
+
+    expect(screen.getByText(/100 GRAMS Koriander/)).toBeInTheDocument();
   });
 
   it('projects timed-step progress locally and accepts authoritative resync', () => {

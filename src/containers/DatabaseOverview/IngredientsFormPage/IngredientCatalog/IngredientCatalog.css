@@ -1,0 +1,55 @@
+.ingredient-catalog-files {
+    display: grid;
+    gap: var(--spacing-sm);
+    margin-block-end: var(--spacing-md);
+}
+
+.ingredient-catalog-files input {
+    width: 100%;
+    color: var(--text-primary);
+}
+
+.ingredient-catalog-preview {
+    display: grid;
+    gap: var(--spacing-sm);
+    overflow-x: auto;
+}
+
+.ingredient-catalog-summary {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.ingredient-catalog-summary :is(th, td) {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: right;
+}
+
+.ingredient-catalog-summary th:first-child {
+    text-align: left;
+}
+
+.ingredient-catalog-preview h3 {
+    margin: var(--spacing-sm) 0;
+    font-size: var(--font-size-small);
+}
+
+.ingredient-catalog-rows li {
+    padding: var(--spacing-xs);
+    overflow-wrap: anywhere;
+}
+
+.ingredient-catalog-record-label {
+    display: block;
+}
+
+.ingredient-catalog-pagination {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.ingredient-catalog-error {
+    color: var(--color-error);
+}

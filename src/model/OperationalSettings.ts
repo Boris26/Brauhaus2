@@ -20,11 +20,34 @@ export interface HeaterSafetySettings {
     riseObservationWindowSeconds: number;
 }
 
+export interface TemperatureControlSettings {
+    hysteresisWidth: number;
+    waterHeatingLead: number;
+    waterHoldingLead: number;
+    mashHeatingLead: number;
+    mashHoldingLead: number;
+    minimumOnSeconds: number;
+    minimumOffSeconds: number;
+    shadowEnabled?: boolean;
+    adaptiveEnabled?: boolean;
+    maximumAdaptiveLead?: number;
+}
+
 export interface OperationalSettings {
     waterFilling: WaterFillingSettings;
     audio: AudioSettings;
     processSafety: ProcessSafetySettings;
     heaterSafety: HeaterSafetySettings;
+    temperatureControl?: TemperatureControlSettings;
+    temperatureControlDefaults?: TemperatureControlSettings;
+    temperatureSensors?: import('./TemperatureSensors').TemperatureSensorSettings;
 }
 
-export type OperationalSettingsSection = keyof OperationalSettings;
+export type OperationalSettingsSection = Exclude<keyof OperationalSettings, 'temperatureControlDefaults' | 'temperatureSensors'>;
+
+export interface TemperatureLearningStatus {
+    validCycles: Record<string, number>;
+    resetAt: string | null;
+    durable: boolean;
+    model?: import('./ThermalForecast').ThermalModelStatus;
+}

@@ -1,50 +1,75 @@
 const { createProxyMiddleware } = require("http-proxy-middleware");
 
-const target = "https://braumeister.boris-mahne.de";
+const localDatabaseTarget = "http://127.0.0.1:5000";
+const productionTarget = "https://braumeister.boris-mahne.de";
 
-module.exports = function setupProxy(app) {
-    app.use(
-        createProxyMiddleware("/api/fermentation/ui", {
-            target,
+function rewriteDatabasePath(aPath) {
+    const rewrittenPath = aPath.replace(/^\/api\/database(?=\/|$|\?)/, "");
+    return rewrittenPath.startsWith("?") ? `/${rewrittenPath}` : rewrittenPath || "/";
+}
+
+function rejectUnavailableRoute(aService) {
+    return (_request, response) => response.status(503).json({
+        error: `${aService} is unavailable in local development mode.`,
+    });
+}
+
+function handleProxyError(aService) {
+    return (aError, aRequest, aResponse) => {
+        console.error(
+            `[Brauhaus] ${aService} proxy failed for ${aRequest.method} ${aRequest.url}:`,
+            aError.message
+        );
+        if (typeof aResponse?.status === "function") {
+            if (!aResponse.headersSent) {
+                return aResponse.status(502).json({error: `${aService} is unavailable.`});
+            }
+            return aResponse.destroy();
+        }
+        aResponse?.destroy?.();
+    };
+}
+
+module.exports = function setupProxy(aApp) {
+    const mode = process.env.BRAUHAUS_PROXY_MODE || "local";
+
+    if (mode === "local") {
+        console.log("[Brauhaus] PROXY MODE: LOCAL BeerDataStore (127.0.0.1:5000); controller and production routes disabled.");
+        aApp.use(
+            createProxyMiddleware("/api/database", {
+                target: localDatabaseTarget,
+                changeOrigin: true,
+                secure: true,
+                pathRewrite: rewriteDatabasePath,
+                onError: handleProxyError("Local BeerDataStore"),
+            })
+        );
+        aApp.use("/api", rejectUnavailableRoute("This API route"));
+        aApp.use("/socket.io", rejectUnavailableRoute("Controller Socket.IO"));
+        return;
+    }
+
+    if (mode !== "prod") {
+        throw new Error(`Unsupported BRAUHAUS_PROXY_MODE: ${mode}`);
+    }
+
+    console.log(`[Brauhaus] PROXY MODE: PRODUCTION (${productionTarget}); all API and WebSocket routes enabled.`);
+    aApp.use(
+        createProxyMiddleware("/api", {
+            target: productionTarget,
             changeOrigin: true,
-            secure: false,
+            secure: true,
             ws: true,
-            onError(aError, aRequest) {
-                console.error(
-                    `Development fermentation gateway proxy failed for ${aRequest.method} ${aRequest.url}:`,
-                    aError.message
-                );
-            },
+            onError: handleProxyError("Production API"),
         })
     );
-
-    app.use(
-        "/api",
-        createProxyMiddleware({
-            target,
-            changeOrigin: true,
-            secure: false,
-            onError(aError, aRequest) {
-                console.error(
-                    `Development API proxy failed for ${aRequest.method} ${aRequest.url}:`,
-                    aError.message
-                );
-            },
-        })
-    );
-
-    app.use(
+    aApp.use(
         createProxyMiddleware("/socket.io", {
-            target,
+            target: productionTarget,
             changeOrigin: true,
-            secure: false,
+            secure: true,
             ws: true,
-            onError(aError, aRequest) {
-                console.error(
-                    `Development Socket.IO proxy failed for ${aRequest.method} ${aRequest.url}:`,
-                    aError.message
-                );
-            },
+            onError: handleProxyError("Production Socket.IO"),
         })
     );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
 import {BeerForm} from './BeerForm';
 import {HopUsage} from '../../../enums/eHopUsage';
 import {HopTimeUnit} from '../../../enums/eHopTimeUnit';
@@ -49,6 +49,7 @@ const fillValidRecipe = () => {
     fireEvent.change(screen.getByLabelText(/Bitterkeit:/), {target: {value: '25'}});
     fireEvent.change(screen.getByLabelText(/Alkoholgehalt:/), {target: {value: '5.2'}});
     fireEvent.change(screen.getByLabelText(/Stammwürze:/), {target: {value: '12.5'}});
+    fireEvent.click(screen.getByRole('button', {name: /^Brauwasser$/}));
     fireEvent.change(screen.getByLabelText(/Hauptguss/), {target: {value: '20'}});
     fireEvent.change(screen.getByLabelText(/Nachguss/), {target: {value: '10'}});
     fireEvent.click(screen.getByRole('button', {name: /Brauprozess/}));
@@ -58,18 +59,17 @@ const fillValidRecipe = () => {
 
     fireEvent.click(screen.getByRole('button', {name: /Malze/}));
     fireEvent.change(screen.getByDisplayValue('Malz auswählen'), {target: {value: 'm1'}});
-    fireEvent.change(screen.getAllByRole('spinbutton').find((input) => input.getAttribute('name') === 'quantity')!, {target: {value: '4000'}});
+    fireEvent.change(screen.getByLabelText('Malzmenge 1'), {target: {value: '4000'}});
 
     fireEvent.click(screen.getByRole('button', {name: /Hopfen/}));
     fireEvent.change(screen.getByDisplayValue('Hopfen auswählen'), {target: {value: '1'}});
-    const hopQuantity = screen.getAllByRole('spinbutton').filter((input) => input.getAttribute('name') === 'quantity')[1];
-    fireEvent.change(hopQuantity, {target: {value: '50'}});
-    fireEvent.change(screen.getByDisplayValue('0'), {target: {value: '60'}});
+    const hopCard = screen.getByLabelText('Menge (g)').closest('article')!;
+    fireEvent.change(within(hopCard).getByLabelText('Menge (g)'), {target: {value: '50'}});
+    fireEvent.change(within(hopCard).getByLabelText('Zeitangabe'), {target: {value: '60'}});
 
     fireEvent.click(screen.getByRole('button', {name: /Hefe/}));
     fireEvent.change(screen.getByDisplayValue('Hefe auswählen'), {target: {value: '1'}});
-    const yeastQuantity = screen.getAllByRole('spinbutton').filter((input) => input.getAttribute('name') === 'quantity')[2];
-    fireEvent.change(yeastQuantity, {target: {value: '1'}});
+    fireEvent.change(screen.getByLabelText('Hefemenge 1'), {target: {value: '1'}});
 };
 
 it('synchronizes one form-state action per local field change', () => {
@@ -249,13 +249,16 @@ describe('BeerForm section navigation', () => {
         expect(screen.getByLabelText(/Name:/)).toHaveValue('Helles');
     });
 
-    it('marks ingredient sections in the navigation when validation errors are found', () => {
+    it('marks ingredient sections in the navigation when validation errors are found', async () => {
         const {props} = renderBeerForm();
         fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
-        expect(screen.getByRole('button', {name: /Malze.*Fehler/i})).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: /Hopfen.*Fehler/i})).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: /Hefe.*Fehler/i})).toBeInTheDocument();
-        expect(screen.getByText(/Bitte korrigiere die markierten Pflichtfelder/)).toBeInTheDocument();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveTextContent(/Bitte korrigiere die markierten Pflichtfelder/);
+        fireEvent.click(within(dialog).getByRole('button', {name: 'Ok'}));
+        await waitForElementToBeRemoved(dialog);
+        for (const section of ['Malze', 'Hopfen', 'Hefe']) {
+            expect(within(screen.getByRole('button', {name: new RegExp(section)})).getByLabelText('Fehler')).toBeInTheDocument();
+        }
         expect(props.onSubmitBeer).not.toHaveBeenCalled();
     });
 
@@ -279,8 +282,8 @@ describe('BeerForm section navigation', () => {
             cookingTemperatur: 100,
             fermentationSteps: expect.arrayContaining([expect.objectContaining({type: 'Kochen', temperature: 100, time: 60})]),
             malts: [{id: 'm1', quantity: 4000}],
-            wortBoiling: {totalTime: 0, hops: [{id: 1, quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
-            fermentationMaturation: {fermentationTemperature: 0, carbonation: 0, yeast: [{id: 1, quantity: 1}]},
+            wortBoiling: {totalTime: 0, hops: [{id: '1', quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
+            fermentationMaturation: {yeast: [{id: '1', quantity: 1}]},
         }));
     });
 
@@ -302,6 +305,70 @@ describe('BeerForm section navigation', () => {
 
         expect(props.onSubmitBeer).toHaveBeenCalledTimes(1);
         expect(props.onSubmitBeer).toHaveBeenCalledWith(expect.objectContaining({id: 'beer-1', name: 'Altbier'}));
+    });
+
+    it('keeps optional fermentation phases absent for compatible existing recipes', () => {
+        const existingBeer: Beer = {
+            id: 'beer-legacy', name: 'Alt', type: 'Ale', color: 'amber', alcohol: 5, originalwort: 12, bitterness: 30, description: '', rating: 3,
+            mashVolume: 18, spargeVolume: 8, cookingTime: 60, cookingTemperatur: 99,
+            fermentation: [{type: 'Einmaischen', temperature: 57}, {type: 'Abmaischen', temperature: 78}, {type: 'Kochen', temperature: 99, time: 60}],
+            malts: [{id: 'm1', quantity: 4000}], wortBoiling: {totalTime: 60, hops: [{id: 1, quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
+            fermentationMaturation: {fermentationTemperature: 18, carbonation: 5, yeast: [{id: 1, quantity: 1}]},
+        };
+        const {props} = renderBeerForm({beers: [existingBeer]});
+        fireEvent.change(screen.getByLabelText(/Rezept auswählen/), {target: {value: existingBeer.id}});
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+
+        expect(screen.getByLabelText('Diacetylrast vorsehen')).not.toBeChecked();
+        expect(screen.getByLabelText('Cold Crash vorsehen')).not.toBeChecked();
+
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+        const submitted = (props.onSubmitBeer as jest.Mock).mock.calls[0][0];
+        expect(submitted.fermentationMaturation).not.toHaveProperty('diacetylRestTemperature');
+        expect(submitted.fermentationMaturation).not.toHaveProperty('coldCrashTemperature');
+    });
+
+    it('adds optional phases with an optional duration and round-trips their recipe fields', () => {
+        const {props} = renderBeerForm();
+        fillValidRecipe();
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+
+        fireEvent.click(screen.getByLabelText('Diacetylrast vorsehen'));
+        fireEvent.change(screen.getByLabelText('Diacetylrast Solltemperatur (°C)'), {target: {value: '18'}});
+        fireEvent.click(screen.getByLabelText('Cold Crash vorsehen'));
+        fireEvent.change(screen.getByLabelText('Cold Crash Solltemperatur (°C)'), {target: {value: '2'}});
+        fireEvent.change(screen.getByLabelText('Cold Crash geplante Dauer (Tage, optional)'), {target: {value: '2.5'}});
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+
+        expect(props.onSubmitBeer).toHaveBeenCalledWith(expect.objectContaining({fermentationMaturation: expect.objectContaining({
+            diacetylRestTemperature: 18,
+            coldCrashTemperature: 2,
+            coldCrashDurationDays: 2.5,
+        })}));
+        expect((props.onSubmitBeer as jest.Mock).mock.calls[0][0].fermentationMaturation).not.toHaveProperty('diacetylRestDurationDays');
+    });
+
+    it('loads existing optional values and explicitly removes a phase according to the backend contract', () => {
+        const existingBeer: Beer = {
+            id: 'beer-guidance', name: 'Lager', type: 'Lager', color: 'gold', alcohol: 5, originalwort: 12, bitterness: 25, description: '', rating: 3,
+            mashVolume: 18, spargeVolume: 8, cookingTime: 60, cookingTemperatur: 100,
+            fermentation: [{type: 'Einmaischen', temperature: 57}, {type: 'Abmaischen', temperature: 78}, {type: 'Kochen', temperature: 100, time: 60}],
+            malts: [{id: 'm1', quantity: 4000}], wortBoiling: {totalTime: 60, hops: [{id: 1, quantity: 50, additionTime: 60, usage: HopUsage.BOIL, timeUnit: HopTimeUnit.MINUTES}]},
+            fermentationMaturation: {fermentationTemperature: 12, fermentationDurationDays: 10, diacetylRestTemperature: 18, diacetylRestDurationDays: 3, coldCrashTemperature: 2, coldCrashDurationDays: null, maturationTemperature: 4, maturationDurationDays: 28, carbonation: 5, yeast: [{id: 1, quantity: 1}]},
+        };
+        const {props} = renderBeerForm({beers: [existingBeer]});
+        fireEvent.change(screen.getByLabelText(/Rezept auswählen/), {target: {value: existingBeer.id}});
+        fireEvent.click(screen.getByRole('button', {name: /Gärung & Reifung/}));
+        expect(screen.getByLabelText('Diacetylrast Solltemperatur (°C)')).toHaveValue(18);
+        expect(screen.getByLabelText('Diacetylrast geplante Dauer (Tage, optional)')).toHaveValue(3);
+
+        fireEvent.click(screen.getByLabelText('Diacetylrast vorsehen'));
+        fireEvent.click(screen.getByRole('button', {name: /^Speichern$/}));
+
+        const submitted = (props.onSubmitBeer as jest.Mock).mock.calls[0][0];
+        expect(submitted.fermentationMaturation.diacetylRestTemperature).toBeNull();
+        expect(submitted.fermentationMaturation).not.toHaveProperty('diacetylRestDurationDays');
+        expect(submitted.fermentationMaturation).toMatchObject({coldCrashTemperature: 2, maturationTemperature: 4, maturationDurationDays: 28});
     });
 
     it('round-trips a complete dry-hop instruction without creating a recipe action id', () => {
@@ -374,7 +441,7 @@ describe('BeerForm section navigation', () => {
     it('keeps add and delete actions available in table sections', () => {
         renderBeerForm();
         fireEvent.click(screen.getByRole('button', {name: /Malze/}));
-        fireEvent.click(screen.getByRole('button', {name: /\+ Malz hinzufügen/}));
+        fireEvent.click(screen.getByRole('button', {name: /Malz hinzufügen/}));
         expect(screen.getAllByRole('button', {name: /Malz löschen/})).toHaveLength(2);
         fireEvent.click(screen.getAllByRole('button', {name: /Malz löschen/})[0]);
         expect(screen.getAllByRole('button', {name: /Malz löschen/})).toHaveLength(1);

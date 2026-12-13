@@ -1,8 +1,7 @@
+import {MashQuantities} from '../model/MashQuantities';
 import {BaseURL, CommandsURL, ConfirmURL} from "../global";
 import axios, {AxiosResponse} from "axios";
 import {ToggleState} from "../enums/eToggleState";
-import {ProductionActions} from "../actions/actions";
-import store from "../store";
 import {MashAgitatorStates} from "../model/MashAgitator";
 import {BrewingData} from "../model/BrewingData";
 import {BrewingStatus} from "../model/brewingStatus.types";
@@ -171,8 +170,8 @@ export class ProductionRepository {
          return await this._doGetWaterFillStatus(aTimeoutMs, aFailOnError, signal);
     }
 
-    static async confirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata): Promise<BrewingStatus> {
-        return await ProductionRepository._doConfirm(aConfirmState, expected);
+    static async confirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata, quantities?: MashQuantities): Promise<BrewingStatus> {
+        return await ProductionRepository._doConfirm(aConfirmState, expected, quantities);
     }
 
     static async sendBrewingData(aBrewingData: BrewingData) {
@@ -191,8 +190,8 @@ export class ProductionRepository {
         return await ProductionRepository._doToggleHeater(aIsTurnOn);
     }
 
-    static async startBrewing(aSocketId?: string): Promise<BrewingStatus | undefined> {
-        return await ProductionRepository._doStartBrewing(aSocketId);
+    static async startBrewing(aSocketId?: string, ambientTemperatureC?: number): Promise<BrewingStatus | undefined> {
+        return await ProductionRepository._doStartBrewing(aSocketId, ambientTemperatureC);
     }
 
     static async nextProcedureStep(): Promise<BrewingStatus | undefined> {
@@ -200,7 +199,7 @@ export class ProductionRepository {
     }
 
 
-    private static async _doConfirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata): Promise<BrewingStatus> {
+    private static async _doConfirm(aConfirmState: ConfirmStates, expected?: SnapshotMetadata, quantities?: MashQuantities): Promise<BrewingStatus> {
         const request = createRequestConfig();
         try {
             const config = expected ? {...request.config, headers: {
@@ -208,7 +207,7 @@ export class ProductionRepository {
                 'X-Process-Instance': expected.processInstanceId,
                 'X-Expected-State-Revision': String(expected.stateRevision),
             }} : request.config;
-            const response = await axios.post(ConfirmURL + aConfirmState, undefined, config);
+            const response = await axios.post(ConfirmURL + aConfirmState, quantities, config);
             return statusFromResponse(response);
         } finally {
             clearRequestTimeout(request);
@@ -266,11 +265,12 @@ export class ProductionRepository {
         }
     }
 
-    private static async _doStartBrewing(aSocketId?: string): Promise<BrewingStatus | undefined> {
+    private static async _doStartBrewing(aSocketId?: string, ambientTemperatureC?: number): Promise<BrewingStatus | undefined> {
         const request = createRequestConfig();
         try {
             const config = aSocketId ? {...request.config, headers: {'X-Socket-ID': aSocketId}} : request.config;
-            const response = await axios.post(CommandsURL + `StartBrewing:""`, undefined, config);
+            const body = ambientTemperatureC === undefined ? undefined : {ambientTemperatureC};
+            const response = await axios.post(CommandsURL + `StartBrewing:""`, body, config);
             return response.status === 200 ? statusFromResponse(response) : undefined;
         } catch (error) {
             console.error('Fehler beim API-Aufruf', error);
@@ -347,19 +347,12 @@ export class ProductionRepository {
 
     private static async _doToggleHeater(aIsTurnOn: ToggleState) {
         try {
-            let response: AxiosResponse<any, any>;
             if (aIsTurnOn === ToggleState.ON) {
-                response = await axios.post(CommandsURL + 'TurnOn');
+                await axios.post(CommandsURL + 'TurnOn');
             } else {
-                response = await axios.post(CommandsURL + 'TurnOff');
-            }
-            if (response.status === 200) {
-                store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
-            } else {
-                store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
+                await axios.post(CommandsURL + 'TurnOff');
             }
         } catch (error) {
-            store.dispatch(ProductionActions.toggleAgitatorSuccess(false));
             console.error('Fehler beim API-Aufruf', error);
         }
     }

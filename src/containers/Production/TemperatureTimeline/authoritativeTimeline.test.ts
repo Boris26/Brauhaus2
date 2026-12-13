@@ -4,12 +4,18 @@ import {dataCollector} from '../../../utils/DataCollector/dataCollector';
 import {clock, history, modernStatus, phase, reading} from '../../../testUtils/processTimeline';
 import {buildTemperatureTimelineModel, projectTemperatureTimeline} from './temperatureTimelineModel';
 
-const beer = {fermentation: [{type: 'Rast 1', temperature: 65, time: 20}], cookingTime: 60, cookingTemperatur: 99} as Beer;
+const beer = {fermentation: [
+    {type: 'Einmaischen', temperature: 45, time: 0},
+    {type: 'Rast 1', temperature: 65, time: 20},
+    {type: 'Abmaischen', temperature: 78, time: 0},
+], cookingTime: 60, cookingTemperatur: 99} as Beer;
 beforeEach(() => dataCollector.reset());
 const model = (page = history([reading(1)]), status = modernStatus()) => {
-    dataCollector.applyTimelineHistory(page);
+    const phases = page.phases.map(value => ({...value, stepIndex: 2}));
+    dataCollector.applyTimelineHistory({...page, phases});
     const snapshot = dataCollector.getTimelineSnapshot();
-    return buildTemperatureTimelineModel(beer, status, snapshot.measurements, 0, {phases: snapshot.phases});
+    const currentStatus = {...status, currentStep: {...status.currentStep, index: 2}};
+    return buildTemperatureTimelineModel(beer, currentStatus, snapshot.measurements, 0, {phases: snapshot.phases});
 };
 
 it('uses the authoritative process clock independently of the last sample and recipe plan', () => {
@@ -78,4 +84,20 @@ it('plans only the remaining timer segment after recovery and keeps past data fi
     const projected = projectTemperatureTimeline(value, 650, 1050);
     expect(projected.steps[0].endSeconds).toBe(800);
     expect(value.points[0].elapsedSeconds).toBe(600);
+});
+
+it('retains historic switching limits and breaks the thermal traces at the medium change', () => {
+    const water = {context: 'WATER_HOLDING' as const, switchOnTemperature: 62, switchOffTemperature: 63,
+        heaterFeedback: null, heaterRequested: true, heaterCommanded: false, staticLead: 1, effectiveLead: 1,
+        lastSwitchTemperature: 62};
+    const mash = {...water, context: 'MASH_HEATING' as const, switchOnTemperature: 65, switchOffTemperature: 66};
+    const value = model(history([{...reading(1, 62), thermalControl: water},
+        {...reading(2, 60), thermalControl: mash}, reading(3, null)]));
+    expect(value.points[0]).toMatchObject({switchOff: 63, heaterRequest: 1});
+    expect(value.points[0].heaterFeedback).toBeUndefined();
+    expect(value.points[0].heaterRequest).toBe(1);
+    expect(value.points[0].heaterCommand).toBe(0);
+    expect(value.points[1]).toMatchObject({gap: true});
+    expect(value.points[2]).toMatchObject({switchOff: 66, mashIn: true});
+    expect(value.points[3].switchOff).toBeUndefined();
 });

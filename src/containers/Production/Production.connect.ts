@@ -1,3 +1,4 @@
+import {MashQuantities} from '../../model/MashQuantities';
 import {connect} from "react-redux";
 import {Dispatch} from "redux";
 import {BeerActions, ProductionActions} from "../../actions/actions";
@@ -21,8 +22,8 @@ const mapDispatchToProps = (dispatch: Dispatch) => ({
     setAgitatorSpeed: (agitatorSpeed: number) => {
         dispatch(ProductionActions.setAgitatorSpeed(agitatorSpeed))
     },
-    sendBrewingData: (brewingData: BrewingData) => {
-        dispatch(ProductionActions.sendBrewingData(brewingData))
+    sendBrewingData: (brewingData: BrewingData, ambientTemperatureC?: number) => {
+        dispatch(ProductionActions.sendBrewingData(brewingData, ambientTemperatureC))
     },
     addFinishedBrew: (finishedBrew: FinishedBrewCreatePayload) => {
         dispatch(BeerActions.addFinishedBrew(withFinishedBrewCreateId(finishedBrew)))
@@ -30,8 +31,8 @@ const mapDispatchToProps = (dispatch: Dispatch) => ({
     nextProcedureStep: () => {
         dispatch(ProductionActions.nextProcedureStep())
     },
-    confirm: (confirmState: ConfirmStates) => {
-        dispatch(ProductionActions.confirm(confirmState))
+    confirm: (confirmState: ConfirmStates, quantities?: MashQuantities) => {
+        dispatch(ProductionActions.confirm(confirmState, quantities))
     }
 });
 const mapStateToProps = (state: RootState) => (
@@ -49,6 +50,7 @@ const mapStateToProps = (state: RootState) => (
         waterFillingError: state.productionReducer.waterFillingError,
         isToggleAgitatorSuccess: state.productionReducer.isToggleAgitatorSuccess,
         brewingStatus: state.productionReducer.brewingStatus,
+        forecast: state.productionReducer.telemetry ? state.productionReducer.telemetry.forecast : state.productionReducer.brewingStatus?.forecast,
         historyVersion: state.productionReducer.historyVersion,
         historyError: state.productionReducer.historyError,
         timeAnchor: state.productionReducer.timeAnchor,

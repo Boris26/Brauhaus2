@@ -53,6 +53,17 @@ When a compatibility-relevant change is requested, Codex must:
 - [x] Hardware communicates with BeerDataStore, not this UI.
 - [ ] Verify exact routes, aggregate DTO, action strings, and errors against BeerDataStore #42.
 
+## Individual fermentation guidance checked for BeerDataStore #94
+
+- [x] Verified routes, methods, DTO fields, enums, null/omission behavior, units, terminal state, and replace-all plan semantics against commit `174c856673cfd9114a76b291be55f207c730c0ba` and its OpenAPI.
+- [x] Keeps recipe snapshot, batch plan, actual runs, and journal separate and keyed by `FinishedBrew.id`.
+- [x] Uses canonical write responses and serializes duplicate writes; no optimistic lifecycle, plan, history, or journal success.
+- [x] Preserves old dashboard, measurement, sensor, and chart behavior when new endpoints are unavailable.
+- [x] Sends journal instants with explicit offsets and keeps null distinct from zero.
+- [x] Adds no sensor-control, PI-control, polling, countdown, or automatic phase behavior.
+- [ ] Verify deployment of the pinned BeerDataStore implementation behind `/api/database`.
+- [ ] Perform developer UI review with representative legacy, repeated-run, unknown-recipe, and mobile-width datasets.
+
 ## Fermentation-action notification settings
 
 - [x] Reuses BeerDataStore's existing `GET /config` and partial `PUT /config` endpoints.

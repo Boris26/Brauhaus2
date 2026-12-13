@@ -6,7 +6,7 @@ import {connect} from 'react-redux';
 import AppDialog, {DialogCancelButton} from '../AppDialog/AppDialog';
 import FormField from '../FormField/FormField';
 import {FermentationActions} from '../../actions/fermentation.actions';
-import {eBrewState} from '../../enums/eBrewState';
+import {eBrewState, isActiveFermentation} from '../../enums/eBrewState';
 import {CreateFermentationMeasurement} from '../../model/Fermentation';
 import './ManualMeasurementDialog.css';
 
@@ -46,7 +46,7 @@ export const ManualMeasurementDialogView: React.FC<Props> = ({open, beerId, onCl
 
   const submit = () => {
     if (saving) return;
-    if (brewState !== eBrewState.FERMENTATION) { setValidation('Manuelle Messungen können nur während der aktiven Gärung gespeichert werden.'); return; }
+    if (!isActiveFermentation(brewState)) { setValidation('Manuelle Messungen können nur während der aktiven Gärung gespeichert werden.'); return; }
     if (!beerTemperature && !ambientTemperature && !plato) { setValidation('Mindestens eine Temperatur oder Plato ist erforderlich.'); return; }
     const timestamp = new Date(measuredAt);
     if (!measuredAt || Number.isNaN(timestamp.getTime())) { setValidation('Bitte ein gültiges Datum mit Uhrzeit eingeben.'); return; }
@@ -54,7 +54,7 @@ export const ManualMeasurementDialogView: React.FC<Props> = ({open, beerId, onCl
     saveMeasurement({finishedBeerId: beerId, measuredAt: timestamp.toISOString(), beerTemperatureC: beerTemperature === '' ? undefined : Number(beerTemperature), ambientTemperatureC: ambientTemperature === '' ? undefined : Number(ambientTemperature), plato: plato === '' ? undefined : Number(plato), note});
   };
 
-  const unavailable = brewState !== eBrewState.FERMENTATION;
+  const unavailable = !isActiveFermentation(brewState);
   return <AppDialog open={open} onClose={onClose} disableClose={saving} title="Manuelle Gärungsmessung" maxWidth="xs" className="manual-measurement-dialog" icon={<ScienceOutlinedIcon/>}
     actions={<><DialogCancelButton onClick={onClose} disabled={saving}/><Button className="brauhaus-button brauhaus-button-primary" color="primary" variant="contained" onClick={submit} disabled={saving || unavailable} startIcon={!saving ? <SaveOutlinedIcon/> : undefined}>{saving ? <><CircularProgress size={18} sx={{mr: 1}}/>Speichert …</> : 'Speichern'}</Button></>}>
     {unavailable && <Alert severity="warning">Manuelle Messungen sind nur während der aktiven Gärung möglich.</Alert>}

@@ -1,8 +1,8 @@
+import {MashQuantities} from '../../model/MashQuantities';
 import {parseProcessTimelineHistory} from '../../model/ProcessTimeline';
 import React from 'react';
-import {isUndefined} from 'lodash';
+import isUndefined from "lodash/isUndefined";
 import {Beer} from "../../model/Beer";
-import '@fortawesome/fontawesome-free/css/all.css'; // Stile
 import './Production.css'
 
 import WaterControl, {WaterStatus} from "../../components/Controlls/WaterControll/WaterControl";
@@ -34,6 +34,9 @@ import {RecipeWaterFill, RecipeWaterFillStatus} from "./waterFill/recipeWaterFil
 import {completeWaterFill, createInitialRecipeWaterFillStatus, failWaterFill, includePreparedSpargeAfterMashingOut, markValveOpened, resetWaterFill, startManualWaterFill, startWaterFill} from "./waterFill/recipeWaterFillState";
 import {ProductionDialogs} from "./components/ProductionDialogs/ProductionDialogs";
 import {LiveProductionTemperatureTimeline as ProductionTemperatureTimeline} from "./TemperatureTimeline/ProductionTemperatureTimeline";
+import {BrewForecastPreview, LiveForecastReadout} from './TemperatureTimeline/BrewForecastPanel';
+import {LiveThermalForecast} from '../../model/ThermalForecast';
+import {sensorSetupActive} from '../../model/TemperatureSensors';
 import {getDisplayedWaterLiters as selectDisplayedWaterLiters, getWaterLabel, getWaterTargetLiters, isRecipeWaterButtonDisabled as selectRecipeWaterButtonDisabled, isWaterFillingActive as selectWaterFillingActive, shouldIncludeSpargeAfterMashingOut as selectShouldIncludeSpargeAfterMashingOut, sanitizeLiters} from "./waterFill/recipeWaterFillSelectors";
 import {equipmentAlarmDisplay, heaterStuckOnAlarmDisplay, isEquipmentAlarmActive, isHeaterStuckOnAlarmActive} from '../../utils/brewingStatus/alarmDisplay';
 import {getConfirmationRequestViewModel} from '../../utils/brewingStatus/selectors';
@@ -66,8 +69,9 @@ export interface ProductionProps {
     waterFillingError?: string;
     isWaterFillingSuccessful: boolean;
     isToggleAgitatorSuccess: boolean;
-    sendBrewingData: (brewingData: BrewingData) => void;
+    sendBrewingData: (brewingData: BrewingData, ambientTemperatureC?: number) => void;
     brewingStatus?: BrewingStatus;
+    forecast?: LiveThermalForecast;
     timeAnchor?: TimeAnchorState;
     historyVersion?: number;
     historyError?: string;
@@ -84,7 +88,7 @@ export interface ProductionProps {
     isBrewingStatusStale: boolean;
     brewingStartError?: string;
     isPollingRunning: boolean;
-    confirm: (confirmState: ConfirmStates) => void;
+    confirm: (confirmState: ConfirmStates, quantities?: MashQuantities) => void;
     isConfirmPending: boolean;
     confirmError?: string;
     confirmStatusText?: string;
@@ -98,7 +102,7 @@ interface ProductionState {
     agitatorConfig?: AgitatorConfig;
     agitatorRuntime?: AgitatorRuntimeStatus;
     agitatorSpeedDraft?: number;
-    agitatorIntervalDraft?: Pick<AgitatorConfig, 'runningMinutes' | 'breakMinutes'>;
+    agitatorIntervalDraft?: Partial<Pick<AgitatorConfig, 'runningMinutes' | 'breakMinutes'>>;
     agitatorModeDraft?: AgitatorMode;
     agitatorRequestPending: boolean;
     agitatorStatusLoadFailed: boolean;
@@ -330,9 +334,19 @@ export class Production extends React.Component<ProductionProps, ProductionState
 
     mergeAgitatorPoll = (poll: AgitatorRuntimeStatus): void => {
         this.agitatorFreshnessGeneration += 1;
-        this.setState((previous) => ({
-            agitatorRuntime: {...previous.agitatorRuntime, ...poll},
-            agitatorConfig: previous.agitatorConfig ? {
+        this.setState((previous) => {
+            const intervalDraft = previous.agitatorIntervalDraft;
+            const keepRunningDraft = intervalDraft?.runningMinutes !== undefined
+                && poll.runningMinutes !== intervalDraft.runningMinutes;
+            const keepBreakDraft = intervalDraft?.breakMinutes !== undefined
+                && poll.breakMinutes !== intervalDraft.breakMinutes;
+            const nextIntervalDraft = intervalDraft && (keepRunningDraft || keepBreakDraft) ? {
+                ...(keepRunningDraft ? {runningMinutes: intervalDraft.runningMinutes} : {}),
+                ...(keepBreakDraft ? {breakMinutes: intervalDraft.breakMinutes} : {}),
+            } : undefined;
+            return {
+                agitatorRuntime: {...previous.agitatorRuntime, ...poll},
+                agitatorConfig: previous.agitatorConfig ? {
                     ...previous.agitatorConfig,
                     mode: poll.mode,
                     ...(typeof poll.speedPercent === 'number' ? {speedPercent: poll.speedPercent} : {}),
@@ -348,19 +362,23 @@ export class Production extends React.Component<ProductionProps, ProductionState
                         breakMinutes: poll.breakMinutes,
                     }
                     : undefined,
-            agitatorSpeedDraft: previous.agitatorSpeedDraft !== undefined && poll.speedPercent === previous.agitatorSpeedDraft
-                ? undefined
-                : previous.agitatorSpeedDraft,
-            agitatorIntervalDraft: previous.agitatorIntervalDraft
-                && poll.runningMinutes === previous.agitatorIntervalDraft.runningMinutes
-                && poll.breakMinutes === previous.agitatorIntervalDraft.breakMinutes
-                ? undefined
-                : previous.agitatorIntervalDraft,
-            agitatorModeDraft: previous.agitatorModeDraft !== undefined && poll.mode === previous.agitatorModeDraft
-                ? undefined
-                : previous.agitatorModeDraft,
-            mainAgitatorError: false,
-        }));
+                agitatorSpeedDraft: previous.agitatorSpeedDraft !== undefined && poll.speedPercent === previous.agitatorSpeedDraft
+                    ? undefined
+                    : previous.agitatorSpeedDraft,
+                agitatorIntervalDraft: nextIntervalDraft,
+                agitatorModeDraft: previous.agitatorModeDraft !== undefined && poll.mode === previous.agitatorModeDraft
+                    ? undefined
+                    : previous.agitatorModeDraft,
+                mainAgitatorError: false,
+            };
+        }, () => {
+            if (this.queuedAgitatorConfig) {
+                const desired = this.getDesiredAgitatorConfig();
+                if (desired) {
+                    this.queuedAgitatorConfig = {...this.queuedAgitatorConfig, config: desired};
+                }
+            }
+        });
     }
 
     getDesiredAgitatorConfig = (): AgitatorConfig | undefined => {
@@ -479,11 +497,14 @@ export class Production extends React.Component<ProductionProps, ProductionState
 
     calculateTheHopTimes() {
         const {selectedBeer} = this.props;
+        const hopSchedule = selectedBeer ? calculateHopSchedule(selectedBeer, this.props.hops) : [];
         this.setState({
-            hopSchedule: selectedBeer ? calculateHopSchedule(selectedBeer, this.props.hops) : [],
+            hopSchedule,
             announcedHopTimes: [],
             showHopsDialog: false,
             hopName: ''
+        }, () => {
+            this.checkForHopAddition(this.props.brewingStatus?.currentStep?.elapsedTime);
         });
     }
 
@@ -514,7 +535,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const config = this.getDesiredAgitatorConfig();
         if (!this.isControllerAvailable() || !config) return;
         this.agitatorFreshnessGeneration += 1;
-        this.setState({agitatorIntervalDraft: {runningMinutes: config.runningMinutes, breakMinutes: value}, mainAgitatorError: false}, () => {
+        this.setState({agitatorIntervalDraft: {breakMinutes: value}, mainAgitatorError: false}, () => {
             const desired = this.getDesiredAgitatorConfig();
             if (desired) void this.submitAgitatorConfig(desired);
         });
@@ -524,7 +545,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const config = this.getDesiredAgitatorConfig();
         if (!this.isControllerAvailable() || !config) return;
         this.agitatorFreshnessGeneration += 1;
-        this.setState({agitatorIntervalDraft: {runningMinutes: value, breakMinutes: config.breakMinutes}, mainAgitatorError: false}, () => {
+        this.setState({agitatorIntervalDraft: {runningMinutes: value}, mainAgitatorError: false}, () => {
             const desired = this.getDesiredAgitatorConfig();
             if (desired) void this.submitAgitatorConfig(desired);
         });
@@ -664,8 +685,8 @@ export class Production extends React.Component<ProductionProps, ProductionState
         }), () => startWaterFilling(liters, 'MANUAL'));
     }
     isControlBrewingStartAvailable = (): boolean => {
-        const {brewingStatus, isPollingRunning} = this.props;
-        return !isPollingRunning && !isProcessActive(brewingStatus);
+        const {brewingStatus, isPollingRunning, realtimeState} = this.props;
+        return !isPollingRunning && !isProcessActive(brewingStatus) && !sensorSetupActive(realtimeState?.temperatureSensors?.setup);
     }
 
     isStartButtonDisabled = (): boolean => {
@@ -674,7 +695,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         return isUndefined(selectedBeer) || !this.isControllerAvailable() || !isTemperatureSensorReady(this.props.realtimeState?.temperatureSensor, this.props.socketConnected) || heaterSafetyAlarmActive || this.state.brewingIsRunning || this.isBrewingStartRequestPending || !this.isControlBrewingStartAvailable();
     }
 
-    startBrewing = (): void => {
+    startBrewing = (ambientTemperatureC?: number): void => {
         const {selectedBeer, sendBrewingData} = this.props;
         if (selectedBeer === undefined || this.isStartButtonDisabled()) {
             return;
@@ -687,7 +708,8 @@ export class Production extends React.Component<ProductionProps, ProductionState
             return;
         }
         this.setState({brewingIsRunning: true});
-        sendBrewingData(result.brewingData);
+        if (ambientTemperatureC === undefined) sendBrewingData(result.brewingData);
+        else sendBrewingData(result.brewingData, ambientTemperatureC);
     }
 
     isNextProcedureStepAvailable = (): boolean => {
@@ -711,7 +733,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
         return (
             <div className='Flame'>
               {isHeating && (
-                    <div className="flame-strip">
+                    <div className="flame-strip" aria-label="Heizung aktiv">
                         <Flame/>
                         <Flame/>
                         <Flame/>
@@ -722,18 +744,23 @@ export class Production extends React.Component<ProductionProps, ProductionState
     }
 
     renderInfo() {
+        const {forecast, brewingStatus, isBrewingStatusStale} = this.props;
+        const history = dataCollector.getTimelineSnapshot();
         return (
             <div className="info production-temperature-timeline-card" aria-label="Temperatur-Timeline Produktionsbereich">
+                <LiveForecastReadout stale={isBrewingStatusStale} forecast={forecast?.phaseSequence === brewingStatus?.timeline?.phaseSequence
+                    ? forecast : undefined}/>
                 <ProductionTemperatureTimeline
                     selectedBeer={this.props.selectedBeer}
                     brewingStatus={this.props.brewingStatus}
-                    measurements={dataCollector.getTimelineSnapshot().measurements}
-                    phases={dataCollector.getTimelineSnapshot().phases}
-                    history={dataCollector.getTimelineSnapshot().timeline}
+                    measurements={history.measurements}
+                    phases={history.phases}
+                    history={history.timeline}
                     historyError={this.props.historyError}
                     fallbackTemperature={this.props.temperature}
                     timeAnchor={this.props.timeAnchor}
                     stale={this.props.isBrewingStatusStale}
+                    forecastComparisons={history.forecastComparisons}
                 />
             </div>
         );
@@ -922,10 +949,11 @@ export class Production extends React.Component<ProductionProps, ProductionState
         this.setState({showHopsDialog: false});
     }
 
-    confirmCurrentWaitingState = () => {
+    confirmCurrentWaitingState = (quantities?: MashQuantities) => {
         const request = getConfirmationRequestViewModel(this.props.brewingStatus);
         if (!request?.canConfirm || !request.confirmState || this.props.isConfirmPending) return;
-        this.props.confirm(request.confirmState);
+        if (quantities) this.props.confirm(request.confirmState, quantities);
+        else this.props.confirm(request.confirmState);
     }
 
 
@@ -990,7 +1018,19 @@ export class Production extends React.Component<ProductionProps, ProductionState
         const startWarning = heaterSafetyAlarmActive
             ? 'Brauvorgang kann wegen eines aktiven Heizungs-Sicherheitsalarms nicht gestartet werden.'
             : !sensorReady ? `Brauvorgang kann nicht gestartet werden: ${getTemperatureSensorMessage(this.props.realtimeState?.temperatureSensor)}.` : undefined;
-        return <ProcessList displayMode="current" selectedBeer={selectedBeer} currentStepIndex={brewingStatus?.currentStep?.index ?? 0} currentStep={brewingStatus?.currentStep} brewingStatus={brewingStatus} timeAnchor={this.props.timeAnchor} stale={this.props.isBrewingStatusStale} onElapsed={this.onDisplayedStepElapsed} confirmationPending={this.props.isConfirmPending} confirmationError={this.props.confirmError} confirmationStatusText={this.props.confirmStatusText} onConfirmWaiting={this.confirmCurrentWaitingState} hopReminderName={this.state.showHopsDialog ? this.state.hopName : undefined} onCompleteHopReminder={this.confirmHopDialog} onStartBrewing={this.startBrewing} isStartBrewingDisabled={this.isStartButtonDisabled()} startBrewingWarning={startWarning} />;
+        const water = this.props.waterStatus;
+        const actualWater = !this.props.waterStatusStale && water?.state === 'COMPLETED' && water.mode === 'MASH'
+            ? water.filledLiters : undefined;
+        const config = this.state.agitatorConfig;
+        const agitator = config && config.mode !== 'AUTOMATIC' ? {
+            agitatorState: config.mode === 'CONTINUOUS' ? 'ON' as const : 'OFF' as const,
+            agitatorSpeed: config.speedPercent,
+        } : undefined;
+        const preview = <BrewForecastPreview beer={selectedBeer} currentTemperature={sensorReady
+            ? this.props.realtimeState?.temperatureSensor?.current ?? null : null} actualWater={actualWater} agitator={agitator}/>;
+        return <ProcessList displayMode="current" selectedBeer={selectedBeer} currentStepIndex={brewingStatus?.currentStep?.index ?? 0} currentStep={brewingStatus?.currentStep} brewingStatus={brewingStatus} timeAnchor={this.props.timeAnchor} stale={this.props.isBrewingStatusStale} onElapsed={this.onDisplayedStepElapsed} confirmationPending={this.props.isConfirmPending} confirmationError={this.props.confirmError} confirmationStatusText={this.props.confirmStatusText} onConfirmWaiting={this.confirmCurrentWaitingState} hopReminderName={this.state.showHopsDialog ? this.state.hopName : undefined} onCompleteHopReminder={this.confirmHopDialog} onStartBrewing={this.startBrewing} isStartBrewingDisabled={this.isStartButtonDisabled()} startBrewingWarning={startWarning} forecastPreview={preview}
+            ambientSensor={this.props.socketConnected && this.props.realtimeState?.temperatureSensorsFresh
+                ? this.props.realtimeState.temperatureSensors?.ambient : undefined}/>;
     }
 
 

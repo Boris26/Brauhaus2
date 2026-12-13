@@ -1,3 +1,7 @@
+import {SettingsNumberField} from '../../Settings/components/SettingsNumberField/SettingsNumberField';
+import {MashQuantities} from '../../../model/MashQuantities';
+import type {TemperatureSensorRole} from '../../../model/TemperatureSensors';
+import {ambientReadingText} from '../../../utils/temperatureSensor';
 import React from "react";
 import './ProcessList.css';
 import {Beer} from "../../../model/Beer";
@@ -22,12 +26,14 @@ export interface ProcessListProps {
     confirmationPending?: boolean;
     confirmationError?: string;
     confirmationStatusText?: string;
-    onConfirmWaiting?: () => void;
+    onConfirmWaiting?: (quantities?: MashQuantities) => void;
     hopReminderName?: string;
     onCompleteHopReminder?: () => void;
-    onStartBrewing?: () => void;
+    onStartBrewing?: (ambientTemperatureC?: number) => void;
     isStartBrewingDisabled?: boolean;
     startBrewingWarning?: string;
+    forecastPreview?: React.ReactNode;
+    ambientSensor?: TemperatureSensorRole;
 }
 
 interface ProcessListState {
@@ -253,7 +259,12 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
             const heldMashTemperature = this.props.brewingStatus?.currentStep?.phase === ProcessPhase.DECOCTION
                 ? getTargetTemperature(this.props.brewingStatus, this.props.selectedBeer)
                 : undefined;
-            return <ControlConfirmationNotice request={confirmationRequest} pending={this.props.confirmationPending === true} onConfirm={this.props.onConfirmWaiting} heldMashTemperature={heldMashTemperature} errorMessage={this.props.confirmationError} statusText={this.props.confirmationStatusText} />;
+            if (confirmationRequest.waitingFor === 'MASHING_IN_CONFIRMATION' && this.props.onConfirmWaiting) {
+                return <MashInQuantitiesNotice request={confirmationRequest} pending={this.props.confirmationPending === true}
+                    onConfirm={this.props.onConfirmWaiting} errorMessage={this.props.confirmationError}
+                    statusText={this.props.confirmationStatusText}/>;
+            }
+            return <ControlConfirmationNotice request={confirmationRequest} pending={this.props.confirmationPending === true} onConfirm={this.props.onConfirmWaiting && (() => this.props.onConfirmWaiting?.())} heldMashTemperature={heldMashTemperature} errorMessage={this.props.confirmationError} statusText={this.props.confirmationStatusText} />;
         }
         if (this.props.hopReminderName && this.props.onCompleteHopReminder) {
             return <HopReminderNotice hopName={this.props.hopReminderName} onDone={this.props.onCompleteHopReminder} />;
@@ -297,7 +308,9 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
                     {!isProcessStarted ? (
                         <div className="process-start-state">
                             <h4>Brauprozess</h4>
-                            <button className="startBtn" type="button" disabled={this.props.isStartBrewingDisabled} onClick={this.props.onStartBrewing}>Brauvorgang starten</button>
+                            {this.props.forecastPreview}
+                            <BrewStartFields disabled={this.props.isStartBrewingDisabled} ambient={this.props.ambientSensor}
+                                onStart={this.props.onStartBrewing}/>
                             {this.props.startBrewingWarning && <p className="sensorStartWarning" role="alert">{this.props.startBrewingWarning}</p>}
                         </div>
                     ) : (
@@ -386,3 +399,39 @@ export class ProcessList extends React.Component<ProcessListProps, ProcessListSt
         );
     }
 }
+
+const MashInQuantitiesNotice = ({onConfirm, ...props}: Omit<React.ComponentProps<typeof ControlConfirmationNotice>, 'onConfirm'>
+    & {onConfirm: (quantities?: MashQuantities) => void}) => {
+    const [water, setWater] = React.useState('');
+    const [malt, setMalt] = React.useState('');
+    const invalid = [water, malt].some(value => value !== '' && (!Number.isFinite(Number(value)) || Number(value) <= 0));
+    const submit = () => {
+        if (invalid) return;
+        const quantities = {...(water && {waterLiters: Number(water)}), ...(malt && {maltKg: Number(malt)})};
+        onConfirm(water || malt ? quantities : undefined);
+    };
+    return <>
+        <details>
+            <summary>Tatsächliche Einmaischmengen erfassen (optional)</summary>
+            <SettingsNumberField value={water} onChange={setWater} label="Wasser im Kessel" unit="l" min={0} step={0.1} disabled={props.pending}/>
+            <SettingsNumberField value={malt} onChange={setMalt} label="Zugegebene Schüttung" unit="kg" min={0} step={0.1} disabled={props.pending}/>
+            {invalid && <p role="alert">Tatsächliche Mengen müssen positiv sein.</p>}
+        </details>
+        <ControlConfirmationNotice {...props} onConfirm={invalid ? undefined : submit}/>
+    </>;
+};
+
+const BrewStartFields = ({disabled, onStart, ambient}: {
+    disabled?: boolean; ambient?: TemperatureSensorRole; onStart?: (ambientTemperatureC?: number) => void;
+}) => {
+    const [ambientDraft, setAmbient] = React.useState('');
+    const temperature = ambientDraft === '' ? undefined : Number(ambientDraft);
+    const invalid = temperature !== undefined && (!Number.isFinite(temperature) || temperature < -30 || temperature > 65);
+    return <>
+        {ambient && ambient.health !== 'DISABLED' && <p>{ambientReadingText(ambient)}</p>}
+        <SettingsNumberField label="Umgebungstemperatur (optional)" unit="°C" value={ambientDraft} onChange={setAmbient}
+            description="Manueller Ersatzwert, falls keine gültige automatische Messung verfügbar ist." min={-30} max={65} step={0.1} invalid={invalid}/>
+        {invalid && <p role="alert">Die Umgebungstemperatur muss zwischen −30 und 65 °C liegen.</p>}
+        <button className="startBtn" type="button" disabled={disabled || invalid} onClick={() => onStart?.(temperature)}>Brauvorgang starten</button>
+    </>;
+};

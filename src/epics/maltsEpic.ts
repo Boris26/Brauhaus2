@@ -1,6 +1,6 @@
 import {ofType} from "redux-observable";
 import {ApplicationActions} from "../actions/actions";
-import {catchError, map, mergeMap} from "rxjs/operators";
+import {catchError, map, mergeMap, switchMap} from "rxjs/operators";
 import {from} from "rxjs";
 import {getIngredientUpdateError} from "./ingredientUpdateError";
 import {MaltsActions} from "../actions/malt.actions";
@@ -15,7 +15,7 @@ import {validIngredientMasterData} from "../utils/ingredientId";
 export const getMaltsEpic = (action$: any) =>
     action$.pipe(
         ofType(MaltsActions.ActionTypes.GET_MALTS),
-        mergeMap(() =>
+        switchMap(() =>
             from(MaltRepository.getMalts()).pipe(map((malts: Malts[]) => MaltsActions.getMaltsSuccess(validIngredientMasterData(malts))
                 ),
                 catchError((aError: Error) =>

@@ -58,6 +58,11 @@ export function createProcessSteps(selectedBeer: Beer): ProcessListStep[] {
 
     // Einmaischen
     const einmaischen = fermentation.find(step => step.type === 'Einmaischen');
+    const abmaischen = fermentation.find(step => step.type === 'Abmaischen');
+    if (!einmaischen || !abmaischen) {
+        return processSteps;
+    }
+
     if (einmaischen) {
         processSteps.push({ name: `Aufheizen für Einmaischen`, entryType: ProcessListEntryType.HEATING, controlStepIndex, phase: ProcessPhase.MASHING_IN, detail: {temperature: einmaischen.temperature} });
         processSteps.push({ name: 'Einmaischen', entryType: ProcessListEntryType.PROCESS, controlStepIndex, phase: ProcessPhase.MASHING_IN, detail: {temperature: einmaischen.temperature, confirmationRequired: true} });
@@ -86,7 +91,6 @@ export function createProcessSteps(selectedBeer: Beer): ProcessListStep[] {
     }
 
     // Abmaischen
-    const abmaischen = fermentation.find(step => step.type === 'Abmaischen');
     if (abmaischen) {
         processSteps.push({ name: `Aufheizen für Abmaischen`, entryType: ProcessListEntryType.HEATING, controlStepIndex, phase: ProcessPhase.MASHING_OUT, detail: {temperature: abmaischen.temperature} });
         processSteps.push({ name: 'Abmaischen', entryType: ProcessListEntryType.PROCESS, controlStepIndex, phase: ProcessPhase.MASHING_OUT, detail: {temperature: abmaischen.temperature, confirmationRequired: true} });

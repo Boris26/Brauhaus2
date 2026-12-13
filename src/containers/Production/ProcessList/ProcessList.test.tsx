@@ -33,8 +33,15 @@ const selectedBeer = {
     fermentationMaturation: {fermentationTemperature: 20, carbonation: 5, yeast: []},
 } as Beer;
 
+const activeStatus = {
+    process: {state: ProcessState.ACTIVE},
+    currentStep: {index: 1, phase: ProcessPhase.MASHING_IN, mode: ProcessMode.TIMER_RUNNING},
+    waiting: {waitingFor: WaitingFor.NONE, canConfirm: false},
+} as BrewingStatus;
+
 const getActiveStepText = (controlStepIndex: number) => {
-    const {container} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={controlStepIndex} />);
+    const {container} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={controlStepIndex}
+        brewingStatus={activeStatus}/>);
     return container.querySelector('li.active')?.textContent;
 };
 
@@ -126,19 +133,19 @@ describe('ProcessList current-step mapping', () => {
     });
 
     it('updates the active marker when the reported control step changes', () => {
-        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={2} />);
+        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={2} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 1');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={2} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={2} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 1');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 2');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 2');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 3');
         expect(container.querySelector('li.active')).not.toHaveTextContent('Rast 2');
     });
@@ -146,7 +153,7 @@ describe('ProcessList current-step mapping', () => {
 
 
     it('keeps the first MASHING_IN heating status on the heat-up row', () => {
-        const {container} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={1} currentStep={{index: 1, phase: ProcessPhase.MASHING_IN, mode: ProcessMode.HEATING, name: 'Einmaischen'}} />);
+        const {container} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={1} currentStep={{index: 1, phase: ProcessPhase.MASHING_IN, mode: ProcessMode.HEATING, name: 'Einmaischen'}} brewingStatus={activeStatus}/>);
 
         expect(container.querySelectorAll('li.active')).toHaveLength(1);
         expect(container.querySelector('li.active')).toHaveTextContent('Aufheizen für Einmaischen');
@@ -154,24 +161,24 @@ describe('ProcessList current-step mapping', () => {
     });
 
     it('moves from a rest heat-up row to the rest row when only mode changes', () => {
-        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.HEATING, name: 'Rast 3'}} />);
+        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.HEATING, name: 'Rast 3'}} brewingStatus={activeStatus}/>);
         expect(container.querySelectorAll('li.active')).toHaveLength(1);
         expect(container.querySelector('li.active')).toHaveTextContent('Aufheizen für Rast 3');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 3'}} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 3'}} brewingStatus={activeStatus}/>);
         expect(container.querySelectorAll('li.active')).toHaveLength(1);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 3');
         expect(container.querySelector('li.active')).not.toHaveTextContent('Aufheizen');
     });
 
     it('follows rest execution, next rest heating, and next rest timer-running statuses', () => {
-        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} currentStep={{index: 3, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 2'}} />);
+        const {container, rerender} = render(<ProcessList selectedBeer={selectedBeer} currentStepIndex={3} currentStep={{index: 3, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 2'}} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 2');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.HEATING, name: 'Rast 3'}} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.HEATING, name: 'Rast 3'}} brewingStatus={activeStatus}/>);
         expect(container.querySelector('li.active')).toHaveTextContent('Aufheizen für Rast 3');
 
-        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 3'}} />);
+        rerender(<ProcessList selectedBeer={selectedBeer} currentStepIndex={4} currentStep={{index: 4, phase: ProcessPhase.RAST, mode: ProcessMode.TIMER_RUNNING, name: 'Rast 3'}} brewingStatus={activeStatus}/>);
         expect(container.querySelectorAll('li.active')).toHaveLength(1);
         expect(container.querySelector('li.active')).toHaveTextContent('Rast 3');
     });

@@ -1,0 +1,136 @@
+.process-arrow-bar {
+  display: grid;
+  min-width: 0;
+  row-gap: 3px;
+  width: 100%;
+}
+
+.process-arrow-bar .process-arrow {
+  --arrow-fill: var(--process-arrow-planned-bg);
+  --arrow-stroke: var(--process-arrow-planned-border);
+  --arrow-status: var(--process-arrow-planned-text);
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--arrow-height);
+  margin-left: calc(-1 * var(--arrow-overlap));
+  padding: 0 calc(var(--arrow-depth) + var(--spacing-sm));
+  padding-left: calc(var(--arrow-overlap) + var(--spacing-md));
+  clip-path: polygon(0 0, calc(100% - var(--arrow-depth)) 0, 100% 50%,
+    calc(100% - var(--arrow-depth)) 100%, 0 100%, var(--arrow-depth) 50%);
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.process-arrow-bar .process-arrow.is-row-start {
+  margin-left: 0;
+  padding-left: var(--spacing-md);
+  clip-path: polygon(0 0, calc(100% - var(--arrow-depth)) 0, 100% 50%,
+    calc(100% - var(--arrow-depth)) 100%, 0 100%);
+}
+
+.process-arrow__shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: var(--arrow-fill);
+  stroke: var(--arrow-stroke);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.process-arrow.is-highlight {
+  --arrow-fill: var(--process-arrow-highlight-bg);
+  --arrow-stroke: var(--process-arrow-highlight-border);
+  --arrow-status: var(--process-arrow-highlight-text);
+}
+
+.process-arrow.is-highlight .process-arrow__shape {
+  stroke-width: 2;
+}
+
+.process-arrow.is-success {
+  --arrow-fill: var(--process-arrow-success-bg);
+  --arrow-stroke: var(--process-arrow-success-border);
+  --arrow-status: var(--process-arrow-success-text);
+}
+
+.process-arrow.is-warning {
+  --arrow-fill: var(--process-arrow-warning-bg);
+  --arrow-stroke: var(--process-arrow-warning-border);
+  --arrow-status: var(--process-arrow-warning-text);
+}
+
+.process-arrow.is-dashed {
+  --arrow-fill: var(--process-arrow-skipped-bg);
+  --arrow-stroke: var(--process-arrow-skipped-border);
+  --arrow-status: var(--process-arrow-skipped-text);
+}
+
+.process-arrow.is-dashed .process-arrow__shape {
+  stroke-dasharray: 4 3;
+}
+
+.process-arrow:hover .process-arrow__shape {
+  stroke: var(--arrow-status);
+}
+
+.process-arrow:focus-visible .process-arrow__shape {
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
+
+.process-arrow__content {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  font-size: var(--font-size-small);
+  line-height: 1.15;
+}
+
+.process-arrow__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.process-arrow__icon {
+  display: inline-flex;
+  color: var(--arrow-status);
+  flex-shrink: 0;
+}
+
+.process-arrow__icon .MuiSvgIcon-root {
+  font-size: 1rem;
+}
+
+.process-arrow__label,
+.process-arrow__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-arrow__status,
+.process-arrow__value {
+  white-space: nowrap;
+}
+
+.process-arrow__status {
+  color: var(--arrow-status);
+  font-weight: 600;
+}
+
+.process-arrow__summary {
+  color: var(--text-secondary);
+  font-size: inherit;
+}

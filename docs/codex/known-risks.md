@@ -2,7 +2,7 @@
 
 - The BubbleActivity endpoint currently returns raw windows. A seven-day range can contain roughly 10,000 columns. The UI disables chart animation and does not discard or aggregate measurements; if deployed browser performance proves insufficient, server-supported aggregation must be designed as a separate cross-repository contract rather than invented client-side.
 
-- URLs are hard-coded LAN IP addresses in source; there is no discovered environment-based override.
+- Local development requires BeerDataStore to be started independently on `127.0.0.1:5000`. Controller, audio, system, fermentation-gateway, and Socket.IO routes are deliberately unavailable in `npm start`; `npm run start:prod` explicitly enables production services.
 - `productionWebSocketEpic$` appears to parse `event.data` as JSON although `WebSocketController` passes `{ event, data }`. Overheat handling may not work. Needs verification.
 - `checkIsBackendAvailable` checks the PI/control `Available/` endpoint but the header labels it `Backend`; this can confuse database-backend availability with control availability.
 - `ProductionProps.isBackenAvailable` is typed as `BackendAvailable`, but Redux state stores a boolean at `productionReducer.isBackenAvailable`; some component code treats it both ways.
@@ -13,7 +13,7 @@
 - A stable PI/control brew-run ID does not exist. Two independent UI clients completing the same physical brew can therefore still create different FinishedBrew UUIDs; cross-client deduplication is Needs verification and must not use `beer_id` alone because one recipe can be brewed repeatedly.
 - Status normalization supports legacy fields; removing backend legacy fields is safe only if structured fields are complete.
 - The app mixes Material UI v4 and MUI v5 dependencies.
-- `build-deploy`/`deploy` assume SSH access to `boris@192.168.178.72:/srv/sites/braumeister`.
+- `build-deploy`/`deploy` require the deployment host, root, and site origin to be configured through `BRAUHAUS_DEPLOY_HOST`, `BRAUHAUS_DEPLOY_ROOT`, and `BRAUHAUS_DEPLOY_ORIGIN`.
 - Mobile/desktop split is computed once from initial `window.innerWidth`; resizing after load does not switch app shell.
 
 
@@ -39,7 +39,7 @@ Resolved items that should not be reopened without new evidence: `/Available/`, 
 
 - Production now sends the additive `WAITING_FOR_FERMENTATION` state and embedded `fermentationActions` create snapshot. Acceptance/persistence of the exact extended create DTO by the deployed BeerDataStore is **Needs verification**.
 
-- BeerDataStore validation for the three-state lifecycle, HTTP 409 `INVALID_FINISHED_BEER_TRANSITION`, and atomic completion timestamps is **Needs verification**. The UI never treats its transition projection as authoritative.
+- The extended lifecycle and phase-history contract is present in the supplied local BeerDataStore worktree, but rollout to the deployed backend is **Needs verification**. Older backends reject new phases and reverse transitions. The UI never treats its transition projection as authoritative.
 - Recipe action fields are additive and optional for legacy compatibility. Backend persistence and runtime action materialization are **Needs verification**; the UI deliberately does not reinterpret legacy dry-hop `additionTime`.
 - `TIME_OFFSET` uses `FinishedBrew.fermentationStartedAt` as its only fermentation epoch; `startDate` is never a fallback. The browser sets a timezone-bearing ISO instant only when the production workflow first creates the concrete brew. BeerDataStore persistence and calculation remain **Needs verification**.
 - This repository keys aggregate runtime state and measurements by `FinishedBrew.id`. The BeerDataStore `RecipeActionRuntime` foreign key and unique constraint could not be inspected here; it must be verified as semantically `(finished_beer_id, recipe_action_id)`, never `(recipe beer_id, recipe_action_id)`.

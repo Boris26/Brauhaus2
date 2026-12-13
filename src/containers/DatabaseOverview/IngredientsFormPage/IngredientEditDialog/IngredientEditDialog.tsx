@@ -6,7 +6,18 @@ import AppDialog, {DialogCancelButton} from '../../../../components/AppDialog/Ap
 import FormField from '../../../../components/FormField/FormField';
 
 export type IngredientKind = "malt" | "hop" | "yeast" | "additional";
-export interface IngredientEditValue { id: string | number; name: string; description?: string; ebc?: number; alpha?: number; type?: string; evg?: number; temperature?: number; }
+export type CatalogMeasure = number | string | null;
+export interface IngredientEditValue {
+    id: string | number;
+    name: string;
+    description?: string | null;
+    type?: string | null;
+    ebc?: CatalogMeasure;
+    alpha?: CatalogMeasure;
+    evg?: CatalogMeasure;
+    temperature?: CatalogMeasure;
+}
+type MeasureField = "ebc" | "alpha" | "evg" | "temperature";
 
 interface Props {
     kind: IngredientKind;
@@ -34,19 +45,36 @@ export const IngredientEditDialog = ({kind, value, open, loading, backendError, 
         setForm(current => ({...current, [field]: event.target.value}));
         setErrors(current => ({...current, [field]: ""}));
     };
-    const numericFields = kind === "malt" ? ["ebc"] : kind === "hop" ? ["alpha"] : kind === "yeast" ? ["evg", "temperature"] : [];
+    const numericFields: MeasureField[] = kind === "malt" ? ["ebc"] : kind === "hop" ? ["alpha"] : kind === "yeast" ? ["evg", "temperature"] : [];
     const submit = () => {
         if (!value || loading) return;
         const nextErrors: Record<string, string> = {};
         if (!form.name?.trim()) nextErrors.name = "Name ist erforderlich.";
+        const changes: Partial<Record<MeasureField, CatalogMeasure>> = {};
         numericFields.forEach(field => {
-            if (form[field] === "" || !Number.isFinite(Number(form[field]))) nextErrors[field] = "Bitte eine gültige Zahl eingeben.";
+            const original = value[field];
+            if ((original === null || typeof original === "string") && form[field] === String(original ?? "")) {
+                changes[field] = original;
+                return;
+            }
+            if (!form[field]?.trim() || !Number.isFinite(Number(form[field]))) {
+                nextErrors[field] = "Bitte eine gültige Zahl eingeben.";
+                return;
+            }
+            changes[field] = Number(form[field]);
         });
         setErrors(nextErrors);
         if (Object.keys(nextErrors).length) return;
-        onSave({...value, ...form, name: form.name.trim(), description: form.description || "", ...Object.fromEntries(numericFields.map(field => [field, Number(form[field])]))});
+        const type = value.type === null && !form.type ? null : form.type;
+        onSave({...value, ...changes, name: form.name === value.name ? value.name : form.name.trim(),
+            description: value.description === null && !form.description ? null : form.description || "",
+            ...(kind === "hop" || kind === "yeast" ? {type} : {})});
     };
-    const field = (name: string, label: string, numeric = false) => <FormField name={name} label={label} value={form[name] ?? ""} onChange={update(name)} error={errors[name]} type={numeric ? "number" : "text"} step={numeric ? "any" : undefined}/>;
+    const field = (name: keyof IngredientEditValue, label: string, numeric = false) => {
+        const numericInput = numeric && typeof value?.[name] !== "string";
+        return <FormField name={name} label={label} value={form[name] ?? ""} onChange={update(name)}
+            error={errors[name]} type={numericInput ? "number" : "text"} step={numericInput ? "any" : undefined}/>;
+    };
 
     return <AppDialog open={open} onClose={onCancel} disableClose={loading} title={titles[kind]} variant={backendError ? 'error' : 'info'} icon={<EditOutlinedIcon/>}
         actions={<><DialogCancelButton onClick={onCancel} disabled={loading}/>

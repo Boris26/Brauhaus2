@@ -6,14 +6,16 @@ den vollständigen Record über BeerDataStore `GET/PUT /config/services`.
 Die Formularwerte sind ausschließlich React-State; leere Eingaben werden `null`.
 Ungültige URLs oder eingebettete Zugangsdaten blockieren das Speichern.
 Bei Speicherfehlern bleiben Eingaben erhalten; erst die PUT-Antwort gilt als gespeichert.
-Die vorhandene SettingsAccordion- und Fehlerdarstellung sowie deutsche Texte
-werden wiederverwendet; die bestehende Seite besitzt kein i18n-Framework.
+Der Bereich ist als Kategorie unter `/settings/services` in die vorhandene
+Settings-Navigation eingebunden. SettingsActionBar, Statusanzeige und Verlassen-Warnung
+berücksichtigen ungespeicherte Eingaben. Die bestehende Seite verwendet deutsche Texte.
 
-Die Info-Seite behält die Versionsabfragen für UI, Control und Database bei.
-Da dort bisher keine Zeilen/Versionsabfragen für die drei Dienste existierten,
-ergänzt sie je konfiguriertem Dienst eine beschriftete Zeile mit direktem Browserlink.
-Nicht konfigurierte oder ungültige Links erzeugen keine Zeile; aus einer URL wird
-kein Installations- oder Gesundheitsstatus abgeleitet. PostgreSQL bleibt optional.
+Die Info-Seite behält die Versionsabfragen für Brauhaus, Braumeister, Beer Data Store
+und die Sensor-Firmware bei. Der FermentationSensor-Link steht direkt in den
+vorhandenen Sensorzeilen, einschließlich Lade-, Fehler- und Leerzustand.
+VictoriaLogs und die optionale PostgreSQL-Administration erhalten nur bei gültiger
+Konfiguration eine eigene Zeile. Aus einer URL wird kein Installations- oder
+Gesundheitsstatus abgeleitet.
 Alle Links verwenden `target="_blank" rel="noopener noreferrer"`.
 
 Aktualisierung erfolgt beim Öffnen, nach erfolgreichem Speichern in derselben
@@ -24,7 +26,7 @@ Ein Ladefehler verbirgt Links und zeigt einen Hinweis; Versionswerte bleiben nut
 BeerDataStore hält die Datei außerhalb des App-/Bundle-Verzeichnisses unter
 `/etc/brauhaus/beerdatastore/services.json` oder `BEER_DATASTORE_SERVICES_FILE`.
 Sein Deployment initialisiert fehlende Konfiguration, erhält Bestandsdateien und
-stellt Schreibrechte her. Die UI-Build-/rsync-Schritte benötigen keine Änderung.
+stellt Schreibrechte her. Der bestehende UI-Bundle-Deploymentpfad benötigt keine Änderung.
 Das Repository Braumeister besitzt die Pi-Steuerung, nicht diese React-UI.
 Produktive systemd-Berechtigungen und browserseitige Erreichbarkeit: Needs verification.
 
@@ -38,9 +40,6 @@ npm run build
 
 Die Axios-Transformoption ist nur eine Testlaufoption für die bestehende
 ESM/Jest-Konstellation; Projekt- und Dependency-Konfiguration bleiben unverändert.
-19 gezielte UI-/Repository-Tests bestanden. Die zusätzlich ausgeführten älteren
-SettingsPage- und FermentationNotificationSettings-Tests weisen 15 Fehler auf,
-die auf dem unveränderten Ausgangscommit `64c7550` reproduziert wurden
-(geschlossene Accordions und verfrühte Assertions). Deren Bereinigung ist nicht
-Teil dieser Funktion. Anwendungscode und neue Tests sind lintfrei; die vorhandene
-SettingsPage-Testdatei enthält weiterhin einen vorbestehenden `no-node-access`-Verstoß.
+Nach Zusammenführung mit dem Settings-Redesign bestehen die gezielten Settings-,
+Versions-, Repository- und Routingtests. Der ältere Testbericht für `64c7550`
+ist durch diesen aktualisierten Lauf ersetzt.

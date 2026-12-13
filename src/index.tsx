@@ -10,7 +10,11 @@ import { Provider } from 'react-redux';
 import store from './store';
 import App from './containers/App';
 import { debugMetrics } from './utils/debugMetrics';
+import {ApplicationActions} from './actions/actions';
+import {startViewHistory} from './utils/viewRoutes';
 import { dataCollector } from './utils/DataCollector/dataCollector';
+
+startViewHistory(view => store.dispatch(ApplicationActions.viewFromLocation(view)));
 
 debugMetrics.start(
     () => store.getState(),

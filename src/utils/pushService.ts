@@ -11,13 +11,14 @@ const TEST_URL = `${BaseURL}/push/test`;
 
 export const isPushSupported = (): boolean => (
     typeof window !== 'undefined'
-    && 'serviceWorker' in navigator
-    && 'Notification' in window
-    && 'PushManager' in window
+    && typeof navigator !== 'undefined'
+    && Boolean(navigator.serviceWorker)
+    && typeof window.Notification !== 'undefined'
+    && typeof window.PushManager !== 'undefined'
 );
 
 export const getPermissionState = (): NotificationPermission => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
+    if (typeof window === 'undefined' || typeof window.Notification === 'undefined') {
         return 'default';
     }
     return Notification.permission;
@@ -110,7 +111,7 @@ export const unsubscribe = async (): Promise<void> => {
     await subscription.unsubscribe();
 
     if (backendError) {
-        throw new Error('Die lokale Subscription wurde entfernt, aber der Controller konnte nicht aktualisiert werden.');
+        throw new Error('Das Browser-Abonnement wurde entfernt. Die Aktualisierung beim Controller ist fehlgeschlagen.', {cause: backendError});
     }
 };
 

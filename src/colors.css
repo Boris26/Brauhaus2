@@ -149,6 +149,23 @@
   --color-disabled-border: #565b60;
   --color-disabled-text: #92979c;
 
+  /* Process arrow status palette */
+  --process-arrow-planned-bg: #293d50;
+  --process-arrow-planned-border: #537fa8;
+  --process-arrow-planned-text: #a9cbef;
+  --process-arrow-success-bg: #28483b;
+  --process-arrow-success-border: #419b70;
+  --process-arrow-success-text: #8ddbaf;
+  --process-arrow-highlight-bg: #69491f;
+  --process-arrow-highlight-border: #d99436;
+  --process-arrow-highlight-text: #ffd08b;
+  --process-arrow-warning-bg: #514925;
+  --process-arrow-warning-border: #c9ad48;
+  --process-arrow-warning-text: #f3d87a;
+  --process-arrow-skipped-bg: var(--bg-card);
+  --process-arrow-skipped-border: var(--text-muted);
+  --process-arrow-skipped-text: var(--text-secondary);
+
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 12px;

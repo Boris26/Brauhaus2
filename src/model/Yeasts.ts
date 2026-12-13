@@ -2,10 +2,10 @@ export interface Yeasts
 {
     id: number;
     name: string;
-    description: string;
-    temperature: number;
-    type: string;
-    evg: number;
+    description: string | null;
+    temperature: number | string | null;
+    type: string | null;
+    evg: number | string | null;
 }
 
 export type YeastMasterData = Omit<Yeasts, "id">;

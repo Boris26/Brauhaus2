@@ -1,9 +1,25 @@
-import {fireEvent, render, screen, within} from '@testing-library/react';
-import {FinishedBrewDetailsView} from './FinishedBrewDetails';
+import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
+import {FinishedBrewDetailsView as Dashboard} from './FinishedBrewDetails';
+import {FermentationSensorControlView} from './FermentationSensorControl';
+import {assignedDeviceForBeer} from '../../../../utils/fermentation';
 import {eBrewState} from '../../../../enums/eBrewState';
+import {FermentationActions} from '../../../../actions/fermentation.actions';
+import {fermentationReducer, initialFermentationState} from '../../../../reducers/fermentationReducer';
+import {TriggerType} from '../../../../model/FermentationRecipeAction';
 
 const brew: any = {id: 'brew-1', name: 'West Coast IPA', startDate: '2026-09-01', fermentationStartedAt: '2026-09-01T12:00:00+02:00', liters: 20, originalwort: 13.2, residual_extract: null, note: '', active: true, state: eBrewState.FERMENTATION};
-const base: any = {brew, details: {measurements: [], actions: [], devices: []}, bubbleActivity: [], bubbleActivityRange: '24h', bubbleActivityLoading: false, activeBrews: [brew], loading: false, saving: false, savingLifecycle: false, startingFermentation: false, completing: [], completeActionErrors: {}, dismissCompleteError: jest.fn(), skipping: [], assigning: [], unassigning: [], updatingDeviceDisplayNames: [], deviceDisplayNameErrors: {}, sensorsByDeviceUid: {}, load: jest.fn(), loadBubbleActivity: jest.fn(), save: jest.fn(), complete: jest.fn(), skip: jest.fn(), transition: jest.fn(), startFermentation: jest.fn(), assign: jest.fn(), unassign: jest.fn(), updateDeviceDisplayName: jest.fn()};
+const base: any = {brew, details: {measurements: [], actions: [], devices: []}, guidance: {recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: []}, journal: {status: 'loaded', data: []}}, guidancePendingIds: [], guidanceWriteErrors: {}, bubbleActivity: [], bubbleActivityRange: '24h', bubbleActivityLoading: false, activeBrews: [brew], loading: false, saving: false, savingLifecycle: false, startingFermentation: false, completing: [], completeActionErrors: {}, dismissCompleteError: jest.fn(), skipping: [], assigning: [], unassigning: [], updatingDeviceDisplayNames: [], deviceDisplayNameErrors: {}, sensorsByDeviceUid: {}, load: jest.fn(), loadGuidance: jest.fn(), loadBubbleActivity: jest.fn(), save: jest.fn(), complete: jest.fn(), skip: jest.fn(), transition: jest.fn(), startFermentation: jest.fn(), savePlan: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(), createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(), assign: jest.fn(), unassign: jest.fn(), updateDeviceDisplayName: jest.fn()};
+
+const FinishedBrewDetailsView = (props: typeof base) => {
+  const devices = props.details?.devices ?? [];
+  const assignedDevice = assignedDeviceForBeer(devices, props.brew.id);
+  return <Dashboard {...props} sensorControl={<FermentationSensorControlView {...props} key={props.brew.id}
+    brewId={props.brew.id} brewState={props.brew.state} assignedDevice={assignedDevice} devices={devices}
+    gatewayConnected={props.gatewayConnected ?? true} gatewaySnapshotReady={props.gatewaySnapshotReady ?? true}
+    assignedGatewayStatus={assignedDevice && props.sensorsByDeviceUid[assignedDevice.deviceUid]}
+    freeDeviceStatuses={props.sensorsByDeviceUid} />} />;
+};
+const openSensor = () => fireEvent.click(within(screen.getByRole('banner')).getByRole('button', {name: /Gärsensor|Sensor|Gärtank|FERM-/}));
 
 it('loads the fermentation aggregate only when it is not already in Redux', () => {
   const load = jest.fn();
@@ -14,9 +30,70 @@ it('loads the fermentation aggregate only when it is not already in Redux', () =
 });
 
 describe('fermentation measurement dashboard', () => {
+  it.each([eBrewState.WAITING_FOR_FERMENTATION, eBrewState.FERMENTATION, eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('offers an on-demand temperature request in %s even while idle', state => {
+    const requestTemperature = jest.fn();
+    const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}}]};
+    render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'ASSIGNED', measurementState: 'IDLE', updatedAt: ''}}} requestTemperature={requestTemperature} temperatureRequests={{}} />);
+    openSensor();
+    const button = screen.getByRole('button', {name: 'Temperatur jetzt messen'});
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('title', 'Temperatur jetzt messen');
+    fireEvent.click(button);
+    expect(requestTemperature).toHaveBeenCalledWith('brew-1', 'mine');
+  });
+
+  it('hides unsupported sensors and disables supported disconnected or ineligible sensors', () => {
+    const device = {deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}};
+    const details = {measurements: [], actions: [], devices: [device]};
+    const gateway = {mine: {deviceUid: 'mine', status: 'ASSIGNED', updatedAt: ''}};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={{...details, devices: [{...device, capabilities: []}]}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    openSensor();
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...base} details={{...details, devices: [{deviceUid: 'mine', activeAssignment: {beerId: 'brew-1'}}]}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected={false} sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady={false} sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{mine: {...gateway.mine, status: 'DISCONNECTED'}}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={gateway} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    rerender(<FinishedBrewDetailsView {...base} details={{...details, devices: []}} gatewayConnected sensorsByDeviceUid={gateway} />);
+    expect(screen.queryByRole('button', {name: 'Temperatur jetzt messen'})).not.toBeInTheDocument();
+  });
+
+  it('renders pending, retryable errors and updated values without remounting the chart or changing brew state', () => {
+    const device = {deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}};
+    const details = {measurements: [{id: 'old', finishedBeerId: 'brew-1', measuredAt: '2026-09-01T10:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 18}], actions: [], devices: [device]};
+    const gateway = {mine: {deviceUid: 'mine', status: 'ASSIGNED', measurementState: 'IDLE', updatedAt: ''}};
+    const requestTemperature = jest.fn();
+    const transition = jest.fn();
+    const props = {...base, details, gatewayConnected: true, gatewaySnapshotReady: true, sensorsByDeviceUid: gateway, requestTemperature, transition};
+    const {rerender} = render(<FinishedBrewDetailsView {...props} temperatureRequests={{}} />);
+    openSensor();
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato', hidden: true});
+    rerender(<FinishedBrewDetailsView {...props} temperatureRequests={{'brew-1': 'mine'}} />);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...props} temperatureRequests={{}} temperatureRequestError="Die Temperaturmessung hat zu lange gedauert." />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Temperaturmessung hat zu lange gedauert.');
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeEnabled();
+    const updated = {...details, measurements: [...details.measurements, {id: 'new', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T10:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 20.1, ambientTemperatureC: 19.2}]};
+    rerender(<FinishedBrewDetailsView {...props} details={updated} temperatureRequests={{}} />);
+    expect(screen.getByText('20,1 °C')).toBeInTheDocument();
+    expect(screen.getByText('19,2 °C')).toBeInTheDocument();
+    expect(screen.getByText('Letzte Messung').parentElement).toHaveTextContent('02.09.26');
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato', hidden: true})).toBe(chart);
+    expect(transition).not.toHaveBeenCalled();
+    expect(brew.state).toBe(eBrewState.FERMENTATION);
+  });
+
   it('shows measurement loading only before details exist', () => {
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={undefined} loading />);
-    expect(screen.getByRole('status')).toHaveTextContent('Messdaten werden geladen …');
+    expect(screen.getByText('Messdaten werden geladen …')).toHaveAttribute('role', 'status');
 
     rerender(<FinishedBrewDetailsView {...base} loading />);
     expect(screen.queryByText('Messdaten werden geladen …')).not.toBeInTheDocument();
@@ -34,13 +111,33 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.queryByText('Messdaten werden geladen …')).not.toBeInTheDocument();
   });
 
-  it('moves full histories and measurement entry to the separate measurements view', () => {
+  it('keeps the existing charts mounted when only phase guidance changes', () => {
+    const emptyGuidance: any = {
+      recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []},
+      phases: {status: 'loaded', data: []}, journal: {status: 'loaded', data: []},
+    };
+    const guidanceProps = {savePlan: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(), createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn()};
+    const chartDetails: any = {measurements: [{id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}], actions: [], devices: []};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} {...guidanceProps} details={chartDetails} guidance={emptyGuidance}/>);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+    const updatedGuidance = {...emptyGuidance, phases: {status: 'loaded', data: [{
+      id: 1, finishedBeerId: 'brew-1', state: 'FERMENTATION', startedAt: '2026-09-01T10:00:00Z', endedAt: null,
+      targetTemperature: 18, plannedDurationDays: 7, actualDurationSeconds: null, note: null, temperatureChanges: [],
+    }]}};
+
+    rerender(<FinishedBrewDetailsView {...base} {...guidanceProps} details={chartDetails} guidance={updatedGuidance}/>);
+
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
+    expect(screen.getByLabelText('Gärphasen')).toHaveTextContent('Aktiv');
+  });
+
+  it('moves full histories and measurement entry to the separate measurements view', async () => {
     const save = jest.fn(); const closeMeasurements = jest.fn();
     render(<FinishedBrewDetailsView {...base} save={save} closeMeasurements={closeMeasurements} />);
 
     expect(screen.getByText('Messdaten · West Coast IPA')).toBeInTheDocument();
     expect(screen.getByText('Aktueller Zustand')).toBeInTheDocument();
-    expect(screen.getByText('Verlauf')).toBeInTheDocument();
+    expect(screen.getByText('Messwertverlauf')).toBeInTheDocument();
     expect(screen.getByText('Gäraktivität')).toBeInTheDocument();
     expect(screen.getByText('Noch keine Gäraktivität gemessen.')).toBeInTheDocument();
     expect(screen.queryByText('Messhistorie')).not.toBeInTheDocument();
@@ -55,18 +152,86 @@ describe('fermentation measurement dashboard', () => {
     fireEvent.change(screen.getByLabelText('Außentemperatur °C'), {target: {value: '17.2'}});
     fireEvent.click(screen.getByText('Speichern'));
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({beerTemperatureC: undefined, ambientTemperatureC: 17.2, plato: undefined}));
-    fireEvent.click(screen.getByText('← Fertige Biere'));
+    fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));
+    const back = await screen.findByRole('button', {name: 'Zur Übersicht'});
+    expect(back).toHaveClass('brauhaus-button-secondary');
+    fireEvent.click(back);
     expect(closeMeasurements).toHaveBeenCalledTimes(1);
   });
 
-  it.each([eBrewState.MATURATION, eBrewState.FINISHED])('keeps measurement entry visible but disabled in %s', state => {
+  it('keeps measurement entry visible but disabled in MATURATION', () => {
+    const state = eBrewState.MATURATION;
     render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} />);
 
     expect(screen.getByRole('button', {name: 'Neue Messung'})).toBeDisabled();
     expect(screen.getByRole('button', {name: 'Neue Messung'})).toHaveAttribute('title', 'Messungen können nur während der Gärung erfasst werden.');
   });
 
-  it('keeps the measurement dashboard content in the compact lower grid', () => {
+  it('opens the non-finished journal in a dialog without remounting charts and supports editing', () => {
+    const updateJournalEntry = jest.fn();
+    const entry = {id: 5, finishedBeerId: brew.id, phaseHistoryId: null, observedAt: '2026-09-02T18:00:00Z', note: 'Mostprobe'};
+    const guidance = {...base.guidance, journal: {status: 'loaded' as const, data: [entry]}};
+    const details = {measurements: [{id: 'm1', finishedBeerId: brew.id, measuredAt: '2026-09-02T18:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 18}], actions: [], devices: []};
+    const {container} = render(<FinishedBrewDetailsView {...base} details={details} guidance={guidance} updateJournalEntry={updateJournalEntry}/>);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+
+    expect(screen.queryByText('Mostprobe')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Tagebuch'}));
+    const journalDialog = screen.getByRole('dialog', {name: 'Tagebuch'});
+    expect(within(journalDialog).getByText('Mostprobe')).toBeInTheDocument();
+    fireEvent.click(within(journalDialog).getByRole('button', {name: 'Beobachtung bearbeiten'}));
+    fireEvent.change(screen.getByLabelText('Beobachtung'), {target: {value: 'Schaum stabil.'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
+
+    expect(updateJournalEntry).toHaveBeenCalledWith('brew-1', 5, expect.objectContaining({note: 'Schaum stabil.'}));
+    expect(container.querySelector('[role="img"][aria-label="Zeitlicher Verlauf von Temperatur und Plato"]')).toBe(chart);
+  });
+
+  it('renders FINISHED as a historical view without operational actions or sensor controls', () => {
+    const updatePhaseNote = jest.fn();
+    const updateJournalEntry = jest.fn();
+    const finishedBrew = {...brew, state: eBrewState.FINISHED, active: false};
+    const details = {
+      measurements: [{id: 'm1', finishedBeerId: brew.id, measuredAt: '2026-09-02T18:00:00Z', source: 'SENSOR' as const, beerTemperatureC: 18}],
+      actions: [{actionId: 'a1', status: 'PENDING' as const, due: true, sourceType: 'DRY_HOP' as const, triggerType: TriggerType.MANUAL, name: 'Citra', amount: 80, unit: 'GRAMS'}],
+      devices: [{deviceUid: 'sensor-1', capabilities: ['temperature_request'], activeAssignment: {beerId: brew.id}}],
+    };
+    const history = {id: 7, finishedBeerId: brew.id, state: 'FERMENTATION' as const, startedAt: '2026-09-01T10:00:00Z', endedAt: null, targetTemperature: 18, plannedDurationDays: 7, actualDurationSeconds: null, note: null, temperatureChanges: []};
+    const entry = {id: 8, finishedBeerId: brew.id, phaseHistoryId: 7, observedAt: '2026-09-02T18:00:00Z', note: 'Historische Beobachtung'};
+    const guidance = {...base.guidance, phases: {status: 'loaded' as const, data: [history]}, journal: {status: 'loaded' as const, data: [entry]}};
+    render(<FinishedBrewDetailsView {...base} brew={finishedBrew} details={details} guidance={guidance} updatePhaseNote={updatePhaseNote} updateJournalEntry={updateJournalEntry}/>);
+
+    expect(screen.getByText('Historische Beobachtung')).toBeInTheDocument();
+    expect(screen.getByRole('heading', {name: 'Historische Gärungsaktionen'})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /Citra · 80 g/})).toBeInTheDocument();
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBeInTheDocument();
+    expect(screen.queryByRole('heading', {name: 'Gärsensor'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Tagebuch'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Neue Messung'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', {name: 'Gärphase wechseln'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /Citra · 80 g/}));
+    const historicalAction = screen.getByRole('dialog', {name: 'Citra'});
+    expect(within(historicalAction).queryByRole('button', {name: 'Zugabe bestätigen'})).not.toBeInTheDocument();
+    expect(within(historicalAction).queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
+    fireEvent.click(within(historicalAction).getByRole('button', {name: 'Schließen'}));
+    expect(screen.queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByLabelText('Gärphasen')).getByRole('button', {name: /Hauptgärung/}));
+    const phaseDialog = screen.getByRole('dialog', {name: 'Hauptgärung'});
+    expect(within(phaseDialog).queryByLabelText('Neue Solltemperatur °C')).not.toBeInTheDocument();
+    expect(within(phaseDialog).queryByRole('button', {name: 'Plan bearbeiten'})).not.toBeInTheDocument();
+    fireEvent.change(within(phaseDialog).getByLabelText('Phasenkommentar'), {target: {value: 'Historisch ergänzt'}});
+    fireEvent.click(within(phaseDialog).getByRole('button', {name: /Kommentar speichern/}));
+    expect(updatePhaseNote).toHaveBeenCalledWith('brew-1', 7, 'Historisch ergänzt');
+    fireEvent.click(within(phaseDialog).getByRole('button', {name: 'Schließen'}));
+
+    fireEvent.click(screen.getByRole('button', {name: 'Beobachtung bearbeiten'}));
+    fireEvent.change(screen.getByLabelText('Beobachtung'), {target: {value: 'Journal bearbeitet'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
+    expect(updateJournalEntry).toHaveBeenCalledWith('brew-1', 8, expect.objectContaining({note: 'Journal bearbeitet'}));
+  });
+
+  it('places full-width actions between guidance and the existing charts', () => {
     const details: any = {
       measurements: [
         {id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, ambientTemperatureC: 17.4, plato: 7.2, source: 'MANUAL'},
@@ -79,62 +244,53 @@ describe('fermentation measurement dashboard', () => {
     const {container} = render(<FinishedBrewDetailsView {...base} brew={{...brew, brewValues: JSON.stringify({groupedData: {}})}} details={details} bubbleActivity={bubbleActivity} />);
 
     const currentValues = container.querySelector('.fermentation-current-grid') as HTMLElement;
-    expect(currentValues.children).toHaveLength(5);
+    expect(currentValues.children).toHaveLength(4);
     expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBeInTheDocument();
     expect(screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/})).toBeInTheDocument();
 
-    const lowerGrid = container.querySelector('.fermentation-measurements-lower-grid') as HTMLElement;
-    expect(lowerGrid).toBeInTheDocument();
-    expect(lowerGrid.querySelector('.fermentation-measurements-main')).toContainElement(screen.getByRole('heading', {name: 'Gärungsaktionen'}).parentElement);
-    expect(within(lowerGrid).queryByText(/Messhistorie/)).not.toBeInTheDocument();
-    expect(lowerGrid.querySelector('.fermentation-measurements-sidebar')).toContainElement(screen.getByRole('heading', {name: 'Gärsensor'}).parentElement);
+    const actions = screen.getByRole('region', {name: 'Gärungsaktionen'});
+    expect(screen.getByRole('region', {name: 'Gärführung'}).nextElementSibling).toBe(actions);
+    expect(actions.nextElementSibling).toContainElement(screen.getByRole('heading', {name: 'Messwertverlauf'}));
+    expect(within(actions).queryByText('Auslöser')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', {name: /Sensor Keller/})).toBeInTheDocument();
     expect(screen.getByRole('heading', {name: 'Analyse des Brauprozesses'})).toBeInTheDocument();
   });
 
-  it('reserves the current-state field for measurement runtime while keeping sensor availability below', () => {
-    const details: any = {measurements: [], actions: [], devices: [
-      {deviceUid: 'mine', deviceName: 'Sensor Keller', activeAssignment: {beerId: 'brew-1'}},
-    ]};
-    render(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'ASSIGNED', beerId: 'brew-1', updatedAt: new Date().toISOString()}}} />);
-
-    const currentState = screen.getByRole('heading', {name: 'Aktueller Zustand'}).parentElement as HTMLElement;
-    const runtime = currentState.querySelector('.fermentation-measurement-runtime') as HTMLElement;
-    expect(within(currentState).queryByText('Sensor')).not.toBeInTheDocument();
-    expect(within(runtime).getByText('Messung')).toBeInTheDocument();
-    expect(within(runtime).getByText('–')).toBeInTheDocument();
-
-    const sensorSection = screen.getByRole('heading', {name: 'Gärsensor'}).parentElement as HTMLElement;
-    expect(within(sensorSection).getByText('● Online')).toBeInTheDocument();
-  });
-
   it.each([
-    ['RUNNING', 'Aktiv', 'is-running'],
-    ['PAUSED', 'Pause', 'is-paused'],
-    ['IDLE', 'Bereit', 'is-idle'],
-  ])('shows assigned %s measurement runtime independently from online status', (measurementState, label, cssClass) => {
-    const details: any = {measurements: [], actions: [], devices: [
+    ['RUNNING', 'Aktiv', 'is-connected'],
+    ['PAUSED', 'Pausiert', 'is-paused'],
+    ['IDLE', 'Bereit', 'is-connected'],
+  ])('shows assigned %s measurement runtime independently from connectivity', (measurementState, label, cssClass) => {
+    const details = {measurements: [], actions: [], devices: [
       {deviceUid: 'mine', deviceName: 'Sensor Keller', activeAssignment: {beerId: 'brew-1'}},
     ]};
-    render(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'ASSIGNED', beerId: 'brew-1', measurementState, updatedAt: new Date().toISOString()}}} />);
-
-    const runtime = screen.getByText('Messung').parentElement as HTMLElement;
-    expect(within(runtime).getByText(label)).toHaveClass('fermentation-runtime-status', cssClass);
-    expect(within(runtime).queryByText(label)?.classList.contains('is-running')).toBe(measurementState === 'RUNNING');
-    expect(screen.getByText('● Online')).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: 'Sensor trennen'})).toBeInTheDocument();
+    render(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {
+      deviceUid: 'mine', status: 'ASSIGNED', beerId: 'brew-1', measurementState, updatedAt: new Date().toISOString(),
+    }}} />);
+    const sensor = within(screen.getByRole('banner')).getByRole('button', {name: /Sensor Keller Verbunden/});
+    expect(sensor).toHaveClass(cssClass);
+    openSensor();
+    const dialog = screen.getByRole('dialog', {name: 'Gärsensor'});
+    expect(within(dialog).getByText('Verbindung').nextSibling).toHaveTextContent('Verbunden');
+    expect(within(dialog).getByText('Messung').nextSibling).toHaveTextContent(label);
   });
 
-  it('hides runtime from an offline assigned sensor and from another sensor', () => {
-    const details: any = {measurements: [], actions: [], devices: [
-      {deviceUid: 'mine', deviceName: 'Sensor Keller', activeAssignment: {beerId: 'brew-1'}},
+  it('ignores cached status during gateway loss and until a new snapshot', () => {
+    const details = {measurements: [], actions: [], devices: [
+      {deviceUid: 'mine', deviceName: 'Sensor Keller', status: 'ONLINE', activeAssignment: {beerId: 'brew-1'}},
     ]};
-    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'DISCONNECTED', measurementState: 'RUNNING', updatedAt: ''}}} />);
-    expect(screen.getByText('Messung').nextSibling).toHaveTextContent('–');
-    expect(screen.getByText('● Offline')).toBeInTheDocument();
+    const sensorsByDeviceUid = {mine: {deviceUid: 'mine', status: 'ASSIGNED', measurementState: 'PAUSED', updatedAt: ''}};
+    const props = {...base, details, sensorsByDeviceUid};
+    const {rerender} = render(<FinishedBrewDetailsView {...props} gatewayConnected={false} />);
+    expect(screen.getByRole('button', {name: /Sensor Keller Gateway nicht erreichbar/})).toHaveClass('is-disconnected');
 
-    rerender(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{other: {deviceUid: 'other', status: 'ASSIGNED', beerId: 'brew-1', measurementState: 'RUNNING', updatedAt: ''}}} />);
-    expect(screen.getByText('Messung').nextSibling).toHaveTextContent('–');
-    expect(screen.queryByText('Aktiv')).not.toBeInTheDocument();
+    rerender(<FinishedBrewDetailsView {...props} gatewayConnected gatewaySnapshotReady={false} />);
+    expect(screen.getByRole('button', {name: /Sensor Keller Unbekannt/})).toHaveClass('is-unknown');
+
+    rerender(<FinishedBrewDetailsView {...props} gatewayConnected gatewaySnapshotReady sensorsByDeviceUid={{}} />);
+    expect(screen.getByRole('button', {name: /Sensor Keller Unbekannt/})).toHaveClass('is-unknown');
+    openSensor();
+    expect(screen.getByText('Messung').nextSibling).toHaveTextContent('Unbekannt');
   });
 
   it('uses backend assignments, offers only free devices and dispatches assignment', () => {
@@ -144,33 +300,67 @@ describe('fermentation measurement dashboard', () => {
       {deviceUid: 'free', deviceName: 'Sensor Keller', activeAssignment: null},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} assign={assign} sensorsByDeviceUid={{other: {deviceUid: 'other', status: 'ASSIGNED', beerId: 'brew-1', updatedAt: new Date().toISOString()}, free: {deviceUid: 'free', status: 'REGISTERED', updatedAt: new Date().toISOString()}}} />);
+    openSensor();
     expect(screen.getByText('Kein Sensor zugeordnet.')).toBeInTheDocument();
-    expect(screen.getByText('Messung').nextSibling).toHaveTextContent('–');
-    expect(screen.getByRole('option', {name: 'Sensor Keller · Online'})).toBeInTheDocument();
+    expect(screen.getByRole('option', {name: 'Sensor Keller · Verbunden'})).toBeInTheDocument();
     expect(screen.queryByRole('option', {name: /Sensor Fremdbier/})).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Sensor auswählen'), {target: {value: 'free'}});
     fireEvent.click(screen.getByRole('button', {name: 'Sensor zuweisen'}));
     expect(assign).toHaveBeenCalledWith('free', 'brew-1');
   });
 
-  it('shows only the assigned sensor online status and confirms separation', () => {
+  it('shows only the assigned sensor online status and confirms separation', async () => {
     const unassign = jest.fn();
     const details: any = {measurements: [], actions: [], devices: [
       {deviceUid: 'mine', deviceName: 'Sensor Keller', activeAssignment: {beerId: 'brew-1', assignedAt: '2026-09-13T15:20:00Z'}},
       {deviceUid: 'free', deviceName: 'Freier Sensor', activeAssignment: null},
     ]};
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} unassign={unassign} sensorsByDeviceUid={{mine: {deviceUid: 'mine', status: 'DISCONNECTED', updatedAt: ''}, free: {deviceUid: 'free', status: 'REGISTERED', updatedAt: ''}}} />);
-    expect(screen.getAllByText('● Offline').length).toBeGreaterThan(0);
-    expect(screen.queryByText('● Online')).not.toBeInTheDocument();
+    openSensor();
+    expect(screen.getByText('Verbindung').nextSibling).toHaveTextContent('Nicht erreichbar');
     fireEvent.click(screen.getByRole('button', {name: 'Sensor trennen'}));
-    expect(screen.getByText('Bereits gespeicherte Messwerte bleiben erhalten.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));
+    const dialog = screen.getByRole('dialog', {name: 'Sensor trennen?'});
+    expect(dialog).toHaveTextContent(/Bereits gespeicherte Messwerte bleiben erhalten/);
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Abbrechen'}));
+    await waitForElementToBeRemoved(dialog);
     expect(unassign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', {name: 'Sensor trennen'}));
-    fireEvent.click(screen.getAllByRole('button', {name: 'Sensor trennen'})[1]);
+    const confirmation = screen.getByRole('dialog', {name: 'Sensor trennen?'});
+    fireEvent.click(within(confirmation).getByRole('button', {name: 'Sensor trennen'}));
+    await waitForElementToBeRemoved(confirmation);
     expect(unassign).toHaveBeenCalledWith('mine', 'brew-1');
     rerender(<FinishedBrewDetailsView {...base} details={details} unassign={unassign} unassigning={['mine']} />);
     expect(screen.getByRole('button', {name: 'Wird getrennt …'})).toBeDisabled();
+  });
+
+  it.each([undefined, null])('shows unknown firmware for an assigned sensor with version %s', firmwareVersion => {
+    const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', firmwareVersion, activeAssignment: {beerId: 'brew-1'}}]};
+    render(<FinishedBrewDetailsView {...base} details={details} />);
+    openSensor();
+    expect(screen.getByText('Firmwareversion').nextSibling).toHaveTextContent('Unbekannt');
+  });
+
+  it('shows the assigned sensor firmware and updates it when devices are refreshed', () => {
+    const devices = [
+      {deviceUid: 'mine', firmwareVersion: '1.2.3', activeAssignment: {beerId: 'brew-1'}},
+      {deviceUid: 'other', firmwareVersion: '2.0.0', activeAssignment: {beerId: 'brew-2'}},
+    ];
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess('brew-1', {measurements: [], actions: [], devices}));
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={loaded.byBrewId['brew-1']} />);
+    openSensor();
+    expect(screen.getByText('Firmwareversion').nextSibling).toHaveTextContent('1.2.3');
+    expect(screen.queryByText('2.0.0')).not.toBeInTheDocument();
+
+    const refreshed = fermentationReducer(loaded, FermentationActions.refreshDevicesSuccess([
+      {...devices[0], firmwareVersion: '1.2.4'}, devices[1],
+    ]));
+    rerender(<FinishedBrewDetailsView {...base} details={refreshed.byBrewId['brew-1']} />);
+    expect(screen.getByText('Firmwareversion').nextSibling).toHaveTextContent('1.2.4');
+    expect(screen.queryByText('1.2.3')).not.toBeInTheDocument();
+
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, id: 'brew-2'}} details={refreshed.byBrewId['brew-1']} />);
+    openSensor();
+    expect(screen.getByText('Firmwareversion').nextSibling).toHaveTextContent('2.0.0');
   });
 
   it('edits and resets the sensor alias inline without exposing its device UID', () => {
@@ -180,14 +370,14 @@ describe('fermentation measurement dashboard', () => {
       {deviceUid, deviceName: 'FERM-1FF77E', displayName: 'Gärtank Garage', activeAssignment: {beerId: 'brew-1', assignedAt: '2026-09-13T15:20:00Z'}},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} updateDeviceDisplayName={updateDeviceDisplayName} sensorsByDeviceUid={{[deviceUid]: {deviceUid, status: 'ASSIGNED', beerId: 'brew-1', updatedAt: new Date().toISOString()}}} />);
+    openSensor();
 
-    expect(screen.getByText('Gärtank Garage')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', {name: 'Gärsensor'})).getByText('Gärtank Garage')).toBeInTheDocument();
     expect(screen.queryByText('FERM-1FF77E')).not.toBeInTheDocument();
     expect(screen.queryByText(deviceUid)).not.toBeInTheDocument();
-    expect(screen.getByText('● Online')).toBeInTheDocument();
-    expect(screen.getByText(/Zugeordnet seit:/)).toBeInTheDocument();
+    expect(screen.getByText('Verbindung').nextSibling).toHaveTextContent('Verbunden');
+    expect(screen.getByText('Zugeordnet seit')).toBeInTheDocument();
     const edit = screen.getByRole('button', {name: 'Sensor-Alias bearbeiten'});
-    expect(edit).toHaveAttribute('title', 'Sensor-Alias bearbeiten');
 
     fireEvent.click(edit);
     const input = screen.getByRole('textbox', {name: 'Sensor-Alias'});
@@ -219,6 +409,7 @@ describe('fermentation measurement dashboard', () => {
   it('prefills the technical name when no alias exists and keeps editing open on save errors', () => {
     const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'mine', deviceName: 'FERM-01', displayName: null, activeAssignment: {beerId: 'brew-1'}}]};
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} />);
+    openSensor();
     fireEvent.click(screen.getByRole('button', {name: 'Sensor-Alias bearbeiten'}));
     expect(screen.getByRole('textbox', {name: 'Sensor-Alias'})).toHaveValue('FERM-01');
     rerender(<FinishedBrewDetailsView {...base} details={details} deviceDisplayNameErrors={{mine: 'Sensor-Alias konnte nicht gespeichert werden.'}} />);
@@ -229,15 +420,28 @@ describe('fermentation measurement dashboard', () => {
   it.each([eBrewState.MATURATION, eBrewState.FINISHED])('does not offer new assignments in %s', state => {
     const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'free', deviceName: 'Frei', activeAssignment: null}]};
     render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} details={details} />);
+    if (state === eBrewState.MATURATION) openSensor();
     expect(screen.queryByLabelText('Sensor auswählen')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Sensor zuweisen'})).not.toBeInTheDocument();
+  });
+
+  it.each([eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('allows manual measurement and sensor assignment in %s', state => {
+    const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'free', deviceName: 'Frei', activeAssignment: null}]};
+    const assign = jest.fn();
+    render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} details={details} assign={assign} />);
+    expect(screen.getByRole('button', {name: 'Neue Messung'})).toBeEnabled();
+    openSensor();
+    fireEvent.change(screen.getByLabelText('Sensor auswählen'), {target: {value: 'free'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Sensor zuweisen'}));
+    expect(assign).toHaveBeenCalledWith('free', 'brew-1');
   });
 
   it('reports when no free sensor is available and preserves request-specific errors', () => {
     const details: any = {measurements: [], actions: [], devices: [{deviceUid: 'other', deviceName: 'Belegt', activeAssignment: {beerId: 'brew-2'}}]};
     render(<FinishedBrewDetailsView {...base} details={details} assignmentError="HTTP 409" />);
+    openSensor();
     expect(screen.getByText('Kein freier Sensor verfügbar.')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Der Sensor konnte nicht zugeordnet werden.HTTP 409');
+    expect(screen.getByRole('alert')).toHaveTextContent('Der Sensor konnte nicht zugeordnet werden. HTTP 409');
   });
 
   it('shows the initial bubble activity loading state without a chart', () => {
@@ -250,6 +454,8 @@ describe('fermentation measurement dashboard', () => {
 
   it.each([
     [eBrewState.FERMENTATION, '6h', '6 h'],
+    [eBrewState.DIACETYL_REST, '6h', '6 h'],
+    [eBrewState.COLD_CRASH, '6h', '6 h'],
     [eBrewState.MATURATION, 'all', 'Alles'],
     [eBrewState.FINISHED, 'all', 'Alles'],
   ])('initializes both chart ranges for %s', (state, range, label) => {
@@ -258,6 +464,18 @@ describe('fermentation measurement dashboard', () => {
 
     expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
     expect(screen.getAllByRole('button', {name: label}).every(button => button.getAttribute('aria-pressed') === 'true')).toBe(true);
+  });
+
+  it('preserves the mounted chart and selected range on phase changes', () => {
+    const loadBubbleActivity = jest.fn();
+    const details: any = {measurements: [{id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}], actions: [], devices: []};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} loadBubbleActivity={loadBubbleActivity} />);
+    const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).getByText('7 Tage'));
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} loadBubbleActivity={loadBubbleActivity} />);
+    expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
+    expect(within(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(1);
   });
 
   it('keeps existing bubble activity mounted while loading another range', () => {
@@ -297,6 +515,88 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getByText('Noch keine Gäraktivität gemessen.')).toBeInTheDocument();
   });
 
+  it('keeps definition order across completion, skip and reload with several due actions', () => {
+    const definitions = [
+      {actionId: 'planned', name: 'Cascade', status: 'PENDING' as const, triggerType: TriggerType.PLATO_THRESHOLD, sourceType: 'DRY_HOP'},
+      {actionId: 'first', name: 'Citra', status: 'PENDING' as const, due: true, sourceType: 'DRY_HOP'},
+      {actionId: 'second', name: 'Simcoe', status: 'PENDING' as const, due: true, sourceType: 'DRY_HOP'},
+    ];
+    const [planned, first, second] = definitions;
+    const batch = {...brew, fermentationActions: definitions};
+    const details = {...base.details, actions: [second, first, planned]};
+    const order = () => within(screen.getByRole('group', {name: 'Gärungsaktionen'})).getAllByRole('button')
+      .map(button => button.getAttribute('aria-label')?.split(' · ')[0]);
+    const loaded = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess(brew.id, details));
+    const {rerender, unmount} = render(<FinishedBrewDetailsView {...base} brew={batch} details={details} />);
+
+    expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
+    expect(screen.getAllByRole('button', {name: /Jetzt fällig/})).toHaveLength(2);
+    expect(screen.getAllByTitle('Jetzt fällig')).toHaveLength(2);
+    expect(screen.getByRole('button', {name: 'Cascade · Geplant'})).toHaveClass('is-neutral');
+
+    const confirmed = fermentationReducer(loaded, FermentationActions.completeActionSuccess(brew.id, {...first, status: 'COMPLETED', due: false}));
+    rerender(<FinishedBrewDetailsView {...base} brew={batch} details={confirmed.byBrewId[brew.id]} />);
+    expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
+    expect(screen.getByRole('button', {name: 'Citra · Bestätigt'})).toHaveClass('is-success');
+
+    const skipped = fermentationReducer(confirmed, FermentationActions.skipActionSuccess(brew.id, {...second, status: 'SKIPPED', due: false}));
+    rerender(<FinishedBrewDetailsView {...base} brew={batch} details={skipped.byBrewId[brew.id]} />);
+    expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
+    expect(screen.getByRole('button', {name: 'Simcoe · Übersprungen'})).toHaveClass('is-dashed');
+
+    unmount();
+    const refreshedDetails = {...details, actions: [...skipped.byBrewId[brew.id].actions].reverse()};
+    render(<FinishedBrewDetailsView {...base} brew={batch} details={refreshedDetails} />);
+    expect(order()).toEqual(['Cascade', 'Citra', 'Simcoe']);
+  });
+
+  it('updates warning and due states in place while the action dialog is open', () => {
+    const first = {actionId: 'first', name: 'Citra', sourceType: 'DRY_HOP', status: 'PENDING' as const, triggerType: TriggerType.TIME_OFFSET};
+    const second = {...first, actionId: 'second', name: 'Simcoe', warningActive: false};
+    const details = {
+      ...base.details, actions: [first, second],
+      measurements: [{id: 'm1', finishedBeerId: brew.id, measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}],
+    };
+    let state = fermentationReducer(initialFermentationState, FermentationActions.loadSuccess(brew.id, details));
+    const {rerender, container} = render(<FinishedBrewDetailsView {...base} details={details} />);
+    const rail = screen.getByRole('group', {name: 'Gärungsaktionen'});
+    const buttons = within(rail).getAllByRole('button');
+    const chart = container.querySelector('[aria-label="Zeitlicher Verlauf von Temperatur und Plato"]');
+    expect(chart).toBeInTheDocument();
+    fireEvent.click(within(rail).getByRole('button', {name: 'Citra · Geplant'}));
+    const dialog = screen.getByRole('dialog');
+    const update = (action: Parameters<typeof FermentationActions.refreshActionsSuccess>[1][number], secondWarned = false) => {
+      state = fermentationReducer(state, FermentationActions.refreshActionsSuccess(brew.id, [{...second, warningActive: secondWarned}, action]));
+      rerender(<FinishedBrewDetailsView {...base} details={state.byBrewId[brew.id]} />);
+      expect(within(rail).getAllByRole('button', {hidden: true})[0]).toBe(buttons[0]);
+      expect(within(rail).getAllByRole('button', {hidden: true})[1]).toBe(buttons[1]);
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      expect(container.querySelector('[aria-label="Zeitlicher Verlauf von Temperatur und Plato"]')).toBe(chart);
+    };
+
+    expect(within(dialog).getByText('Geplant')).toBeInTheDocument();
+    update({...first, warningActive: true}, true);
+    expect(buttons[0]).toHaveAttribute('aria-label', 'Citra · Bald fällig');
+    expect(buttons[1]).toHaveAttribute('aria-label', 'Simcoe · Bald fällig');
+    expect(within(rail).getAllByTitle('Bald fällig')).toEqual(buttons);
+    expect(buttons[0]).toHaveClass('is-warning');
+    expect(within(dialog).getByText('Bald fällig')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', {name: 'Zugabe bestätigen'})).not.toBeInTheDocument();
+
+    update({...first, warningActive: false});
+    expect(within(dialog).getByText('Geplant')).toBeInTheDocument();
+    update({...first, warningActive: true});
+    update({...first, warningActive: true, due: true});
+    expect(buttons[0]).toHaveClass('is-highlight');
+    expect(within(dialog).getByText('Jetzt fällig')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', {name: 'Zugabe bestätigen'})).toBeEnabled();
+
+    update({...first, status: 'COMPLETED', warningActive: true, due: true});
+    expect(buttons[0]).toHaveClass('is-success');
+    expect(within(dialog).getByText('Bestätigt')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
+  });
+
   it('allows MANUAL + PENDING without due and never offers skipped actions', () => {
     const complete = jest.fn();
     const skip = jest.fn();
@@ -305,8 +605,14 @@ describe('fermentation measurement dashboard', () => {
       {actionId: 'skipped', status: 'SKIPPED', due: true, triggerType: 'MANUAL', sourceType: 'ZUGABE'},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} complete={complete} skip={skip} />);
-    expect(screen.getAllByText('Zugabe erledigt')).toHaveLength(1);
-    fireEvent.click(screen.getByText('Zugabe erledigt'));
+    const rail = screen.getByRole('group', {name: 'Gärungsaktionen'});
+    expect(screen.queryByRole('button', {name: 'Zugabe bestätigen'})).not.toBeInTheDocument();
+    fireEvent.click(within(rail).getByRole('button', {name: /Übersprungen/}));
+    expect(screen.queryByRole('button', {name: 'Überspringen'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+    fireEvent.click(within(rail).getByRole('button', {name: /Geplant/}));
+    expect(complete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name: 'Zugabe bestätigen'}));
     expect(complete).toHaveBeenCalledWith(brew.id, 'manual');
     expect(screen.getAllByText('Überspringen')).toHaveLength(1);
     fireEvent.click(screen.getByText('Überspringen'));
@@ -318,21 +624,27 @@ describe('fermentation measurement dashboard', () => {
       {actionId: 'second', status: 'PENDING', due: true, triggerType: 'MANUAL', sourceType: 'ADDITIONAL_INGREDIENT', name: 'Orange', amount: 35, unit: 'GRAMS'},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} completing={['brew-1/first']} />);
-    const buttons = screen.getAllByRole('button', {name: /Zugabe erledigt|Wird gespeichert/});
-    expect(buttons[0]).toBeDisabled();
-    expect(buttons[1]).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', {name: /Cascade/}));
+    expect(screen.getByRole('button', {name: 'Wird gespeichert …'})).toBeDisabled();
+    expect(screen.getByRole('button', {name: 'Überspringen'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+    fireEvent.click(screen.getByRole('button', {name: /Orange/}));
+    expect(screen.getByRole('button', {name: 'Zugabe bestätigen'})).toBeEnabled();
   });
   it('keeps a failed action open and uses the existing error dialog', () => {
     const dismissCompleteError = jest.fn();
     const details: any = {measurements: [], devices: [], actions: [
       {actionId: 'failed', status: 'PENDING', due: true, triggerType: 'PLATO_THRESHOLD', triggerValue: 5, triggerUnit: 'PLATO', sourceType: 'DRY_HOP', name: 'Cascade', amount: 50, unit: 'GRAMS'},
     ]};
-    render(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{'brew-1/failed': 'HTTP 409'}} dismissCompleteError={dismissCompleteError} />);
-    expect(screen.getByRole('button', {name: 'Zugabe erledigt'})).toBeEnabled();
-    expect(screen.getByText('Zugabe konnte nicht bestätigt werden')).toBeInTheDocument();
-    expect(screen.getByText('HTTP 409')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', {name: 'Ok'}));
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{'brew-1/failed': 'HTTP 409'}} dismissCompleteError={dismissCompleteError} />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Zugabe konnte nicht bestätigt werden');
+    expect(dialog).toHaveTextContent('HTTP 409');
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Ok'}));
     expect(dismissCompleteError).toHaveBeenCalledWith('brew-1', 'failed');
+    rerender(<FinishedBrewDetailsView {...base} details={details} completeActionErrors={{}} dismissCompleteError={dismissCompleteError} />);
+    fireEvent.click(screen.getByRole('button', {name: /Cascade/}));
+    expect(screen.getByRole('button', {name: 'Zugabe bestätigen'})).toBeEnabled();
   });
   it('shows localized pending and completed fermentation actions with backend timestamps', () => {
     const details: any = {measurements: [], devices: [], actions: [
@@ -340,17 +652,20 @@ describe('fermentation measurement dashboard', () => {
       {actionId: 'spice', status: 'COMPLETED', triggerType: 'PLATO_THRESHOLD', triggerValue: 5, triggerUnit: 'PLATO', sourceType: 'ADDITIONAL_INGREDIENT', name: 'Koriandersamen', amount: 1, unit: 'PIECES', completedAt: '2026-09-11T10:22:00Z', contactEndsAt: '2026-09-14T10:22:00Z'},
     ]};
     render(<FinishedBrewDetailsView {...base} details={details} />);
-    expect(screen.getByText('Citra · 50 g')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /Citra · 50 g/}));
     expect(screen.getByText('Hopfen')).toBeInTheDocument();
     expect(screen.getByText('4 Tage nach Gärbeginn')).toBeInTheDocument();
     expect(screen.getByText('3 Tage')).toBeInTheDocument();
-    expect(screen.getByText('Koriandersamen · 1 Stück')).toBeInTheDocument();
+    expect(screen.getByText('Geplanter Auslösezeitpunkt')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+    fireEvent.click(screen.getByRole('button', {name: /Koriandersamen · 1 Stück/}));
     expect(screen.getByText('Zutat')).toBeInTheDocument();
     expect(screen.getByText('bei ≤ 5 °P')).toBeInTheDocument();
-    expect(screen.getByText(/11\.09\.26, 10:22/)).toBeInTheDocument();
-    expect(screen.getByText(/Standzeit (läuft|beendet)/)).toBeInTheDocument();
-    expect(screen.getByText('Erledigt')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', {name: 'Zugabe erledigt'})).toHaveLength(0);
+    const completedAt = new Intl.DateTimeFormat('de-DE', {dateStyle: 'short', timeStyle: 'short'}).format(new Date('2026-09-11T10:22:00Z'));
+    expect(screen.getByText(completedAt)).toBeInTheDocument();
+    expect(screen.getByText(/Standzeit endet/)).toBeInTheDocument();
+    expect(screen.getByText('Bestätigt')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', {name: 'Zugabe bestätigen'})).toHaveLength(0);
   });
   it('does not infer fermentationStartedAt or a fermentation day from legacy startDate', () => {
     render(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationStartedAt: undefined, startDate: '2020-01-01'}} />);
@@ -363,10 +678,10 @@ describe('fermentation measurement dashboard', () => {
     ]};
     const snapshot: any[] = [{actionId: 'snapshot', status: 'PENDING', sourceType: 'DRY_HOP', name: 'Sud-Snapshot', amount: 30, unit: 'GRAMS'}];
     const {rerender} = render(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationActions: snapshot}} details={undefined} />);
-    expect(screen.getByText('Sud-Snapshot · 30 g')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /Sud-Snapshot · 30 g/})).toBeInTheDocument();
 
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationActions: snapshot}} details={endpointDetails} />);
-    expect(screen.getByText('Altes Rezept · 10 g')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /Altes Rezept · 10 g/})).toBeInTheDocument();
     expect(screen.queryByText(/Sud-Snapshot/)).not.toBeInTheDocument();
 
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationActions: snapshot}} details={{...endpointDetails, actions: []}} />);

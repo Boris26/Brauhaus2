@@ -49,11 +49,11 @@ export const SettingsNumberField = ({
         <div className="settings-number-field-control">
             <div className={`quantity-picker-content quantity-picker-editable ${disabled ? 'quantity-picker-content-disabled' : ''} ${invalid ? 'quantity-picker-content-error' : ''}`}>
                 <button className="decrement-btn" type="button" aria-label={`${label} verringern`} disabled={disabled || !canStep || (min !== undefined && numericValue <= min)} onClick={() => changeBy(-1)}>-</button>
-                <input id={id} className="quantity-picker-native-input" aria-label={label} aria-invalid={invalid} type="number" step="any" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}/>
+                <input id={id} className="quantity-picker-native-input" aria-label={label} aria-invalid={invalid} aria-describedby={[unit && id + "-unit", description && id + "-help"].filter(Boolean).join(" ") || undefined} type="number" step="any" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}/>
                 <button className="increment-btn" type="button" aria-label={`${label} erhöhen`} disabled={disabled || !canStep || (max !== undefined && numericValue >= max)} onClick={() => changeBy(1)}>+</button>
             </div>
-            {unit && <span className="intervalTimeUnit">{unit}</span>}
+            {unit && <span id={id + "-unit"} className="intervalTimeUnit">{unit}</span>}
         </div>
-        {description && <span className="setting-description">{description}</span>}
+        {description && <span id={id + "-help"} className="setting-description">{description}</span>}
     </div>;
 };

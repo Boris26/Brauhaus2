@@ -108,7 +108,9 @@ public/
 
 scripts/
 ├── build-with-version.js
-└── resolve-app-version.js
+├── deploy-ui.py
+├── resolve-app-version.js
+└── test-deploy-ui.py
 
 src/
 ├── actions/
@@ -173,9 +175,20 @@ npm ci
 npm start
 ```
 
-The development server starts Brauhaus and uses `src/setupProxy.js` for requests below `/api`.
+Starts only the frontend. Start BeerDataStore independently at
+`http://127.0.0.1:5000`; requests to `/api/database/...` are proxied to its
+root routes (for example, `/api/database/beers` becomes `/beers`).
+Controller, audio, system, fermentation-gateway, and Socket.IO routes are
+rejected in this mode and are never forwarded to production.
 
-The proxy target depends on the local development environment and must be checked before use.
+To explicitly run the UI against the production services:
+
+```bash
+npm run start:prod
+```
+
+This mode forwards API and WebSocket requests to the production origin and may
+reach production brewing hardware. The active proxy mode is printed at startup.
 
 ### Production Build
 
@@ -202,10 +215,16 @@ Run the test suite:
 npm test
 ```
 
-Run the tests once:
+Run frontend tests once:
 
 ```bash
-CI=true npm test -- --watchAll=false
+npm test -- --watchAll=false
+```
+
+Run the deployment safety tests separately:
+
+```bash
+npm run test:deployment
 ```
 
 Verify the production build:

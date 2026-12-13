@@ -5,7 +5,7 @@ import { getViewForPath } from './viewRoutes';
 
 describe('mode-aware navigation and routes', () => {
     it('keeps every existing desktop navigation entry', () => {
-        expect(getNavigationViews(UiMode.DESKTOP)).toEqual(expect.arrayContaining(Object.values(Views).filter(Number.isInteger)));
+        expect(getNavigationViews(UiMode.DESKTOP)).toEqual(expect.arrayContaining(Object.values(Views).filter(value => typeof value === "number" && value !== Views.MEASUREMENT_DATA)));
     });
 
     it('limits controller navigation to production, beer list and settings', () => {

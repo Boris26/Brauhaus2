@@ -237,6 +237,52 @@ it('displays the unknown yeast fallback when neither recipe nor master data has 
     expect(screen.getByText('Unbekannte Hefe (ID 8)')).toBeInTheDocument();
 });
 
+it('shows optional fermentation recipe phases with durations without inventing absent phases', () => {
+    const guidedBeer = {...beer, fermentationMaturation: {
+        ...beer.fermentationMaturation,
+        fermentationDurationDays: 10,
+        diacetylRestTemperature: 18,
+        diacetylRestDurationDays: 3,
+        coldCrashTemperature: null,
+        maturationTemperature: 4,
+        maturationDurationDays: 28,
+    }};
+    render(<Details selectedBeer={guidedBeer} updateRecipeScaling={jest.fn()} />);
+    fireEvent.click(screen.getByRole('tab', {name: 'Gärung & Reifung'}));
+
+    expect(screen.getByText('20 °C · 10 Tage')).toBeInTheDocument();
+    expect(screen.getByText('18 °C · 3 Tage')).toBeInTheDocument();
+    expect(screen.queryByText('Cold Crash')).not.toBeInTheDocument();
+    expect(screen.getByText('4 °C · 28 Tage')).toBeInTheDocument();
+});
+
+it('rounds malt, hop, and yeast quantities to whole grams for display', () => {
+    const recipeWithFractionalIngredients = {
+        ...beer,
+        malts: [{id: 'malt-1', name: 'Wiener Malz', quantity: 3011.55}],
+        wortBoiling: {
+            ...beer.wortBoiling,
+            hops: [{id: 'hop-1', name: 'Hopfen', quantity: 5019.24, additionTime: 10, usage: HopUsage.BOIL}],
+        },
+        fermentationMaturation: {
+            ...beer.fermentationMaturation,
+            yeast: [{id: 'yeast-1', name: 'Hefe', quantity: 100.38}],
+        },
+    };
+
+    const {rerender} = render(<Details selectedBeer={recipeWithFractionalIngredients} updateRecipeScaling={jest.fn()} />);
+    fireEvent.click(screen.getByRole('tab', {name: 'Schüttung'}));
+    expect(screen.getByText('3012 g')).toBeInTheDocument();
+
+    rerender(<Details selectedBeer={recipeWithFractionalIngredients} updateRecipeScaling={jest.fn()} />);
+    fireEvent.click(screen.getByRole('tab', {name: 'Würzekochen'}));
+    expect(screen.getByText('5019 g · 10 min · BOIL')).toBeInTheDocument();
+
+    rerender(<Details selectedBeer={recipeWithFractionalIngredients} updateRecipeScaling={jest.fn()} />);
+    fireEvent.click(screen.getByRole('tab', {name: 'Gärung & Reifung'}));
+    expect(screen.getByText('100 g')).toBeInTheDocument();
+});
+
 it('shows decoction as a confirmation step without empty or stale measurements', () => {
     const beerWithDecoction = {
         ...beer,
@@ -260,10 +306,10 @@ it('does not append units to missing optional values', () => {
 
     const {container} = render(<Details selectedBeer={beerWithoutOptionalValues} updateRecipeScaling={jest.fn()} />);
     fireEvent.click(screen.getByRole('tab', {name: 'Gärung & Reifung'}));
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
     expect(container).not.toHaveTextContent('— °C');
 
     fireEvent.click(screen.getByRole('tab', {name: 'Würzekochen'}));
-    expect(screen.getByText('20 g')).toBeInTheDocument();
+    expect(screen.getByText('20 g · BOIL')).toBeInTheDocument();
     expect(container).not.toHaveTextContent('— min');
 });

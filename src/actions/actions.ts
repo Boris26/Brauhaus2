@@ -1,3 +1,5 @@
+import type {FinishedBrewsReport, ShoppingListReport} from '../model/PdfReport';
+import {MashQuantities} from '../model/MashQuantities';
 import {Beer} from "../model/Beer";
 import {Views} from "../enums/eViews";
 import {BeerDTO} from "../model/BeerDTO";
@@ -11,12 +13,17 @@ import {FinishedBrew, FinishedBrewCreatePayload} from "../model/FinishedBrew";
 import {BackendAvailable} from "../reducers/productionReducer";
 import {scalingValues} from "../utils/BeerScaler/ScalingBeerRecipe";
 import {RecipeImportRequest, RecipeImportResult} from '../model/RecipeImport';
-import { getMeasurementDataPath, pushViewPath } from "../utils/viewRoutes";
+import { isSettingsPath } from "../utils/settingsRoutes";
+import { confirmLeavingSettings } from "../utils/settingsLeaveGuard";
+import { getMeasurementDataPath, pushAppPath, pushViewPath } from "../utils/viewRoutes";
 import { setStoredDebugMode } from "../utils/debugMode";
 import {AgitatorRealtimeState, AlarmRealtimeState, HeatingRunningState, TemperatureSensorRealtimeState} from '../model/RealtimeControllerState';
+import {CalibrationSession} from '../model/ThermalCalibration';
+import {TemperatureSensorsSnapshot} from '../model/TemperatureSensors';
 import {AgitatorSettings} from '../model/AgitatorSettings';
 import {BrewRecoverySnapshot} from '../model/BrewRecovery';
 import {WaterFillMode} from '../model/WaterStatus';
+import {PhaseParameters} from '../model/Fermentation';
 
 export namespace BeerActions {
 
@@ -114,7 +121,8 @@ export namespace BeerActions {
     export interface UpdateActiveBeer {
         readonly type: ActionTypes.UPDATE_ACTIVE_BEER
         payload: {
-            beer: FinishedBrew
+            beer: FinishedBrew;
+            phaseParameters?: PhaseParameters;
         }
     }
 
@@ -168,7 +176,7 @@ export namespace BeerActions {
 
     export interface StartFermentation {
         readonly type: ActionTypes.START_FERMENTATION;
-        payload: { finishedBrewId: string };
+        payload: { finishedBrewId: string; phaseParameters?: PhaseParameters };
     }
 
     export interface StartFermentationSuccess {
@@ -207,7 +215,7 @@ export namespace BeerActions {
 
     export interface GenerateFinishedBrewsPdf {
         readonly type: ActionTypes.GENERATE_FINISHED_BREWS_PDF;
-        payload: { finishedBrews: FinishedBrew[] };
+        payload: FinishedBrewsReport;
     }
 
     export interface GenerateFinishedBrewsPdfSuccess {
@@ -216,12 +224,12 @@ export namespace BeerActions {
 
     export interface GenerateFinishedBrewsPdfFailure {
         readonly type: ActionTypes.GENERATE_FINISHED_BREWS_PDF_FAILURE;
-        payload: { error: any };
+        payload: { error: string };
     }
 
     export interface GenerateShoppingListPdf {
         readonly type: ActionTypes.GENERATE_SHOPPING_LIST_PDF;
-        payload: { beer: Beer };
+        payload: ShoppingListReport;
     }
 
     export interface GenerateShoppingListPdfSuccess {
@@ -230,7 +238,7 @@ export namespace BeerActions {
 
     export interface GenerateShoppingListPdfFailure {
         readonly type: ActionTypes.GENERATE_SHOPPING_LIST_PDF_FAILURE;
-        payload: { error: any };
+        payload: { error: string };
     }
 
     export interface ImportBeer {
@@ -361,10 +369,10 @@ export namespace BeerActions {
         }
     }
 
-    export function generateFinishedBrewsPdf(finishedBrews: FinishedBrew[]): GenerateFinishedBrewsPdf {
+    export function generateFinishedBrewsPdf(params: FinishedBrewsReport): GenerateFinishedBrewsPdf {
         return {
             type: ActionTypes.GENERATE_FINISHED_BREWS_PDF,
-            payload: {finishedBrews}
+            payload: params
         };
     }
 
@@ -374,17 +382,17 @@ export namespace BeerActions {
         };
     }
 
-    export function generateFinishedBrewsPdfFailure(error: any): GenerateFinishedBrewsPdfFailure {
+    export function generateFinishedBrewsPdfFailure(error: string): GenerateFinishedBrewsPdfFailure {
         return {
             type: ActionTypes.GENERATE_FINISHED_BREWS_PDF_FAILURE,
             payload: {error}
         };
     }
 
-    export function generateShoppingListPdf(beer: Beer): GenerateShoppingListPdf {
+    export function generateShoppingListPdf(params: ShoppingListReport): GenerateShoppingListPdf {
         return {
             type: ActionTypes.GENERATE_SHOPPING_LIST_PDF,
-            payload: {beer}
+            payload: params
         };
     }
 
@@ -394,17 +402,17 @@ export namespace BeerActions {
         };
     }
 
-    export function generateShoppingListPdfFailure(error: any): GenerateShoppingListPdfFailure {
+    export function generateShoppingListPdfFailure(error: string): GenerateShoppingListPdfFailure {
         return {
             type: ActionTypes.GENERATE_SHOPPING_LIST_PDF_FAILURE,
             payload: {error}
         };
     }
 
-    export function updateActiveBeer(aFinishedBrew: FinishedBrew): UpdateActiveBeer {
+    export function updateActiveBeer(aFinishedBrew: FinishedBrew, phaseParameters?: PhaseParameters): UpdateActiveBeer {
         return {
             type: BeerActions.ActionTypes.UPDATE_ACTIVE_BEER,
-            payload: {beer: aFinishedBrew}
+            payload: {beer: aFinishedBrew, phaseParameters}
         }
     }
 
@@ -475,8 +483,8 @@ export namespace BeerActions {
         };
     }
 
-    export function startFermentation(finishedBrewId: string): StartFermentation {
-        return {type: ActionTypes.START_FERMENTATION, payload: {finishedBrewId}};
+    export function startFermentation(finishedBrewId: string, phaseParameters?: PhaseParameters): StartFermentation {
+        return {type: ActionTypes.START_FERMENTATION, payload: {finishedBrewId, phaseParameters}};
     }
 
     export function startFermentationSuccess(beer: FinishedBrew, requestedId: string): StartFermentationSuccess {
@@ -544,6 +552,7 @@ export namespace BeerActions {
 export namespace ApplicationActions {
     export enum ActionTypes {
         SET_VIEW = 'ApplicationActions.SET_VIEW',
+        SET_FINISHED_BREWS_FILTERS = 'ApplicationActions.SET_FINISHED_BREWS_FILTERS',
         OPEN_ERROR_DIALOG = 'ApplicationActions.OPEN_ERROR_DIALOG',
         SET_MESSAGE = 'ApplicationActions.SET_MESSAGE',
         REMOVE_MESSAGE = 'ApplicationActions.REMOVE_MESSAGE',
@@ -558,6 +567,11 @@ export namespace ApplicationActions {
     export interface SetView {
         readonly type: ActionTypes.SET_VIEW
         payload: { view: Views }
+    }
+
+    export interface SetFinishedBrewsFilters {
+        readonly type: ActionTypes.SET_FINISHED_BREWS_FILTERS
+        payload: FinishedBrewsReport
     }
 
     export interface OpenDialog {
@@ -589,6 +603,7 @@ export namespace ApplicationActions {
 
         ApplicationStart |
         SetView |
+        SetFinishedBrewsFilters |
         OpenDialog |
         SetMessage |
         RemoveMessage |
@@ -598,22 +613,24 @@ export namespace ApplicationActions {
         return {type: ActionTypes.APPLICATION_START};
     }
 
-    export function setViewState(aView: Views): SetView {
-        pushViewPath(aView);
-        return {
-            type: ActionTypes.SET_VIEW,
-            payload: {view: aView},
-        };
+    export function viewFromLocation(view: Views): SetView {
+        return {type: ActionTypes.SET_VIEW, payload: {view}};
+    }
+
+    export function setViewState(view: Views): SetView {
+        return viewFromLocation(pushViewPath(view));
+    }
+
+    export function setFinishedBrewsFilters(filters: FinishedBrewsReport): SetFinishedBrewsFilters {
+        return {type: ActionTypes.SET_FINISHED_BREWS_FILTERS, payload: filters};
     }
 
     export function openMeasurementData(finishedBeerId: string): SetView {
-        if (typeof window !== 'undefined' && window.history?.pushState) {
-            window.history.pushState(null, '', getMeasurementDataPath(finishedBeerId));
+        if (typeof window !== 'undefined') {
+            if (isSettingsPath(window.location.pathname) && !confirmLeavingSettings()) return viewFromLocation(Views.SETTINGS);
+            pushAppPath(getMeasurementDataPath(finishedBeerId));
         }
-        return {
-            type: ActionTypes.SET_VIEW,
-            payload: {view: Views.MEASUREMENT_DATA},
-        };
+        return viewFromLocation(Views.MEASUREMENT_DATA);
     }
 
     export function openErrorDialog(aOpen: boolean, aHeader: string, aContent: string): OpenDialog {
@@ -696,6 +713,8 @@ export namespace ProductionActions {
         AGITATOR_STATE_CHANGED = 'ProductionActions.AGITATOR_STATE_CHANGED',
         ALARM_STATE_CHANGED = 'ProductionActions.ALARM_STATE_CHANGED',
         TEMPERATURE_SENSOR_STATE_CHANGED = 'ProductionActions.TEMPERATURE_SENSOR_STATE_CHANGED',
+        CALIBRATION_CHANGED = 'ProductionActions.CALIBRATION_CHANGED',
+        TEMPERATURE_SENSORS_CHANGED = 'ProductionActions.TEMPERATURE_SENSORS_CHANGED',
         AGITATOR_DEFAULTS_CHANGED = 'ProductionActions.AGITATOR_DEFAULTS_CHANGED',
         BREW_RECOVERY_STATE_CHANGED = 'ProductionActions.BREW_RECOVERY_STATE_CHANGED',
         RESUME_BREW_RECOVERY = 'ProductionActions.RESUME_BREW_RECOVERY',
@@ -723,7 +742,7 @@ export namespace ProductionActions {
 
     export interface Confirm {
         readonly type: ActionTypes.CONFIRM
-        payload: { confirmState: ConfirmStates }
+        payload: { confirmState: ConfirmStates; quantities?: MashQuantities }
     }
 
     export interface ConfirmSuccess {
@@ -750,7 +769,7 @@ export namespace ProductionActions {
 
     export interface SendBrewingData {
         readonly type: ActionTypes.SEND_BREWING_DATA
-        payload: { brewingData: BrewingData }
+        payload: { brewingData: BrewingData; ambientTemperatureC?: number }
     }
     export interface BrewingStartFailure { readonly type: ActionTypes.BREWING_START_FAILURE; payload: {error: string} }
 
@@ -839,6 +858,8 @@ export namespace ProductionActions {
     export interface AgitatorStateChanged { readonly type: ActionTypes.AGITATOR_STATE_CHANGED; payload: AgitatorRealtimeState; }
     export interface AlarmStateChanged { readonly type: ActionTypes.ALARM_STATE_CHANGED; payload: AlarmRealtimeState; }
     export interface TemperatureSensorStateChanged { readonly type: ActionTypes.TEMPERATURE_SENSOR_STATE_CHANGED; payload: TemperatureSensorRealtimeState; }
+    export interface CalibrationChanged { readonly type: ActionTypes.CALIBRATION_CHANGED; payload: CalibrationSession | null; }
+    export interface TemperatureSensorsChanged { readonly type: ActionTypes.TEMPERATURE_SENSORS_CHANGED; payload: TemperatureSensorsSnapshot; }
     export interface AgitatorDefaultsChanged { readonly type: ActionTypes.AGITATOR_DEFAULTS_CHANGED; payload: AgitatorSettings; }
     export interface BrewRecoveryStateChanged { readonly type: ActionTypes.BREW_RECOVERY_STATE_CHANGED; payload: BrewRecoverySnapshot; }
     export interface ResumeBrewRecovery { readonly type: ActionTypes.RESUME_BREW_RECOVERY; }
@@ -892,7 +913,7 @@ export namespace ProductionActions {
         WebSocketDisconnect |
         OverheatReceived |
         BrewSessionRunningReceived |
-        SocketConnectionChanged | HeatingRunningChanged | AgitatorStateChanged | AlarmStateChanged | TemperatureSensorStateChanged | AgitatorDefaultsChanged |
+        SocketConnectionChanged | HeatingRunningChanged | AgitatorStateChanged | AlarmStateChanged | TemperatureSensorStateChanged | TemperatureSensorsChanged | CalibrationChanged | AgitatorDefaultsChanged |
         BrewRecoveryStateChanged | ResumeBrewRecovery | ResumeBrewRecoverySuccess | ResumeBrewRecoveryFailure |
         DiscardBrewRecovery | DiscardBrewRecoverySuccess | DiscardBrewRecoveryFailure;
 
@@ -918,10 +939,10 @@ export namespace ProductionActions {
         }
     }
 
-    export function confirm(aConfirmState: ConfirmStates): ProductionActions.Confirm {
+    export function confirm(aConfirmState: ConfirmStates, quantities?: MashQuantities): ProductionActions.Confirm {
         return {
             type: ActionTypes.CONFIRM,
-            payload: {confirmState: aConfirmState}
+            payload: {confirmState: aConfirmState, ...(quantities && {quantities})}
         }
     }
 
@@ -952,10 +973,10 @@ export namespace ProductionActions {
         }
     }
 
-    export function sendBrewingData(aBrewingData: BrewingData): SendBrewingData {
+    export function sendBrewingData(aBrewingData: BrewingData, ambientTemperatureC?: number): SendBrewingData {
         return {
             type: ActionTypes.SEND_BREWING_DATA,
-            payload: {brewingData: aBrewingData}
+            payload: {brewingData: aBrewingData, ...(ambientTemperatureC === undefined ? {} : {ambientTemperatureC})}
         }
     }
     export function brewingStartFailure(error: string): BrewingStartFailure { return {type: ActionTypes.BREWING_START_FAILURE, payload: {error}} }
@@ -1085,6 +1106,8 @@ export namespace ProductionActions {
     export const agitatorStateChanged = (payload: AgitatorRealtimeState): AgitatorStateChanged => ({type: ActionTypes.AGITATOR_STATE_CHANGED, payload});
     export const alarmStateChanged = (payload: AlarmRealtimeState): AlarmStateChanged => ({type: ActionTypes.ALARM_STATE_CHANGED, payload});
     export const temperatureSensorStateChanged = (payload: TemperatureSensorRealtimeState): TemperatureSensorStateChanged => ({type: ActionTypes.TEMPERATURE_SENSOR_STATE_CHANGED, payload});
+    export const calibrationChanged = (payload: CalibrationSession | null): CalibrationChanged => ({type: ActionTypes.CALIBRATION_CHANGED, payload});
+    export const temperatureSensorsChanged = (payload: TemperatureSensorsSnapshot): TemperatureSensorsChanged => ({type: ActionTypes.TEMPERATURE_SENSORS_CHANGED, payload});
     export const agitatorDefaultsChanged = (payload: AgitatorSettings): AgitatorDefaultsChanged => ({type: ActionTypes.AGITATOR_DEFAULTS_CHANGED, payload});
     export const brewRecoveryStateChanged = (payload: BrewRecoverySnapshot): BrewRecoveryStateChanged => ({type: ActionTypes.BREW_RECOVERY_STATE_CHANGED, payload});
     export const resumeBrewRecovery = (): ResumeBrewRecovery => ({type: ActionTypes.RESUME_BREW_RECOVERY});

@@ -1,6 +1,7 @@
 .fermentation-details {
   display: grid;
-  gap: var(--spacing-md);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-sm);
   color: var(--text-primary);
 }
 
@@ -17,7 +18,7 @@
 .fermentation-details button {
   border: 0;
   border-radius: var(--border-radius-small);
-  padding: .45rem .8rem;
+  padding: .32rem .65rem;
   color: var(--color-button-text);
   background: var(--accent);
   font-weight: 700;
@@ -28,40 +29,56 @@
 }
 
 .fermentation-phase,
-.fermentation-status-card p,
 .fermentation-empty {
   color: var(--text-secondary);
   font-size: var(--font-size-small);
 }
 
-.fermentation-dashboard-header,
 .fermentation-page-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--spacing-md);
+  gap: var(--spacing-sm) var(--spacing-md);
 }
 
-.fermentation-dashboard-header h3,
 .fermentation-page-header h3 {
-  font-size: var(--font-size-section-title);
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
 }
 
 .fermentation-page-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  max-width: 100%;
   gap: var(--spacing-sm);
+  font-size: var(--font-size-small);
 }
 
-.fermentation-page-actions button {
+.fermentation-page-actions button,
+.fermentation-page-header .fermentation-back-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--spacing-xs);
-  min-height: var(--control-height);
+  min-height: 34px;
   white-space: nowrap;
+}
+
+.fermentation-page-actions .fermentation-lifecycle-select {
+  max-width: 100%;
+  min-height: 34px;
+  padding: .32rem .65rem;
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: var(--border-radius-small);
+  font-weight: 700;
+}
+
+.fermentation-page-actions .fermentation-lifecycle-select:disabled {
+  opacity: .55;
 }
 
 .fermentation-page-actions .fermentation-lifecycle-button {
@@ -75,49 +92,10 @@
   background: var(--bg-elevated);
 }
 
-.fermentation-page-actions .fermentation-lifecycle-button.is-finish {
-  border-color: var(--accent-border);
-}
-
 .fermentation-lifecycle-error {
   justify-self: end;
   color: var(--color-error);
   font-size: var(--font-size-small);
-}
-
-.fermentation-reading-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--spacing-sm);
-}
-
-.fermentation-reading-grid > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  min-width: 0;
-  padding: var(--spacing-md);
-  border: 1px solid var(--border-default);
-  border-radius: var(--border-radius-large);
-  background: var(--bg-panel);
-}
-
-.fermentation-reading-grid span {
-  color: var(--text-secondary);
-  font-size: var(--font-size-small);
-}
-
-.fermentation-reading-grid strong {
-  color: var(--accent);
-  font-size: 1.35rem;
-  white-space: nowrap;
-}
-
-.fermentation-dashboard-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-sm);
 }
 
 .fermentation-card {
@@ -128,328 +106,182 @@
   background: var(--bg-panel);
 }
 
-.fermentation-status-card {
-  display: grid;
-  align-content: start;
-  gap: var(--spacing-sm);
-}
-
-.fermentation-prominent {
-  color: var(--accent);
-  font-size: 1.05rem;
-}
-
-.fermentation-prominent.is-overdue { color: var(--color-error); }
-.fermentation-prominent.is-due { color: var(--color-warning); }
-
-.fermentation-device {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  align-items: center;
-  padding: var(--spacing-sm);
-  background: var(--bg-input);
-  border-radius: var(--border-radius-medium);
-}
-
-.fermentation-sensor-card {
-  display: grid;
-  gap: var(--spacing-sm);
-}
-
-.fermentation-assigned-device {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-}
-
-.fermentation-assigned-device > div {
-  display: grid;
-  gap: var(--spacing-xs);
-}
-
-.fermentation-assigned-device small,
-.fermentation-error small {
-  display: block;
-  color: var(--text-secondary);
-}
-
-.fermentation-device-name,
-.fermentation-device-name-edit {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.fermentation-device-name button,
-.fermentation-device-name-edit button {
-  display: inline-flex;
-  padding: .2rem;
-  border: 0;
-  color: var(--text-secondary);
-  background: transparent;
-}
-
-.fermentation-device-name button:hover,
-.fermentation-device-name-edit button:hover {
-  color: var(--accent);
-}
-
-.fermentation-device-name-edit input {
-  width: min(20rem, 100%);
-  padding: .4rem .5rem;
-  color: var(--text-primary);
-  background: var(--bg-input);
-  border: 1px solid var(--border-default);
-  border-radius: var(--border-radius-small);
-}
-
-.fermentation-display-name-reset {
-  justify-self: start;
-  margin-top: var(--spacing-xs);
-  padding: .2rem 0;
-  border: 0;
-  color: var(--text-secondary);
-  background: transparent;
-  text-decoration: underline;
-}
-
-.fermentation-assigned-device .fermentation-error {
-  color: var(--color-error);
-}
-
-.fermentation-assignment-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--spacing-sm);
-}
-
-.fermentation-assignment-controls label {
-  display: grid;
-  gap: var(--spacing-xs);
-  color: var(--text-secondary);
-  font-size: var(--font-size-small);
-}
-
-.fermentation-assignment-controls select {
-  min-width: 16rem;
-  padding: .5rem;
-  color: var(--text-primary);
-  background: var(--bg-input);
-  border: 1px solid var(--border-default);
-  border-radius: var(--border-radius-small);
-}
-
-.fermentation-assignment-controls select option {
-  color: var(--text-primary);
-  background: var(--bg-input);
-}
-
-.fermentation-assignment-controls select:disabled {
-  color: var(--color-disabled-text);
-  background: var(--color-disabled-bg);
-  border-color: var(--color-disabled-border);
-  cursor: not-allowed;
-}
-
-.is-online { color: var(--color-success); }
-.is-offline,
-.fermentation-error { color: var(--color-error); }
-
-.fermentation-trend-card {
-  overflow: hidden;
-}
-
-.fermentation-trend {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-xs);
-  margin-top: var(--spacing-xs);
-}
-
-.fermentation-trend svg {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: 3.25rem;
-  overflow: visible;
-}
-
-.fermentation-trend polyline {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.fermentation-trend span {
-  color: var(--text-secondary);
-  font-size: .75rem;
-}
-
-.fermentation-trend span:last-child {
-  text-align: right;
-}
-
 .fermentation-page-header .fermentation-back-button {
-  margin-bottom: var(--spacing-xs);
-  padding-left: 0;
-  color: var(--accent);
-  background: transparent;
+  padding: .32rem .65rem;
+  font-size: var(--font-size-small);
 }
 
 .fermentation-analysis {
   overflow: auto;
 }
 
-.fermentation-plan {
-  display: grid;
-  gap: var(--spacing-md);
-}
-
-.fermentation-plan-group h5 {
-  margin: 0 0 var(--spacing-xs);
-  color: var(--accent);
-  font-size: 1rem;
-}
-
-.fermentation-action-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-sm);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.fermentation-action-list > li {
-  display: grid;
-  align-content: start;
-  gap: var(--spacing-sm);
+.fermentation-page-header > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-md);
   min-width: 0;
-  padding: var(--spacing-md);
-  border-left: 3px solid var(--border-default);
-  border-radius: var(--border-radius-medium);
-  background: var(--bg-input);
 }
 
-.fermentation-action-heading {
+.fermentation-page-actions .fermentation-sensor-button {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+
+.fermentation-sensor-button .MuiSvgIcon-root {
+  flex-shrink: 0;
+  font-size: .65rem;
+  color: var(--text-muted);
+}
+
+.fermentation-sensor-button.is-connected .MuiSvgIcon-root { color: var(--color-success); }
+.fermentation-sensor-button.is-disconnected .MuiSvgIcon-root { color: var(--color-error); }
+.fermentation-sensor-button.is-paused .MuiSvgIcon-root { color: var(--color-warning); }
+
+.fermentation-sensor-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 16ch;
+}
+
+.fermentation-sensor-button small {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.fermentation-current-grid {
   display: grid;
-  gap: var(--spacing-xs);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border-default);
+  border-radius: var(--border-radius-large);
+  background: var(--bg-panel);
+}
+
+.fermentation-current-grid > div {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.fermentation-current-grid > div:last-child {
+  border-right: 0;
+}
+
+.fermentation-current-grid span,
+.fermentation-current-grid small {
+  color: var(--text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.1;
+}
+
+.fermentation-current-grid strong {
+  font-size: 1rem;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
-.fermentation-action-heading strong {
-  font-size: 1.1rem;
-}
-
-.fermentation-action-heading span {
-  color: var(--text-secondary);
-}
-
-.fermentation-action-list dl {
+.fermentation-rail-section {
   display: grid;
   gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.fermentation-measurements-page .fermentation-rail-section,
+.fermentation-measurements-page .fermentation-chart-card {
+  padding: var(--spacing-sm) 10px;
+}
+
+.fermentation-error {
+  color: var(--color-error);
+}
+
+.fermentation-detail-fields {
   margin: 0;
 }
 
-.fermentation-action-list dl > div {
-  display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
-  gap: var(--spacing-xs);
+.fermentation-detail-fields > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--spacing-sm) var(--spacing-md);
+  padding-block: var(--spacing-xs);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.fermentation-action-list dt {
+.fermentation-detail-fields dt {
   color: var(--text-secondary);
+  font-weight: 400;
 }
 
-.fermentation-action-list dd {
+.fermentation-detail-fields dd {
+  min-width: 0;
   margin: 0;
+  text-align: right;
   overflow-wrap: anywhere;
 }
 
-.fermentation-action-buttons {
+.fermentation-device-name,
+.fermentation-device-name-edit,
+.fermentation-assignment-controls,
+.fermentation-sensor-dialog-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  margin-top: auto;
+  gap: var(--spacing-sm);
 }
 
-.fermentation-action-list > li.is-due {
-  border-left-color: var(--color-warning);
-  background: var(--color-warning-subtle);
+.fermentation-device-name {
+  margin-bottom: var(--spacing-sm);
+  overflow-wrap: anywhere;
 }
 
-.fermentation-action-list > li.is-completed {
-  border-left-color: var(--color-success);
+.fermentation-device-name-edit,
+.fermentation-assignment-controls label {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
-.fermentation-action-status {
-  display: inline-block;
-  padding: .15rem .45rem;
-  border-radius: var(--border-radius-small);
-  font-weight: 700;
+.fermentation-device-name-edit input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  width: auto;
 }
 
-.fermentation-action-status.is-due {
-  color: var(--color-warning);
-  background: var(--color-warning-subtle);
+.fermentation-assignment-controls,
+.fermentation-sensor-dialog-actions {
+  margin-top: var(--spacing-sm);
 }
 
-.fermentation-action-status.is-completed {
-  color: var(--color-success);
-  background: var(--color-success-subtle);
-}
-
-.fermentation-action-status.is-planned {
-  color: var(--text-secondary);
-  background: transparent;
-}
-
-.fermentation-lifecycle > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .75rem;
-}
-
-@media (max-width: 900px) {
-  .fermentation-page-header {
-    align-items: flex-start;
-  }
-
-  .fermentation-page-actions {
-    justify-content: flex-start;
-  }
-}
-
-@media (max-width: 800px) {
-  .fermentation-reading-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .fermentation-reading-grid > div {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: var(--spacing-sm);
-  }
-  .fermentation-dashboard-grid {
-    grid-template-columns: 1fr;
-  }
+.fermentation-assignment-controls {
+  align-items: end;
 }
 
 @media (max-width: 520px) {
-  .fermentation-dashboard-header,
-  .fermentation-page-header {
-    align-items: flex-start;
-    flex-direction: column;
+  .fermentation-current-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .fermentation-reading-grid {
-    grid-template-columns: 1fr;
+
+  .fermentation-current-grid > div:nth-child(even) {
+    border-right: 0;
   }
-  .fermentation-reading-grid > div {
-    flex-direction: row;
-    align-items: center;
+
+  .fermentation-current-grid > div:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--border-subtle);
   }
+}
+
+.fermentation-compact-dialog .app-dialog__header.MuiDialogTitle-root,
+.fermentation-compact-dialog .app-dialog__content.MuiDialogContent-root,
+.fermentation-compact-dialog .app-dialog__actions.MuiDialogActions-root {
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.fermentation-compact-dialog .app-dialog__actions.MuiDialogActions-root {
+  flex-wrap: wrap;
 }

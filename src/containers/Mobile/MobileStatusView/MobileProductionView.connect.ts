@@ -1,5 +1,6 @@
 import { connect } from 'react-redux';
-import { ProductionActions } from '../../../actions/actions';
+import {Views} from '../../../enums/eViews';
+import { ApplicationActions, ProductionActions } from '../../../actions/actions';
 import {MobileProductionView} from './MobileProductionView';
 import {ConfirmStates} from '../../../enums/eConfirmStates';
 import type {RootState} from '../../../reducers/rootReducer';
@@ -17,11 +18,16 @@ const mapStateToProps = (state: RootState) => ({
     isBrewingStatusStale: state.productionReducer.isBrewingStatusStale,
     realtimeState: state.productionReducer.realtimeState,
     socketConnected: state.productionReducer.socketConnection.connected,
+    settingsRoute: state.applicationReducer.view === Views.SETTINGS,
     warnings: state.warningReducer.warnings,
     warningsReceived: state.warningReducer.warningsReceived,
 });
 
 const mapDispatchToProps = (dispatch: any) => ({
+    navigateSettings: (open: boolean) => {
+        const view = open ? Views.SETTINGS : Views.PRODUCTION;
+        return dispatch(ApplicationActions.setViewState(view)).payload.view === view;
+    },
     confirm: (confirmState: ConfirmStates) => dispatch(ProductionActions.confirm(confirmState))
 });
 

@@ -9,8 +9,12 @@ export const controllerViews: ReadonlyArray<Views> = [
     Views.SETTINGS,
 ];
 
-export const isViewAllowed = (view: Views, mode: UiMode): boolean =>
-    mode === UiMode.DESKTOP || controllerViews.includes(view);
+export const isViewAllowed = (view: unknown, mode: UiMode): view is Views =>
+    typeof view === 'number' && Views[view] !== undefined
+    && (mode === UiMode.DESKTOP || controllerViews.includes(view));
+
+export const resolveAllowedView = (view: unknown, mode: UiMode): Views =>
+    isViewAllowed(view, mode) ? view : mode === UiMode.CONTROLLER ? CONTROLLER_HOME_VIEW : Views.MAIN;
 
 export const getNavigationViews = (mode: UiMode): ReadonlyArray<Views> =>
     mode === UiMode.CONTROLLER

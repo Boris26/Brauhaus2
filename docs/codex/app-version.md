@@ -37,3 +37,7 @@ Expected successful or fallback response contract:
 ```
 
 Only the `version` property is consumed. Missing, empty, or invalid diagnostic responses are displayed as `unknown`. A backend response of `{"version":"unknown"}` is displayed as `unknown` and is not treated as a request failure. Failed requests are displayed as `Unavailable`. Pending requests are displayed as `Loading…`.
+
+Production builds also emit `build/version.json` with the full commit hash
+and artifact digests. The deployment compares that file and the actual
+served HTML and assets against the build. See [Deployment](../DEPLOYMENT.md).

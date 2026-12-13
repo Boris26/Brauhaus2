@@ -1,3 +1,4 @@
+import type {PdfExportState, ShoppingListReport} from '../../../../model/PdfReport';
 import React from 'react';
 import {Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel} from '@mui/material';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
@@ -16,7 +17,8 @@ export interface BeerTableProps {
     setBeerToBrew: (beer: Beer | undefined) => void;
     beerToBrew?: Beer;
     isPollingRunning?: boolean;
-    exportShoppingListPdf: (beer: Beer) => void;
+    exportShoppingListPdf: (params: ShoppingListReport) => void;
+    shoppingListPdf?: PdfExportState;
     selectedBeer: Beer;
     deleteBeer: (aBeerId: string) => void;
 }
@@ -91,13 +93,13 @@ export class BeerTableComponent extends React.Component<BeerTableProps, BeerTabl
     }
 
     handleExportShoppingListPdfForBeer = (aBeer: Beer) => {
-        const {selectedBeer} = this.props
-        if(selectedBeer.id === aBeer.id)
-        {
-            this.props.exportShoppingListPdf(selectedBeer);
-        }
-
-
+        const {selectedBeer, shoppingListPdf, exportShoppingListPdf} = this.props;
+        if (selectedBeer?.id !== aBeer.id || shoppingListPdf?.pending) return;
+        exportShoppingListPdf({
+            beerId: selectedBeer.id,
+            volume: selectedBeer.plannedVolume,
+            efficiency: selectedBeer.plannedBrewhouseEfficiency,
+        });
     };
 
     handleDeleteBeer = (aBeer: Beer) => {
@@ -119,7 +121,7 @@ export class BeerTableComponent extends React.Component<BeerTableProps, BeerTabl
     }
 
     render() {
-        const {beers, beerToBrew, isPollingRunning} = this.props;
+        const {beers, beerToBrew, isPollingRunning, shoppingListPdf, selectedBeer} = this.props;
         const {sortConfig, selectedBeerId, beerPendingDelete} = this.state;
         const aBeerNamePart = beerPendingDelete?.name ? ` „${beerPendingDelete.name}“` : '';
         const aDeleteMessage = `Möchtest du das Rezept${aBeerNamePart} wirklich löschen?`;
@@ -150,6 +152,8 @@ export class BeerTableComponent extends React.Component<BeerTableProps, BeerTabl
                         cancelLabel={"Abbrechen"}
                         showCancelButton={true}
                     />
+                    {shoppingListPdf?.pending && <p role="status">Einkaufsliste wird erstellt …</p>}
+                    {shoppingListPdf?.error && <p role="alert">{shoppingListPdf.error}</p>}
                     <TableContainer component={Paper} className="Table app-table-container">
                         <Table className="Table app-table app-table--selectable">
                             <TableHead className="table-header">
@@ -216,6 +220,8 @@ export class BeerTableComponent extends React.Component<BeerTableProps, BeerTabl
                                                         e.stopPropagation();
                                                         this.handleExportShoppingListPdfForBeer(item);
                                                     }}
+                                                    type="button"
+                                                    disabled={shoppingListPdf?.pending || selectedBeer?.id !== item.id}
                                                     title="Einkaufsliste"
                                                     aria-label="Einkaufsliste"
                                                 >

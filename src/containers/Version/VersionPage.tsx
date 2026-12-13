@@ -4,6 +4,8 @@ import {getApplicationVersion} from '../../utils/version/appVersion';
 import {ComponentVersionService} from '../../utils/version/componentVersions';
 import {ServiceKey, ServiceSettings, systemServices, validServiceUrl} from '../../model/ServiceSettings';
 import {ServiceSettingsRepository, serviceSettingsChanged} from '../../repositorys/ServiceSettingsRepository';
+import {FermentationRepository} from '../../repositorys/FermentationRepository';
+import {FermentationDevice} from '../../model/Fermentation';
 
 const unavailableVersion = 'Unavailable';
 const loadingVersion = 'Loading…';
@@ -12,6 +14,7 @@ interface VersionPageProps {
     version?: string;
     loadControlVersion?: () => Promise<string>;
     loadDatabaseVersion?: () => Promise<string>;
+    loadFermentationDevices?: () => Promise<FermentationDevice[]>;
     socketConnected?: boolean;
     socketId?: string;
 }
@@ -23,6 +26,9 @@ interface VersionPageState {
     databaseVersion: string;
     isControlLoading: boolean;
     isDatabaseLoading: boolean;
+    fermentationDevices: FermentationDevice[];
+    isFermentationLoading: boolean;
+    fermentationError: boolean;
 }
 
 class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
@@ -33,6 +39,9 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
             databaseVersion: loadingVersion,
             isControlLoading: true,
             isDatabaseLoading: true,
+            fermentationDevices: [],
+            isFermentationLoading: true,
+            fermentationError: false,
         };
     }
 
@@ -43,6 +52,7 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
         window.addEventListener('focus', this.loadServices);
         this.loadControlVersion();
         this.loadDatabaseVersion();
+        this.loadFermentationDevices();
     }
 
     private mounted = false;
@@ -95,7 +105,18 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
             });
     }
 
-    private renderVersionRow(aLabel: string, aValue: string, aTestId: string, aIsLoading: boolean): React.ReactNode {
+    private loadFermentationDevices = (): void => {
+        const loader = this.props.loadFermentationDevices || (() => FermentationRepository.getDevices());
+        loader()
+            .then((devices: FermentationDevice[]): void => {
+                this.setState({fermentationDevices: devices, isFermentationLoading: false});
+            })
+            .catch((): void => {
+                this.setState({fermentationError: true, isFermentationLoading: false});
+            });
+    }
+
+    private renderVersionRow(aLabel: string, aValue: string, aTestId: string, aIsLoading: boolean, service?: ServiceKey): React.ReactNode {
         return (
             <div className="version-value-row">
                 <span className="version-label">{aLabel}</span>
@@ -105,12 +126,18 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
                 >
                     {aValue}
                 </span>
+                {service && this.renderServiceLink(service)}
             </div>
         );
     }
 
+    private renderServiceLink(service: ServiceKey): React.ReactNode {
+        const url = this.state.services?.[service]?.webUiUrl;
+        return validServiceUrl(url) ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${systemServices[service]} – Weboberfläche öffnen`}>Weboberfläche öffnen</a> : null;
+    }
+
     render(): React.ReactNode {
-        const {controlVersion, databaseVersion, isControlLoading, isDatabaseLoading} = this.state;
+        const {controlVersion, databaseVersion, isControlLoading, isDatabaseLoading, fermentationDevices, isFermentationLoading, fermentationError} = this.state;
         const {socketConnected = false, socketId} = this.props;
         return (
             <div className="version-page">
@@ -118,18 +145,25 @@ class VersionPage extends React.Component<VersionPageProps, VersionPageState> {
                     <p className="version-eyebrow">Anwendungsinformationen</p>
                     <h2>Version</h2>
                     <p className="version-description">
-                        Versionsinformationen für die Benutzeroberfläche, die Steuerung und die Datenbankanwendung.
+                        Versionsinformationen für die Benutzeroberfläche, die Steuerung, die Datenbankanwendung und die Gärsensoren.
                     </p>
-                    {this.renderVersionRow('UI', this.getVersion(), 'application-version', false)}
-                    {this.renderVersionRow('Control', controlVersion, 'control-version', isControlLoading)}
-                    {this.renderVersionRow('Database', databaseVersion, 'database-version', isDatabaseLoading)}
-                    {(Object.keys(systemServices) as ServiceKey[]).map(key => {
-                        const url = this.state.services?.[key]?.webUiUrl;
-                        return validServiceUrl(url) ? <div className="version-value-row" key={key}>
-                            <span className="version-label">{systemServices[key]}</span>
-                            <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${systemServices[key]} – Weboberfläche öffnen`}>Weboberfläche öffnen</a>
-                        </div> : null;
-                    })}
+                    {this.renderVersionRow('Brauhaus', this.getVersion(), 'application-version', false)}
+                    {this.renderVersionRow('Braumeister', controlVersion, 'control-version', isControlLoading)}
+                    {this.renderVersionRow('Beer Data Store', databaseVersion, 'database-version', isDatabaseLoading)}
+                    {isFermentationLoading
+                        ? this.renderVersionRow('Fermentation Sensor', loadingVersion, 'sensor-version-status', true, 'fermentationSensor')
+                        : fermentationError
+                            ? this.renderVersionRow('Fermentation Sensor', unavailableVersion, 'sensor-version-status', false, 'fermentationSensor')
+                            : fermentationDevices.length === 0
+                                ? this.renderVersionRow('Fermentation Sensor', 'Kein Sensor verfügbar', 'sensor-version-status', false, 'fermentationSensor')
+                                : fermentationDevices.map((device, index) => (
+                                    <React.Fragment key={device.deviceUid}>
+                                        {this.renderVersionRow(`Fermentation Sensor · ${device.displayName || device.deviceName || `Sensor ${index + 1}`}`, device.firmwareVersion ?? 'Unbekannt', 'sensor-version', false, 'fermentationSensor')}
+                                    </React.Fragment>
+                                ))}
+                    {(['victoriaLogs', 'postgresql'] as ServiceKey[]).map(service => validServiceUrl(this.state.services?.[service]?.webUiUrl) ? <div className="version-value-row" key={service}>
+                        <span className="version-label">{systemServices[service]}</span>{this.renderServiceLink(service)}
+                    </div> : null)}
                     {this.state.servicesError && <p role="status">{this.state.servicesError}</p>}
                 </section>
                 <section className="version-card socket-card" aria-labelledby="socket-connection-title">

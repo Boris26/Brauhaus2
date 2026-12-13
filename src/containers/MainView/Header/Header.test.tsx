@@ -62,7 +62,7 @@ describe('Header navigation', () => {
 
     it('prioritizes the equipment alarm and restores existing status messages after it ends', (): void => {
         const props = {setViewState: jest.fn(), currentView: Views.PRODUCTION, removeAllMessages: jest.fn(), backendStatus: true, messages: ['Aufheizen']};
-        const inactiveRealtime = {alarms: [], alarmsReceived: true};
+        const inactiveRealtime = {alarms: [], alarmsReceived: true, temperatureSensor: healthyRealtime.temperatureSensor};
         const activeRealtime = {alarms: [{type: AlarmType.EQUIPMENT_ALARM, active: true}], alarmsReceived: true};
         const {rerender} = render(<Header {...props} brewingStatus={brewingStatus()} socketConnected={true} realtimeState={inactiveRealtime} />);
         expect(screen.getByText('Aufheizen')).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe('Header navigation', () => {
         expect(screen.queryByText(/Temperatursensor:/)).not.toBeInTheDocument();
     });
 
-    it('asks for confirmation without performing a shutdown action', (): void => {
+    it('asks for confirmation without performing a shutdown action', async (): Promise<void> => {
         render(
             <Header
                 setViewState={jest.fn()}
@@ -153,7 +153,7 @@ describe('Header navigation', () => {
         expect(mockedShutdown).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', {name: 'Abbrechen'}));
-        expect(screen.queryByText('Brauhaus herunterfahren?')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText('Brauhaus herunterfahren?')).not.toBeInTheDocument());
         expect(mockedShutdown).not.toHaveBeenCalled();
     });
 

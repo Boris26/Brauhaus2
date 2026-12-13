@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {ChangeEvent, FormEvent} from 'react';
-import {isEqual} from "lodash";
+import isEqual from "lodash/isEqual";
 import {Yeasts} from "../../../../model/Yeasts";
 import {YeastEVG, YeastType} from "../../../../enums/eYeastType";
 import '../../BeerForm/BeerForm.css'

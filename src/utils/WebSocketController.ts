@@ -6,7 +6,7 @@ export interface SocketConnectionStatus {
 }
 
 export type MessageHandler = (event: { event: string; data?: any }) => void;
-const realtimeEvents = ['heating-running-changed', 'agitator-state-changed', 'alarm-state-changed', 'warning-state-changed', 'temperature-sensor-state-changed', 'agitator-defaults-changed', 'brew-recovery-state-changed', 'brewing-status-changed', 'brewing-telemetry', 'brewing-status-heartbeat', 'water-filling-state-changed', 'water-filling-heartbeat'] as const;
+const realtimeEvents = ['heating-running-changed', 'agitator-state-changed', 'alarm-state-changed', 'warning-state-changed', 'temperature-sensor-state-changed', 'temperature-sensors-changed', 'thermal-calibration-changed', 'agitator-defaults-changed', 'brew-recovery-state-changed', 'brewing-status-changed', 'brewing-telemetry', 'brewing-status-heartbeat', 'water-filling-state-changed', 'water-filling-heartbeat'] as const;
 
 export class WebSocketController {
   private socket: Socket | null = null;

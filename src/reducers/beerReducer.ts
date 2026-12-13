@@ -1,3 +1,4 @@
+import type {PdfExportState} from '../model/PdfReport';
 import { BeerActions } from '../actions/actions';
 import AllBeerActions = BeerActions.AllBeerActions;
 import {Beer} from "../model/Beer";
@@ -15,6 +16,8 @@ export interface BeerDataReducerState {
     isFetching: boolean,
     isFetchingBeers: boolean,
     isFetchingFinishedBrews: boolean,
+    finishedBrewsPdf?: PdfExportState;
+    shoppingListPdf?: PdfExportState;
     isSubmitSuccessful: boolean | undefined,
     message: string | undefined,
     type: string | undefined,
@@ -318,6 +321,19 @@ const beerDataReducer = (
       };
     case BeerActions.ActionTypes.IMPORT_BEER_FAILED:
       return {...aState, isImportingBeer: false, importError: aAction.payload.message};
+
+    case BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF:
+      return {...aState, finishedBrewsPdf: {pending: true}};
+    case BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF_SUCCESS:
+      return {...aState, finishedBrewsPdf: {pending: false}};
+    case BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF_FAILURE:
+      return {...aState, finishedBrewsPdf: {pending: false, error: aAction.payload.error}};
+    case BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF:
+      return {...aState, shoppingListPdf: {pending: true}};
+    case BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF_SUCCESS:
+      return {...aState, shoppingListPdf: {pending: false}};
+    case BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF_FAILURE:
+      return {...aState, shoppingListPdf: {pending: false, error: aAction.payload.error}};
 
       case BeerActions.ActionTypes.UPDATE_RECIPE_SCALING: {
           const { scalingValues: aValues } = aAction.payload;

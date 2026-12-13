@@ -215,7 +215,7 @@ const productionReducer = (
                     && (source === 'socket' || (source === 'sync' && communication.socketEpoch === incoming.controllerEpoch));
                 if (socketSynchronized) communication = {...communication, phase: 'Synchronized', lastMessageAt: monotonicNow()};
                 if (optimized) streams = {
-                    telemetry: acceptTelemetry(incoming, status.temperature, status.elapsedTime, aState.telemetry),
+                    telemetry: acceptTelemetry(incoming, status.temperature, status.elapsedTime, aState.telemetry, status.forecast),
                     timeAnchor: acceptTimeAnchor(incoming, aState.timeAnchor, status),
                 };
                 if (previous && incoming.controllerEpoch === previous.controllerEpoch
@@ -243,7 +243,7 @@ const productionReducer = (
             const metadata = aState.brewingStatus?.snapshotMetadata;
             if (generation !== aState.communication.generation || !validMetadata(data) || !sameProcess(data, metadata)
                 || data.stateRevision !== metadata?.stateRevision || data.temperature?.target !== aState.brewingStatus?.temperature.target) return aState;
-            const telemetry = acceptTelemetry(data, data.temperature, data.elapsedTime, aState.telemetry);
+            const telemetry = acceptTelemetry(data, data.temperature, data.elapsedTime, aState.telemetry, data.forecast);
             if (telemetry === aState.telemetry) return aState;
             return {...aState, telemetry, communication: {...aState.communication, lastMessageAt: monotonicNow()}};
         }
@@ -378,7 +378,7 @@ const productionReducer = (
                 },
                 realtimeState: aAction.payload.connected
                     ? aState.realtimeState
-                    : {...aState.realtimeState, temperatureSensor: undefined}
+                    : {...aState.realtimeState, temperatureSensor: undefined, temperatureSensorsFresh: false, calibration: undefined}
             };
         }
         case ProductionActions.ActionTypes.HEATING_RUNNING_CHANGED:
@@ -393,6 +393,20 @@ const productionReducer = (
         case ProductionActions.ActionTypes.TEMPERATURE_SENSOR_STATE_CHANGED:
             if (temperatureSensorSnapshotsEqual(aState.realtimeState.temperatureSensor, aAction.payload)) return aState;
             return {...aState, realtimeState: {...aState.realtimeState, temperatureSensor: aAction.payload}};
+        case ProductionActions.ActionTypes.TEMPERATURE_SENSORS_CHANGED: {
+            const previous = aState.realtimeState.temperatureSensors;
+            const next = aAction.payload;
+            if (previous?.epoch === next.epoch && (previous.revision > next.revision
+                || (previous.revision === next.revision && aState.realtimeState.temperatureSensorsFresh))) return aState;
+            return {...aState, realtimeState: {...aState.realtimeState, temperatureSensors: next, temperatureSensorsFresh: true}};
+        }
+        case ProductionActions.ActionTypes.CALIBRATION_CHANGED: {
+            const previous = aState.realtimeState.calibration;
+            const next = aAction.payload;
+            if (previous && next && (previous.id === next.id ? previous.revision >= next.revision
+                : previous.startedAt > next.startedAt)) return aState;
+            return {...aState, realtimeState: {...aState.realtimeState, calibration: next}};
+        }
         case ProductionActions.ActionTypes.AGITATOR_DEFAULTS_CHANGED:
             if (agitatorDefaultsEqual(aState.agitatorDefaults, aAction.payload)) return aState;
             return {...aState, agitatorDefaults: aAction.payload};

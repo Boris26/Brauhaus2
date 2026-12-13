@@ -24,8 +24,18 @@ Recipe scaling requires optional numeric `referenceVolume` (liters) and `referen
 | GET | `config` | Load BeerDataStore configuration for fermentation-action notifications | Includes integer `fermentationActionWarningSeconds >= 0` and integer `fermentationActionReminderIntervalSeconds > 0` |
 | PUT | `config` | Partially update BeerDataStore configuration | Sends only changed configuration fields and returns the canonical configuration; both fermentation notification values remain seconds |
 | POST | `finishedbeer` | Create finished brew | Complete payload without `id`; backend generates the UUID and returns the created `FinishedBrew` |
-| PUT | `finishedbeer` | Update finished brew | Complete `FinishedBrew` including its existing `id`; returns the updated `FinishedBrew` |
-| POST | `finishedbeer/{id}/start-fermentation` | Start fermentation manually | no request body; idempotently returns the canonical updated `FinishedBrew` with `state: FERMENTATION` and server-owned `fermentationStartedAt` |
+| PUT | `finishedbeer` | Update finished brew / change phase | Complete `FinishedBrew` including its existing `id`, optionally plus `phaseParameters`; returns the canonical updated `FinishedBrew` |
+| POST | `finishedbeer/{id}/start-fermentation` | Start fermentation manually | bodyless for the unchanged legacy flow or `{ phaseParameters }` for a customized concrete run; returns the canonical updated `FinishedBrew` with server-owned `fermentationStartedAt` |
+| GET | `finishedbeer/{id}/fermentation-recipe` | Load immutable recipe guidance snapshot | `{ phases: FermentationRecipePhase[] | null }`; `null` means unknown recipe basis |
+| GET | `finishedbeer/{id}/fermentation-plan` | Load batch-specific plan | complete ordered `FermentationPlanEntry[]` |
+| PUT | `finishedbeer/{id}/fermentation-plan` | Replace batch-specific plan | complete unique plan array; returns canonical complete array |
+| GET | `finishedbeer/{id}/fermentation-phases` | Load actual phase runs | ordered `FermentationPhaseHistory[]` including nullable values and temperature changes |
+| POST | `finishedbeer/{id}/fermentation-phases/{phaseId}/temperature-changes` | Change active-run target | `{ targetTemperature }`; returns canonical temperature-change record; closed runs conflict |
+| PATCH | `finishedbeer/{id}/fermentation-phases/{phaseId}/note` | Set/delete run note | `{ note: string | null }`; remains valid for closed runs |
+| GET | `finishedbeer/{id}/fermentation-journal` | Load personal observations | complete journal array |
+| POST | `finishedbeer/{id}/fermentation-journal` | Create observation | `{ observedAt, note, phaseHistoryId? }`; `observedAt` contains an explicit UTC offset |
+| PUT | `finishedbeer/{id}/fermentation-journal/{entryId}` | Replace observation | same write DTO; returns canonical entry |
+| DELETE | `finishedbeer/{id}/fermentation-journal/{entryId}` | Delete observation | no body |
 | DELETE | `finishedbeer/{id}` | Delete finished brew | no body |
 | GET | `hops` | Load hops | `Hops[]` |
 | POST | `hop` | Create hop | `Hops` |
@@ -169,7 +179,15 @@ Temperatures are Celsius, Plato values are degrees Plato, timestamps are ISO-860
 
 ## Finished-brew lifecycle and recipe-action additions
 
-Finished-beer state values are `WAITING_FOR_FERMENTATION`, `FERMENTATION`, `MATURATION`, and `FINISHED`. Production completion creates `WAITING_FOR_FERMENTATION`; an explicitly confirmed `POST finishedbeer/{id}/start-fermentation` performs the idempotent `WAITING_FOR_FERMENTATION -> FERMENTATION` transition. The request has no body, and the UI replaces the list item with the canonical response instead of creating `fermentationStartedAt`. Existing transitions remain `FERMENTATION -> MATURATION | FINISHED` and `MATURATION -> FINISHED`; BeerDataStore is authoritative and may reject stale/invalid writes with HTTP 409 and code `INVALID_FINISHED_BEER_TRANSITION`. Unknown historic state strings are rendered defensively and are not offered as transitions.
+Finished-beer state values are `WAITING_FOR_FERMENTATION`, `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, `MATURATION`, and `FINISHED`. Bodyless `POST finishedbeer/{id}/start-fermentation` is reserved for the initial start. Subsequent manual phase changes use the existing complete `PUT finishedbeer` DTO and adopt its canonical response; all four fermentation phases can be revisited or skipped and `FINISHED` is terminal. BeerDataStore may reject stale/invalid writes with HTTP 409 and `INVALID_FINISHED_BEER_TRANSITION`. Unknown state strings are displayed defensively.
+
+The BeerDataStore contract pinned at commit `174c856673cfd9114a76b291be55f207c730c0ba` extends phase history with nullable `targetTemperature`, `plannedDurationDays`, `note`, `actualDurationSeconds`, and chronological `temperatureChanges`. Running duration is a read-only UI projection from `startedAt`; completed duration uses backend `actualDurationSeconds`. Null is never zero. The UI now fetches this history for phase details and refreshes it after a successful lifecycle change. Deployment of this exact backend commit behind `/api/database` is **Needs verification**.
+
+Recipe `fermentationMaturation` additively accepts `diacetylRestTemperature`, `diacetylRestDurationDays`, `coldCrashTemperature`, and `coldCrashDurationDays`. A duration requires its phase temperature. On recipe update, omitted optional fields preserve existing phase guidance; the explicit backend removal form is the phase temperature set to `null` without its duration. Existing recipes without these fields remain valid.
+
+`PhaseParameters` contains independently optional `targetTemperature`, `plannedDurationDays`, and `note`. Omission inherits an existing batch plan value; explicit `null` records an unknown/empty value. Plan entries require a non-null target temperature. `PUT fermentation-plan` replaces the complete array and its response is authoritative. A plan write never changes lifecycle state, phase history, measurements, sensor control, or the source recipe.
+
+Journal write timestamps must contain an explicit UTC offset. Response timestamps are canonical UTC instants. Journal editing and deletion remain allowed after `FINISHED`. Errors use the normal 400/404 envelopes; lifecycle races and closed-run target changes can return HTTP 409 and are shown without optimistic state changes.
 
 Dry-hop and fermentation-phase additional-ingredient DTOs use one Recipe Action Contract: `actionId`, `triggerType`, `triggerValue`, `triggerUnit`, `contactTime`, and `contactTimeUnit`. Trigger types are `TIME_OFFSET | PLATO_THRESHOLD | MANUAL`; units are `MINUTES | HOURS | DAYS | PLATO`, while contact time accepts only the three time units. `PLATO_THRESHOLD` always uses `PLATO`, and `MANUAL` has no value/unit. `Hop.additionTime/timeUnit` is used only by brew-day hop usages; `DRY_HOP` uses Recipe Action fields exclusively. BRAUHAUS v2 is a hard cut: the UI has no mapper, migration, fallback, or local-storage compatibility for older recipe-action fields.
 
@@ -182,6 +200,10 @@ Runtime actions retain the API field `actionId` (never silently renamed to `id`)
 ## UI ↔ FermentationSensorGateway WebSocket
 
 BeerDataStore `GET fermentation/devices` and the response from `POST fermentation/devices/{deviceUid}/assignment` expose the current assignment under the wire field `assignment` (an assignment object or `null`). Brauhaus2 maps this field to the unchanged internal `FermentationDevice.activeAssignment` property.
+
+`GET fermentation/devices` may return the optional nullable `firmwareVersion: string | null` per device. The UI displays the assigned device's value and renders missing or null values as `Unbekannt`. Deployment of this additive field is **Needs verification** with BeerDataStore.
+
+On-demand temperature uses bodyless `POST fermentation/beers/{encodedBeerId}/temperature-request`. Devices advertise support in `capabilities: string[]` via `temperature_request`. The response contains `requestId`, `supported`, `status: COMPLETED`, and the persisted common measurement, whose backend representation uses numeric `id`, `beerId`, and temperatures in °C. The UI normalizes IDs and `beerId` through the common measurement mapper and rejects a missing, invalid, or wrong-beer result. BeerDataStore OpenAPI currently declares `measurement` as an optional nullable unconstrained object rather than referencing `FermentationMeasurement`; its implementation sends the canonical measurement. Deployment and contract correction are **Needs verification**.
 
 The fermentation measurement UI keeps `deviceUid` as the internal identity for status lookup, assignment, unassignment, and alias updates, but does not display it as user-facing sensor information. The sensor-owned `deviceName` remains read-only. The optional nullable `displayName` is changed only through `PATCH fermentation/devices/{encodedDeviceUid}` with `{displayName}`, and the UI reloads canonical BeerDataStore data after success. It must never call `POST fermentation/devices/register` to rename a device. Deployment of the PATCH route, response, and exact error contract is **Needs verification** with BeerDataStore.
 
@@ -227,3 +249,15 @@ remain **Needs verification**.
 `victoriaLogs`, `postgresql`; each `{webUiUrl: string | null}`. PUT sends all three;
 empty inputs become null. Backend-confirmed values replace the draft, errors retain
 input. No localStorage. See `../SYSTEM_SERVICES.md`.
+
+## PDF-Downloads
+
+`GET reports/shopping-list/{beer_id}/pdf` übergibt optional `volume` in Litern und `efficiency` in Prozent als Paar. `GET reports/finished-brews/pdf` akzeptiert das optionale Startjahr `year` und den Aktivfilter `active=all|active|inactive`. Beide Routen liegen unter `DatabaseURL` und liefern Attachments als `application/pdf`. [Migration und Messwerte](server-pdf-migration.md)
+
+### Aktueller Vorwarnzustand von Gärungsaktionen
+
+`GET fermentation/beers/{finishedBeerId}/recipe-actions` liefert
+`warningActive: boolean` pro Runtime-Aktion. Für ältere Backends darf das Feld
+fehlen. Der Gateway invalidiert diese Liste per `FERMENTATION_DATA_CHANGED` mit
+`beerId` und `change: "RECIPE_ACTIONS"`, wenn sich die Warnmenge ändert.
+REST bleibt maßgeblich. Siehe [Vorwarnzustand](fermentation-data-loading.md#vorwarnzustand-von-gärungsaktionen).

@@ -30,14 +30,20 @@ describe('FermentationGatewayWebSocketController', () => {
   it('parses fermentation data invalidations and validates their contract', () => {
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'STATE'}))).toEqual({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'STATE'});
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'MEASUREMENT'}))).toEqual({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'MEASUREMENT'});
+    const actions = {type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'RECIPE_ACTIONS'};
+    expect(parseFermentationGatewayMessage(JSON.stringify(actions))).toEqual(actions);
+    expect(parseFermentationGatewayMessage(JSON.stringify({...actions, beerId: ''}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: '', change: 'STATE'}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew-a', change: 'UNKNOWN'}))).toBeUndefined();
   });
 
   it('parses persisted measurement and bubble payloads for incremental updates', () => {
-    const measurement = {type: 'FERMENTATION_MEASUREMENT_RECORDED', beerId: 'brew-a', measurement: {id: 'm1', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR'}};
+    const measurement = {type: 'FERMENTATION_MEASUREMENT_RECORDED', beerId: 'brew-a', measurement: {id: 'm1', finishedBeerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR'}};
     const activity = {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED', beerId: 'brew-a', activity: {deviceId: 'sensor-a', sequence: 4, bubbleCount: 1, windowSeconds: 60, windowEndedAt: '2026-09-17T10:00:00Z'}};
     expect(parseFermentationGatewayMessage(JSON.stringify(measurement))).toEqual(measurement);
+    const created = {...measurement, type: 'FERMENTATION_MEASUREMENT_CREATED', measurement: {...measurement.measurement, id: 42, beerId: 'brew-a'}};
+    expect(parseFermentationGatewayMessage(JSON.stringify(created))).toEqual(created);
+    expect(parseFermentationGatewayMessage(JSON.stringify({...measurement, measurement: {...measurement.measurement, finishedBeerId: 'other'}}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify(activity))).toEqual(activity);
   });
 

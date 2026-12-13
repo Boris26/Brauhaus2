@@ -10,12 +10,12 @@ const records = {
 };
 const renderDialog = (kind: IngredientKind, overrides = {}) => {
     const onSave = jest.fn(); const onCancel = jest.fn();
-    render(<IngredientEditDialog kind={kind} value={records[kind]} open loading={false} onSave={onSave} onCancel={onCancel} {...overrides}/>);
-    return {onSave, onCancel};
+    const {unmount} = render(<IngredientEditDialog kind={kind} value={records[kind]} open loading={false} onSave={onSave} onCancel={onCancel} {...overrides}/>);
+    return {onSave, onCancel, unmount};
 };
 
 describe("IngredientEditDialog", () => {
-    it.each([["malt", "EBC", "3"], ["hop", "Typ", "Aromahopfen"], ["hop", "Alpha %", "0"], ["yeast", "EVG %", "75"], ["yeast", "Temperatur °C", "18"], ["yeast", "Typ", "Obergärig"], ["additional", "Beschreibung", "Samen"]] as const)("prefills %s %s", (kind, label, expected) => {
+    it.each([["malt", "EBC", 3], ["hop", "Typ", "Aromahopfen"], ["hop", "Alpha %", 0], ["yeast", "EVG %", 75], ["yeast", "Temperatur °C", 18], ["yeast", "Typ", "Obergärig"], ["additional", "Beschreibung", "Samen"]] as const)("prefills %s %s", (kind, label, expected) => {
         renderDialog(kind); expect(screen.getByLabelText(label)).toHaveValue(expected);
     });
     it("keeps the master id and submits numeric values", () => {
@@ -23,6 +23,13 @@ describe("IngredientEditDialog", () => {
         fireEvent.change(screen.getByLabelText("Alpha %"), {target: {value: "3.2"}});
         fireEvent.click(screen.getByText("Speichern"));
         expect(onSave).toHaveBeenCalledWith(expect.objectContaining({id: 17, alpha: 3.2, type: "Aromahopfen"}));
+    });
+    it("keeps unchanged archived measurements and missing type when editing the name", () => {
+        const {onSave} = renderDialog("hop", {value: {...records.hop, alpha: "6,5 %", type: null}});
+        expect(screen.getByLabelText("Alpha %")).toHaveValue("6,5 %");
+        fireEvent.change(screen.getByLabelText("Name"), {target: {value: "Styrian Golding Bio"}});
+        fireEvent.click(screen.getByText("Speichern"));
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({alpha: "6,5 %", type: null}));
     });
     it("blocks blank names and invalid numeric values", () => {
         const {onSave} = renderDialog("malt");
@@ -32,12 +39,15 @@ describe("IngredientEditDialog", () => {
         expect(onSave).not.toHaveBeenCalled(); expect(screen.getByText("Name ist erforderlich.")).toBeInTheDocument();
     });
     it("does not save on cancel and disables actions while loading", () => {
-        const {onSave, onCancel} = renderDialog("additional");
-        fireEvent.change(screen.getByLabelText("Name"), {target: {value: "Neu"}}); fireEvent.click(screen.getByText("Abbrechen"));
-        expect(onCancel).toHaveBeenCalled(); expect(onSave).not.toHaveBeenCalled();
+        const {onSave, onCancel, unmount} = renderDialog("additional");
+        fireEvent.change(screen.getByLabelText("Name"), {target: {value: "Neu"}});
+        fireEvent.click(screen.getByRole("button", {name: "Abbrechen"}));
+        expect(onCancel).toHaveBeenCalled();
+        expect(onSave).not.toHaveBeenCalled();
+        unmount();
         renderDialog("additional", {loading: true});
-        expect(screen.getAllByText("Abbrechen").at(-1)).toBeDisabled();
-        expect(screen.getAllByText("Speichern").at(-1)?.closest("button")).toBeDisabled();
+        expect(screen.getByRole("button", {name: "Abbrechen"})).toBeDisabled();
+        expect(screen.getByRole("button", {name: "Speichern"})).toBeDisabled();
     });
     it("shows a friendly backend conflict and preserves values", () => {
         renderDialog("hop", {backendError: "Eine Zutat mit diesem Namen existiert bereits."});

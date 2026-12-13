@@ -154,3 +154,13 @@
     .mash-step-card.compact-row-card .mash-step-fields, .mash-step-card.compact-row-card .mash-step-fields--decoction { grid-template-columns: 1fr; }
     .mash-step-card.compact-row-card .mash-step-number { align-self: start; margin-top: 5px; }
 }
+.fermentation-guidance-form { display:grid; gap:var(--spacing-md); }
+.fermentation-guidance-form__intro { margin:0; color:var(--text-secondary); }
+.fermentation-guidance-form__phase { display:grid; gap:var(--spacing-md); padding:var(--spacing-lg); background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--border-radius-medium); }
+.fermentation-guidance-form__phase.is-enabled { border-color:var(--accent-border); }
+.fermentation-guidance-form__phase h3 { margin:0; font-size:var(--font-size-body); }
+.fermentation-guidance-form__fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--spacing-md); }
+.fermentation-guidance-form__fields label { display:grid; gap:var(--spacing-xs); color:var(--text-secondary); font-weight:600; }
+.fermentation-guidance-form__toggle { display:flex; align-items:center; gap:var(--spacing-sm); color:var(--text-primary); font-weight:700; cursor:pointer; }
+.fermentation-guidance-form__toggle input { width:20px; height:20px; accent-color:var(--accent); }
+@media (max-width:640px) { .fermentation-guidance-form__fields { grid-template-columns:1fr; } }

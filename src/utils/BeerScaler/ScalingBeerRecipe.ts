@@ -129,7 +129,7 @@ export class BeerRecipeScaler {
         // ---------------------------
         const scaledMalts: Malt[] = aBeer.malts.map(m => ({
             ...m,
-            quantity: Number((m.quantity * volumeFactor * efficiencyFactor).toFixed(2))
+            quantity: m.quantity * volumeFactor * efficiencyFactor
         }));
 
         // ---------------------------
@@ -137,7 +137,7 @@ export class BeerRecipeScaler {
         // ---------------------------
         const scaledHops: Hop[] = aBeer.wortBoiling.hops.map(h => ({
             ...h,
-            quantity: Number((h.quantity * volumeFactor).toFixed(2))
+            quantity: h.quantity * volumeFactor
         }));
 
         // ---------------------------
@@ -147,13 +147,13 @@ export class BeerRecipeScaler {
             aBeer.fermentationMaturation.yeast.map(y => ({
                 ...y,
                 quantity: y.quantity != null
-                    ? Number((y.quantity * volumeFactor).toFixed(2))
+                    ? y.quantity * volumeFactor
                     : 0
             }));
 
         const scaledAdditionalIngredients = aBeer.additionalIngredients?.map(ingredient => ({
             ...ingredient,
-            quantity: Number((ingredient.quantity * volumeFactor).toFixed(2))
+            quantity: ingredient.quantity * volumeFactor
         }));
 
         // ---------------------------

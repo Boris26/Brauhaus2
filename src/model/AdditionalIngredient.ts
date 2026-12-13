@@ -1,7 +1,7 @@
 export interface AdditionalIngredient {
     id: string;
     name: string;
-    description?: string;
+    description?: string | null;
 }
 
 export interface AdditionalIngredientCreatePayload {
@@ -11,5 +11,5 @@ export interface AdditionalIngredientCreatePayload {
 
 
 export type AdditionalIngredientMasterData = Required<Pick<AdditionalIngredient, "name">> & {
-    description: string;
+    description: string | null;
 };

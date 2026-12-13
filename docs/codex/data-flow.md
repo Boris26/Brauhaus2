@@ -36,6 +36,12 @@ BeerDatabase 2.x returns `RecipeImportResult`, including `replayed`; a replay is
 
 Needs verification: backend ordering of `GET beers`, because the UI treats the last item as default selection.
 
+## Ingredient master-data lists
+
+`IngredientsFormPage` loads `malts`, `hops`, `yeasts`, and `additionalingredients` on mount. The list epics pass every record with a valid ID to Redux in API order. The connected page maps each complete list to table rows. A successful create triggers a fresh GET for that category. Only the latest GET can update the list, so an older response cannot overwrite the refreshed list after a create.
+
+The ingredient page sits directly in the height-bounded app shell and uses the existing `PageLayout` for page scrolling. Each ingredient category can be opened and closed independently; malt is initially open. Each table has its own viewport-bounded, keyboard-focusable scroll area with vertical and horizontal scrolling. All rows remain in the DOM, including those beyond the visible portion of a long list.
+
 ## Production start flow
 
 - Production view reads `beerDataReducer.beerToBrew` as `selectedBeer`.
@@ -138,11 +144,25 @@ At production completion, `Production` uses the selected, already scaled `Beer` 
 
 On the fermentation detail page, a confirmed manual start dispatches `START_FERMENTATION`. The beer epic serializes commands per finished-beer ID and calls bodyless `POST finishedbeer/{id}/start-fermentation`. `START_FERMENTATION_SUCCESS` replaces that exact Redux list item with the canonical backend response, including its backend-owned `fermentationStartedAt`; failure only clears the pending flag and uses the existing lifecycle error dialog, leaving the prior lifecycle record unchanged.
 
+The phase dropdown and phase detail dialog dispatch the existing full-record `PUT finishedbeer` update; the reducer adopts only the canonical response, while failure retains the old status. On a successful change across the active-fermentation boundary, the UI refreshes `GET fermentation/devices` and the affected cached brew's `recipe-actions` because backend due projections depend on state. Measurements, charts, and socket connections are not reloaded. Sensor assignment is preserved between the three active phases, closed by BeerDataStore on maturation or finish, and never automatically restored by the UI.
+
 Finished-beer detail/dashboard → Redux action → fermentation epic → `FermentationRepository` → BeerDataStore. A load combines recipe actions and the unified measurement history from their per-finished-beer routes with the device read. Beer temperature, ambient temperature, and Plato flow exclusively from `/measurements` into one Redux history; the UI does not merge temperatures from `/sensor-measurements`. The redundant sensor-measurement route is not loaded; sensor-specific blubb/pressure data uses `/bubble-activity`. A successful manual measurement appends the canonical POST response, while assignment commands reload backend truth. Action completion instead places the canonical `FermentationAction` returned by the existing completion endpoint directly into the loaded aggregate, so the UI does not wait for another read. Reducers never optimistically claim domain success. Sensor hardware communicates with BeerDataStore, never Brauhaus2.
 
 Before the dedicated action read completes, the detail presentation can use the embedded `FinishedBrew.fermentationActions` batch snapshot. Once `GET fermentation/beers/{finishedBeerId}/recipe-actions` has loaded, that canonical runtime result wins, including an explicitly empty array and action completion updates.
 
 Both the compact finished-beer detail and each existing finished-brew table row link to `/finished-brews/{encodedFinishedBeerId}/measurements`. The route resolves the existing `FinishedBrew.id`, restores the finished-brew list only for direct entry, and reuses `FinishedBrewDetails` in measurement mode. That shared component remains the single owner of the fermentation aggregate load, so opening the analysis view does not introduce a second measurement-loading path or endpoint. Current values are selected independently from the unified measurement history; completed action markers use only backend `completedAt` timestamps.
+
+## Individual fermentation guidance and journal
+
+On dashboard entry, one keyed guidance action starts four independent reads for recipe snapshot, plan, actual phase history, and journal. Each request resolves into `loaded` or `error`; one missing endpoint does not erase the other successful resources. RxJS `switchMap` cancels adoption of an older read for the same finished-beer ID, while reducer keys prevent a delayed response for another selected brew from replacing the visible brew's state.
+
+Plan editing sends the complete displayed array through one exhaust-mapped PUT. The reducer does not update optimistically and replaces its plan only with the canonical response. “Nur einplanen” uses only this path. “Hinzufügen und starten” uses only the lifecycle command with `phaseParameters`; it does not claim that a plan write and a lifecycle write are atomic.
+
+The phase detail footer offers “Starten” for an eligible phase and “Erneut starten” for a phase with a closed run. The new run's temperature, duration in days and comment use the same editor and validation as the dropdown and are prefilled from the individual plan. Starting sends only the lifecycle command with `phaseParameters`. The detail dialog keeps the draft on failure and closes when the canonical brew response confirms the target phase.
+
+Successful lifecycle PUT/start responses update the canonical finished brew and request only current phase history when that guidance resource is cached. Existing measurement histories, journal entries, device lists, charts, and sockets remain untouched unless the pre-existing active-boundary rules require device/action refreshes. Target-temperature and phase-note writes patch only the selected run from the canonical response. Journal create/update/delete patch only the keyed journal and sort observations newest first.
+
+Journal dialogs convert the selected local date and time to ISO-8601 with the browser's explicit current offset. They never derive phase changes. Recipe, plan, actual run, and journal values are rendered as separate facts; null durations/temperatures remain unknown and are never coerced to zero.
 
 ## Fermentation gateway live status
 
@@ -156,11 +176,17 @@ Both the compact finished-beer detail and each existing finished-brew table row 
 
 The FinishedBeer measurement view obtains the registered device list through BeerDataStore `GET fermentation/devices`. The BeerDataStore wire field `assignment` is mapped to the UI model's `activeAssignment`; `assignment: null` becomes `activeAssignment: null`. A device's mapped `activeAssignment.beerId` is the canonical assignment truth: only a device whose active assignment points to the open `FinishedBrew.id` is shown as assigned, and only devices without an active assignment are offered as free. The independent gateway entry in `fermentationReducer.sensorsByDeviceUid` supplements that device solely with online/runtime state (and a fallback display name); its optional `beerId` is never assignment truth.
 
+The optional nullable device `firmwareVersion` is mapped from the same response and shown in the assigned sensor details. Existing device-list refreshes replace the cached device data, including firmware versions, without extra requests or timers.
+
+The Version page independently loads `GET fermentation/devices` once when opened and displays the firmware of each registered device, including unassigned devices. Missing or null firmware is shown as unknown; empty lists and request failures have separate states. It adds no polling.
+
 Manual assignment flows from UI → Redux → fermentation epic → `POST fermentation/devices/{encodedDeviceUid}/assignment` with exactly `{ beerId: finishedBeerId }`. Manual separation first uses the shared confirmation dialog, then flows through Redux and its epic to `DELETE fermentation/devices/{encodedDeviceUid}/assignment`; BeerDataStore ends the assignment and coordinates the gateway stop. Both successful commands trigger a fresh aggregate load, including the BeerDataStore device list, rather than creating optimistic assignment state. Separating a sensor does not delete measurements, device data, or assignment history.
 
 ## Incremental fermentation updates
 
 The detail mount owns one initial aggregate load. Persisted measurement and bubble-window socket payloads are appended to the existing Redux arrays with stable deduplication; legacy invalidations do not cause aggregate or history reloads. A reconnect requests only `/measurements?afterId=<last-known-id>`. Manual measurement POST responses follow the same append path. See `fermentation-data-loading.md` for the request-by-request analysis and cross-repository prerequisites.
+
+On-demand temperature requests use the assigned capable device and a current registered gateway status; they do not depend on the sensor's measurement runtime state. One request per sensor is active at a time, and success appends the canonical measurement through the same ID-deduplicating reducer path as live data. The UI accepts both `FERMENTATION_MEASUREMENT_RECORDED` and the inspected gateway's `FERMENTATION_MEASUREMENT_CREATED`; no page reload, new polling, or lifecycle command is involved. Failures are displayed inline and a subsequent manual attempt is allowed.
 
 
 ## Coordinated process realtime migration

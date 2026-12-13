@@ -37,7 +37,10 @@ describe('fermentation domain helpers', () => {
     expect(actionTypeLabel('dry_hop')).toBe('Hopfen');
     expect(actionTypeLabel('ADDITIONAL_INGREDIENT')).toBe('Zutat');
     expect(actionAmountLabel(50, 'GRAMS')).toBe('50 g');
+    expect(actionAmountLabel(3011.55, 'GRAMS')).toBe('3.012 g');
     expect(actionAmountLabel(1, 'PIECES')).toBe('1 Stück');
+    expect(actionAmountLabel(12.345, 'ML')).toBe('12,345 ml');
+    expect(actionAmountLabel(12.345, 'g/l')).toBe('12,345 g/l');
     expect(contactTimeLabel({contactTime: 48, contactTimeUnit: 'HOURS'} as any)).toBe('2 Tage');
   });
   it('handles missing Plato, online state and approximate metrics', () => {

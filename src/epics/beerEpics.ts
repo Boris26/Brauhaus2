@@ -1,3 +1,5 @@
+import {PdfReportRepository} from '../repositorys/PdfReportRepository';
+import {downloadPdf} from '../utils/downloadPdf';
 import { ofType } from 'redux-observable';
 import {of, from} from 'rxjs';
 import { catchError, concatMap, exhaustMap, groupBy, map, mergeMap, switchMap } from 'rxjs/operators';
@@ -6,12 +8,12 @@ import { BeerRepository } from '../repositorys/BeerRepository';
 import {Beer} from "../model/Beer";
 import { extractBeerErrorMessage, resolveSubmittedBeer } from "../utils/beerSubmission";
 import {FinishedBrew} from "../model/FinishedBrew";
-import { FinishedBrewListPdfStrategy } from '../utils/pdf/finishedBrewStrategy';
-import {PdfGenerator} from "../utils/pdf/PdfGenerator";
-import { BeerPdfStrategy } from '../utils/pdf/shoppingListPdfStrategy';
 import {FinishedBeerRepository} from "../repositorys/FinishedBeerRepository";
 import {getRecipeImportErrorMessage} from '../utils/recipeImport';
 import {lifecycleErrorMessage} from '../utils/brewLifecycle';
+import {eBrewState, isActiveFermentation} from '../enums/eBrewState';
+import {FermentationActions} from '../actions/fermentation.actions';
+import {RootState} from '../reducers/rootReducer';
 
 /**
  * Epic to handle the GET_BEERS action.
@@ -95,33 +97,54 @@ export const deleteFinishedBeerEpic = (action$: any) =>
     ))
   );
 
-export const updateFinishedBeerEpic = (action$: any) =>
+export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}) =>
   action$.pipe(
     ofType(BeerActions.ActionTypes.UPDATE_ACTIVE_BEER),
     groupBy((action: any) => action.payload.beer.id),
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
-      exhaustMap((action: any) =>
-        from(FinishedBeerRepository.updateFinishedBeer(action.payload.beer)).pipe(
-          map((beer) => BeerActions.updateFinishedBrewSuccess({...action.payload.beer, ...beer}, action.payload.beer.id)),
+      exhaustMap((action: any) => {
+        const previous = state$?.value.beerDataReducer.finishedBrews?.find(brew => brew.id === action.payload.beer.id);
+        const updateRequest = action.payload.phaseParameters === undefined
+          ? FinishedBeerRepository.updateFinishedBeer(action.payload.beer)
+          : FinishedBeerRepository.updateFinishedBeer(action.payload.beer, action.payload.phaseParameters);
+        return from(updateRequest).pipe(
+          mergeMap((beer) => {
+            if (!beer || beer.id !== action.payload.beer.id || !Object.values(eBrewState).includes(beer.state)) {
+              throw new Error('Die Update-Antwort enthält keinen gültigen Sudstatus.');
+            }
+            const success = BeerActions.updateFinishedBrewSuccess(beer, action.payload.beer.id);
+            const needsDeviceRefresh = previous && beer.id === previous.id
+              && isActiveFermentation(previous.state) !== isActiveFermentation(beer.state)
+              && Object.keys(state$?.value.fermentationReducer?.byBrewId ?? {}).length > 0;
+            const refreshActions = needsDeviceRefresh && state$?.value.fermentationReducer?.byBrewId[previous.id];
+            const refreshPhaseHistory = Boolean(state$?.value.fermentationReducer?.guidanceByBrewId?.[beer.id]);
+            return of(success, ...(needsDeviceRefresh ? [FermentationActions.refreshDevices()] : []),
+              ...(refreshActions ? [FermentationActions.refreshActions(previous.id)] : []),
+              ...(refreshPhaseHistory ? [FermentationActions.refreshPhases(beer.id)] : []));
+          }),
           catchError((aError: Error) => from([
               BeerActions.updateFinishedBrewFailure(action.payload.beer.id, lifecycleErrorMessage(aError)),
               ApplicationActions.openErrorDialog(true, "Statuswechsel nicht möglich", lifecycleErrorMessage(aError))
           ]))
-        )
-      )
+        );
+      })
     ))
   )
 ;
 
-export const startFermentationEpic = (action$: any) =>
+export const startFermentationEpic = (action$: any, state$?: {value: RootState}) =>
   action$.pipe(
     ofType(BeerActions.ActionTypes.START_FERMENTATION),
     groupBy((action: any) => action.payload.finishedBrewId),
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
       exhaustMap((action: any) => {
         const requestedId = action.payload.finishedBrewId;
-        return from(FinishedBeerRepository.startFermentation(requestedId)).pipe(
-          map((beer) => BeerActions.startFermentationSuccess(beer, requestedId)),
+        const startRequest = action.payload.phaseParameters === undefined
+          ? FinishedBeerRepository.startFermentation(requestedId)
+          : FinishedBeerRepository.startFermentation(requestedId, action.payload.phaseParameters);
+        return from(startRequest).pipe(
+          mergeMap((beer) => of(BeerActions.startFermentationSuccess(beer, requestedId),
+            ...(state$?.value.fermentationReducer?.guidanceByBrewId?.[requestedId] ? [FermentationActions.refreshPhases(requestedId)] : []))),
           catchError((aError: Error) => from([
             BeerActions.startFermentationFailure(requestedId, lifecycleErrorMessage(aError)),
             ApplicationActions.openErrorDialog(true, "Gärung konnte nicht gestartet werden", lifecycleErrorMessage(aError))
@@ -165,31 +188,36 @@ export const sendNewFinishedBeerEpic = (action$: any) =>
         )
     );
 
+const pdfErrorMessage = (error: unknown) =>
+    error instanceof Error ? error.message : 'Das PDF konnte nicht heruntergeladen werden.';
+
 export const generateFinishedBrewsPdfEpic = (action$: any) =>
-  action$.pipe(
-    ofType(BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF),
-    mergeMap((action: any) => {
-      const pdfGenerator = new PdfGenerator(new FinishedBrewListPdfStrategy());
-      return from(pdfGenerator.generatePdf(action.payload.finishedBrews, 'Fertig Gebraute'))
-        .pipe(
-          map(() => BeerActions.generateFinishedBrewsPdfSuccess()),
-          catchError((error) => of(BeerActions.generateFinishedBrewsPdfFailure(error)))
-        );
-    })
-  );
+    action$.pipe(
+        ofType(BeerActions.ActionTypes.GENERATE_FINISHED_BREWS_PDF),
+        exhaustMap((action: BeerActions.GenerateFinishedBrewsPdf) =>
+            from(PdfReportRepository.finishedBrews(action.payload)).pipe(
+                map(({blob, filename}) => {
+                    downloadPdf(blob, filename);
+                    return BeerActions.generateFinishedBrewsPdfSuccess();
+                }),
+                catchError(error => of(BeerActions.generateFinishedBrewsPdfFailure(pdfErrorMessage(error))))
+            )
+        )
+    );
 
 export const generateShoppingListPdfEpic = (action$: any) =>
-  action$.pipe(
-    ofType(BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF),
-    mergeMap((action: any) => {
-      const pdfGenerator = new PdfGenerator(new BeerPdfStrategy());
-      return from(pdfGenerator.generatePdf(action.payload.beer, action.payload.beer.name))
-        .pipe(
-          map(() => BeerActions.generateShoppingListPdfSuccess()),
-          catchError((error) => of(BeerActions.generateShoppingListPdfFailure(error)))
-        );
-    })
-  );
+    action$.pipe(
+        ofType(BeerActions.ActionTypes.GENERATE_SHOPPING_LIST_PDF),
+        exhaustMap((action: BeerActions.GenerateShoppingListPdf) =>
+            from(PdfReportRepository.shoppingList(action.payload)).pipe(
+                map(({blob, filename}) => {
+                    downloadPdf(blob, filename);
+                    return BeerActions.generateShoppingListPdfSuccess();
+                }),
+                catchError(error => of(BeerActions.generateShoppingListPdfFailure(pdfErrorMessage(error))))
+            )
+        )
+    );
 
 export const importBeerEpic = (aAction$: any) =>
     aAction$.pipe(

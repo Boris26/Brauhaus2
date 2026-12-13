@@ -2,7 +2,7 @@
 
 ## Repository role
 
-This repository is a Create React App TypeScript UI named `test1`. It presents beer recipes, ingredient/database maintenance, finished brews, brewing calculations, settings, and production/control screens for a Brauhaus brewing setup. The UI talks to Caddy-routed relative API paths on the current origin: `/api/database` for the database/backend service, `/api/controller` for the brewing-control service, and `/api/audio` for controller sound tests. In local CRA development, `src/setupProxy.js` forwards every method below `/api/*` to the Caddy HTTPS origin, without a path rewrite, for development only. Caddy must provide the matching downstream route; otherwise its upstream response (for example HTTP 405) is returned unchanged to the browser.
+This repository is a Create React App TypeScript UI named `test1`. It presents beer recipes, ingredient/database maintenance, finished brews, brewing calculations, settings, and production/control screens for a Brauhaus brewing setup. The UI uses same-origin relative paths: `/api/database` for the database/backend service, `/api/controller` for brewing control, `/api/audio` for sound tests, and `/api/fermentation/ui` for the fermentation gateway. `npm start` proxies only `/api/database` to BeerDataStore at `http://127.0.0.1:5000`, stripping the prefix to match its root-mounted routes; controller, audio, system, fermentation-gateway, and Socket.IO routes are rejected. `npm run start:prod` explicitly enables the production API and WebSocket proxy with TLS verification.
 
 ## Entry points and shell
 
@@ -11,10 +11,11 @@ This repository is a Create React App TypeScript UI named `test1`. It presents b
 - `src/containers/App.tsx` switches between a mobile-only UI and the desktop UI based on `window.innerWidth < 768`. There is no React Router in the code inspected; navigation is Redux view-state driven, with lightweight browser path synchronization in `src/utils/viewRoutes.ts` for direct links such as `/dashboard`.
 - `App` owns the global `HEATER_STUCK_ON` safety dialog above both desktop and mobile content. It opens from the app-lifetime `alarm-state-changed` snapshot. Because the controller alarm is latched, an already received active alarm stays visible through a temporary Socket.IO disconnect until a later controller snapshot explicitly clears it; current temperature/heater details are shown only while the realtime connection is live. Reset uses only `POST /api/controller/Safety/Heater/Reset`. The dialog is non-dismissible and does not disappear merely because that HTTP request succeeded. Production suppresses its legacy local safety modal while rendered below this app-shell owner. Regular `EQUIPMENT_ALARM` handling remains local to Production.
 - Desktop shell renders the global safety layer plus `Header` and `containers/index.tsx`. Mobile shell renders the same global safety layer plus `MobileProductionView` directly.
+- Desktop and mobile views own their loading and render-error feedback through `LazyView`. A view retry preserves the Redux store and the global dialogs. See [view loading and bundle measurements](view-loading-and-bundles.md) for the failure analysis and deployment compatibility.
 
 ## Navigation/routing model
 
-The app does not use URL routes. Navigation is an enum in `src/enums/eViews.ts` and the active view is stored at `applicationReducer.view`:
+The app maps URL paths to the existing Redux views without a routing library. Navigation is an enum in `src/enums/eViews.ts` and the active view is stored at `applicationReducer.view`:
 
 - `DASHBOARD`: compact overview for recipes, finished brews, ingredient usage, history, and current production status.
 - `MAIN`: recipe table and details.
@@ -26,7 +27,7 @@ The app does not use URL routes. Navigation is an enum in `src/enums/eViews.ts` 
 - `INGREDIENTS`: ingredient maintenance.
 - `SETTINGS`: application and controller settings.
 
-The header icon bar dispatches `ApplicationActions.setViewState(...)` to select views.
+The header icon bar dispatches `ApplicationActions.setViewState(...)` to select views. The Settings view also resolves subsection paths and follows browser history using the same view-state model. See [Settings layout, routes and verification](settings-layout.md).
 
 ## React architecture
 
@@ -38,7 +39,7 @@ The repository is mostly class-component React with Redux `connect(...)`. Functi
 - `src/containers/Mobile/`: mobile status, active finished brew, calculations.
 - `src/components/`: reusable controls, modal, gauge, flame, water visual.
 - The desktop header's explicitly confirmed shutdown action uses `SystemRepository` to send one `POST /api/system/shutdown`. It blocks duplicate requests and leaves the UI in a terminal state after HTTP success.
-- `src/utils/`: calculations, recipe mapping, status normalization/selectors, PDF, and data collection.
+- `src/utils/`: calculations, recipe mapping, status normalization/selectors, file downloads, and data collection.
 
 ## State management
 
@@ -86,12 +87,13 @@ See `interfaces.md` and `docs/frontend-api-usage.md` for endpoint details.
 
 Scripts from `package.json`:
 
-- `npm start`: version wrapper around the CRA dev server; CRA loads `src/setupProxy.js` for local `/api` proxying.
+- `npm start`: version wrapper around the CRA dev server in local-database-only proxy mode.
+- `npm run start:prod`: explicitly selects the production API and WebSocket proxy mode.
 - `npm run build`: production build.
 - `npm test`: CRA/Jest test runner.
-- `npm run build-deploy`: build then `scp -r build/* boris@192.168.178.72:/srv/sites/braumeister`.
-- `npm run deploy`: copy existing build to the same server path.
-- Storybook scripts are present, but package script names use older `start-storybook` / `build-storybook` commands while Storybook 7 dependencies are installed. Needs verification.
+- `npm run build-deploy`: build and publish through the verified atomic release deployment.
+- `npm run deploy`: publish an existing build or perform a rollback.
+- `npm run test:deployment`: run the Python deployment safety tests independently of frontend Jest tests.
 
 
 ## Application version
@@ -100,15 +102,23 @@ The desktop UI has a `Version` view in the header information area. The page dis
 
 ## Finished-brew lifecycle and fermentation actions
 
-Production completion creates `WAITING_FOR_FERMENTATION`. The fermentation detail view confirms and dispatches the dedicated idempotent BeerDataStore start command, then immediately adopts its canonical `FERMENTATION` response and server-owned `fermentationStartedAt`. The existing normal UI lifecycle remains centrally restricted to `FERMENTATION -> MATURATION | FINISHED` and `MATURATION -> FINISHED`; `FINISHED` is terminal. **Gärung bezeichnet die gesamte Zeit im Gärbehälter. Es gibt keinen regulären globalen Status für Hauptgärung oder Nachgärung. Dry Hop und weitere Zugaben werden über einzelne Rezeptaktionen innerhalb der Gärung gesteuert.** Lifecycle controls live in the fermentation/detail view. `finished-brews` shows status read-only for existing rows; only manual historic creation exposes an explicitly labelled administrative status.
+Production completion creates `WAITING_FOR_FERMENTATION`; the dedicated BeerDataStore start command adopts its canonical `FERMENTATION` response and server-owned `fermentationStartedAt`. The measurement dashboard offers manual changes between `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, and `MATURATION` in either direction, and a confirmed transition to terminal `FINISHED`. Dry hop and additions remain separate recipe actions. `finished-brews` shows status read-only for existing rows; only manual historic creation exposes an administrative status.
 
 The measurement dashboard reloads the BeerDataStore fermentation aggregate after saving Plato/temperature measurements. Completion adopts the canonical action returned by BeerDataStore immediately without waiting for polling or another read. Due/pending/completed actions and contact-time status are in-app notifications. Existing PI/control Web Push remains unchanged; delivery of fermentation action/contact-time push events is **Needs verification** in BeerDataStore and the deployment push owner.
 
-Manual fermentation values are entered through one reusable dialog shared by the measurement dashboard and the finished-brew table quick action. Every opening initializes a fresh local date/time value. The UI offers and accepts this action only while the latest finished-brew state is `FERMENTATION`; it checks that state again on submit, so an already open dialog cannot save after a transition to `MATURATION` or `FINISHED`. The existing measurement endpoint and DTO are unchanged, and sensor availability or assignment is deliberately not part of this permission check.
+Manual fermentation values are entered through one reusable dialog shared by the measurement dashboard and the finished-brew table quick action. Every opening initializes a fresh local date/time value. The UI allows entry in `FERMENTATION`, `DIACETYL_REST`, and `COLD_CRASH`, checking again on submit; `MATURATION` and `FINISHED` remain unavailable. Sensor assignment is not required.
 
-The eye action in the finished-brews table opens `/finished-brews/{encodedFinishedBeerId}/measurements` directly. This measurement page is the single finished-brew dashboard; no separate table-overlay detail view is maintained. The measurement page emphasizes current readings, the combined temperature/Plato chart, one compact latest measurement, and the BeerDataStore-provided fermentation plan. Raw history is collapsed by default. Only completed recipe actions with a concrete `completedAt` are marked on the chart; pending triggers are not projected onto the timeline.
+Clicking a finished-brew table row or activating it with Enter or Space opens `/finished-brews/{encodedFinishedBeerId}/measurements` directly. Delete and manual measurement remain independent row actions. “Zur Übersicht” returns to the table with the year and activity filters retained in Redux for the current app session. This measurement page is the single finished-brew dashboard; no separate table-overlay detail view is maintained. The measurement page emphasizes current readings, the combined temperature/Plato chart, one compact latest measurement, and the BeerDataStore-provided fermentation plan. Raw history is collapsed by default. Only completed recipe actions with a concrete `completedAt` are marked on the chart; pending triggers are not projected onto the timeline.
 
 Production sends `FinishedBrew.fermentationStartedAt: null` when the completed brewing workflow creates the waiting record. The same request contains concrete, already scaled `fermentationActions`, and retries reuse the same payload. Detail displays never substitute `startDate`; records without the canonical timestamp show no inferred fermentation day.
+
+## Individual fermentation guidance and journal (#94)
+
+The existing finished-brew measurement dashboard owns recipe guidance, the batch-specific plan, actual phase runs, and the fermentation journal; there is no second route. `fermentationReducer.guidanceByBrewId` keys all four resources by concrete `FinishedBrew.id` and keeps their loading/error states separate. Missing new endpoints on an older backend stay explicit errors and never become successfully loaded empty histories. Writes are serialized by brew/entity, use canonical backend responses, and refresh only phase history after lifecycle changes.
+
+The horizontal phase rail is a memoized projection of recipe, plan, history, and current lifecycle state. Live measurement changes do not change those references and therefore do not recalculate the rail or remount either existing chart. The rail opens phase details. The detail dialog can start an eligible phase using the same lifecycle flow as the phase dropdown. Plan editing replaces the complete plan array, whereas a lifecycle transition sends optional `phaseParameters` only for the concrete run. The two operations remain visibly separate for spontaneous phases.
+
+Recipe editing extends `fermentationMaturation` with optional Diacetyl-rest and Cold-Crash temperature/duration fields. Absent phases remain absent. Explicit phase removal sends the backend-defined nullable temperature marker and never changes the original recipe from a finished-brew plan dialog.
 
 ## Coordinated water lifecycle corrections
 

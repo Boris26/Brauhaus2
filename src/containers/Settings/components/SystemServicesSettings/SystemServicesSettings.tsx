@@ -1,10 +1,12 @@
 import React from 'react';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import {SettingsAccordion} from '../SettingsAccordion/SettingsAccordion';
+import {SettingsActionBar} from '../SettingsSection';
 import {ServiceKey, ServiceSettings, systemServices, validServiceUrl} from '../../../../model/ServiceSettings';
 import {ServiceSettingsRepository} from '../../../../repositorys/ServiceSettingsRepository';
 
-export function SystemServicesSettings({onSaved}: {onSaved?: () => void}) {
+export function SystemServicesSettings({onSaved, onStatusChange}: {
+    onSaved?: () => void;
+    onStatusChange?: (status: {dirty: boolean; busy: boolean; error: boolean; loading: boolean}) => void;
+}) {
     const [settings, setSettings] = React.useState<ServiceSettings>();
     const [draft, setDraft] = React.useState<ServiceSettings>();
     const [error, setError] = React.useState<string>();
@@ -23,6 +25,10 @@ export function SystemServicesSettings({onSaved}: {onSaved?: () => void}) {
     React.useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; }; }, [load]);
     const keys = Object.keys(systemServices) as ServiceKey[];
     const invalid = draft && keys.some(key => draft[key].webUiUrl && !validServiceUrl(draft[key].webUiUrl));
+    const dirty = Boolean(draft && JSON.stringify(settings) !== JSON.stringify(draft));
+    React.useEffect(() => {
+        onStatusChange?.({dirty, busy: saving, error: Boolean(error), loading});
+    }, [dirty, saving, error, loading, onStatusChange]);
     const save = async () => {
         if (!draft || saving || invalid) return;
         setSaving(true); setError(undefined);
@@ -32,7 +38,7 @@ export function SystemServicesSettings({onSaved}: {onSaved?: () => void}) {
         } catch { if (mounted.current) setError('Systemdienste konnten nicht gespeichert werden. Die Eingaben bleiben erhalten.'); }
         finally { if (mounted.current) setSaving(false); }
     };
-    return <SettingsAccordion icon={<SettingsOutlinedIcon/>} title="Systemdienste" description="Weboberflächen der Systemkomponenten. Leere Felder entfernen den Link.">
+    return <>
         {loading && <p role="status">Systemdienste werden geladen…</p>}
         {error && <p className="settings-error" role="alert">{error}</p>}
         {!loading && !draft && <button className="settings-secondary" onClick={load}>Erneut versuchen</button>}
@@ -44,7 +50,10 @@ export function SystemServicesSettings({onSaved}: {onSaved?: () => void}) {
                     onChange={event => setDraft({...draft, [key]: {webUiUrl: event.target.value.trim() || null}})}/>
             </label>)}
             {invalid && <p className="settings-error" role="alert">Bitte absolute HTTP- oder HTTPS-URLs ohne Zugangsdaten eingeben.</p>}
-            <div className="settings-actions"><button className="settings-primary" disabled={saving || Boolean(invalid) || JSON.stringify(settings) === JSON.stringify(draft)} onClick={save}>{saving ? 'Wird gespeichert…' : 'Speichern'}</button></div>
+            <SettingsActionBar dirty={dirty}>
+                <button className="settings-secondary" disabled={saving || !dirty} onClick={() => setDraft(settings)}>Änderungen verwerfen</button>
+                <button className="settings-primary" disabled={saving || Boolean(invalid) || !dirty} onClick={save}>{saving ? 'Wird gespeichert…' : 'Speichern'}</button>
+            </SettingsActionBar>
         </div>}
-    </SettingsAccordion>;
+    </>;
 }

@@ -1,4 +1,5 @@
-import React, { Suspense } from 'react';
+import React from 'react';
+import {LazyView} from '../components/ViewBoundary';
 import {useSelector} from 'react-redux';
 import Header from './MainView/Header/Header.connect';
 import './App.css';
@@ -8,7 +9,7 @@ import {isHeaterStuckOnAlarmActive} from '../utils/brewingStatus/alarmDisplay';
 import GlobalHeaterSafetyDialog, {GlobalHeaterSafetyDialogOwnedContext} from '../components/GlobalHeaterSafetyDialog/GlobalHeaterSafetyDialog';
 import BrewRecoveryDialog from '../components/BrewRecoveryDialog/BrewRecoveryDialog';
 
-const MobileProductionView = React.lazy(() => import('./Mobile/MobileStatusView/MobileProductionView.connect'));
+const loadMobileProduction = () => import('./Mobile/MobileStatusView/MobileProductionView.connect');
 
 const App: React.FC = () => {
     const isMobile = window.innerWidth < 768;
@@ -37,9 +38,7 @@ const App: React.FC = () => {
         <div className="AppContainer">
             {globalSafetyDialog}
             {brewRecoveryDialog}
-            <Suspense fallback={<div className="view-loading" role="status">Lade Ansicht…</div>}>
-                <MobileProductionView/>
-            </Suspense>
+            <LazyView view="MobileProduction" load={loadMobileProduction} viewProps={{}} />
         </div>
     ) : (
         <div className="AppContainer">

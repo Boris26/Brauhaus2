@@ -4,8 +4,9 @@ export type FermentationGatewayMessage =
   | {type: 'FERMENTATION_GATEWAY_SNAPSHOT'; sensors: FermentationGatewaySensorStatus[]}
   | {type: 'FERMENTATION_SENSOR_STATUS_CHANGED'; sensor: FermentationGatewaySensorStatus}
   | {type: 'FERMENTATION_SENSOR_RUNTIME_CHANGED'; deviceUid: string; measurementState: FermentationMeasurementRuntimeState; updatedAt: string}
-  | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE'}
+  | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE' | 'RECIPE_ACTIONS'}
   | {type: 'FERMENTATION_MEASUREMENT_RECORDED'; beerId: string; measurement: FermentationMeasurementDTO}
+  | {type: 'FERMENTATION_MEASUREMENT_CREATED'; beerId: string; measurement: FermentationMeasurementDTO}
   | {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED'; beerId: string; activity: BubbleActivityDTO};
 
 export const buildFermentationGatewayWebSocketUrl = (location: Pick<Location, 'protocol' | 'host'> = window.location): string =>
@@ -25,8 +26,10 @@ export const parseFermentationGatewayMessage = (data: unknown): FermentationGate
     if (value?.type === 'FERMENTATION_DATA_CHANGED'
       && typeof value.beerId === 'string'
       && value.beerId.length > 0
-      && ['MEASUREMENT', 'BUBBLE_ACTIVITY', 'STATE'].includes(value.change)) return value;
-    if (value?.type === 'FERMENTATION_MEASUREMENT_RECORDED' && typeof value.beerId === 'string' && value.measurement?.id) return value;
+      && ['MEASUREMENT', 'BUBBLE_ACTIVITY', 'STATE', 'RECIPE_ACTIONS'].includes(value.change)) return value;
+    if ((value?.type === 'FERMENTATION_MEASUREMENT_RECORDED' || value?.type === 'FERMENTATION_MEASUREMENT_CREATED')
+      && typeof value.beerId === 'string' && value.measurement?.id
+      && (value.measurement.finishedBeerId ?? value.measurement.beerId) === value.beerId) return value;
     if (value?.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED' && typeof value.beerId === 'string' && value.activity?.deviceId && Number.isFinite(value.activity?.sequence)) return value;
   } catch (_) {
     // Malformed and unknown gateway messages are deliberately non-fatal.

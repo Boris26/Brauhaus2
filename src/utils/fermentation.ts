@@ -1,5 +1,6 @@
 import {FermentationAction, FermentationDevice, FermentationGatewaySensorStatus, FermentationMeasurement, SensorMeasurement} from '../model/Fermentation';
 import {unitLabel, TriggerType} from '../model/FermentationRecipeAction';
+import {roundIngredientQuantityForDisplay} from './format/ingredientQuantity';
 
 export interface LatestFermentationReadings {
   beerTemperature?: number;
@@ -67,7 +68,7 @@ export const canCompleteAction = (action: FermentationAction): boolean =>
 
 export const actionTriggerLabel = (action: FermentationAction): string => {
   if (action.triggerType === TriggerType.TIME_OFFSET && Number.isFinite(action.triggerValue)) {
-    return `${action.triggerValue} ${unitLabel(action.triggerUnit)} nach Gärbeginn`;
+    return `${action.triggerValue} ${unitLabel(action.triggerUnit ?? undefined)} nach Gärbeginn`;
   }
   if (action.triggerType === TriggerType.PLATO_THRESHOLD && Number.isFinite(action.triggerValue)) {
     return `bei ≤ ${Number(action.triggerValue).toLocaleString('de-DE')} °P`;
@@ -78,6 +79,7 @@ export const actionTriggerLabel = (action: FermentationAction): string => {
 
 const amountUnitLabels: Record<string, {one: string; many: string}> = {
   G: {one: 'g', many: 'g'}, GRAM: {one: 'g', many: 'g'}, GRAMS: {one: 'g', many: 'g'},
+  GRAMM: {one: 'g', many: 'g'}, GRAMME: {one: 'g', many: 'g'}, GRAMMES: {one: 'g', many: 'g'},
   KG: {one: 'kg', many: 'kg'}, KILOGRAM: {one: 'kg', many: 'kg'}, KILOGRAMS: {one: 'kg', many: 'kg'},
   ML: {one: 'ml', many: 'ml'}, MILLILITER: {one: 'ml', many: 'ml'}, MILLILITERS: {one: 'ml', many: 'ml'},
   L: {one: 'l', many: 'l'}, LITER: {one: 'l', many: 'l'}, LITERS: {one: 'l', many: 'l'},
@@ -97,14 +99,14 @@ export const actionAmountLabel = (amount?: number, unit?: string): string | unde
   const numeric = Number(amount);
   const mapped = amountUnitLabels[unit?.trim().toUpperCase() || ''];
   const label = mapped ? (numeric === 1 ? mapped.one : mapped.many) : unit?.toLowerCase();
-  return `${numeric.toLocaleString('de-DE')} ${label || ''}`.trim();
+  return `${roundIngredientQuantityForDisplay(numeric, unit).toLocaleString('de-DE')} ${label || ''}`.trim();
 };
 
 export const contactTimeLabel = (action: FermentationAction): string | undefined => {
   if (!Number.isFinite(action.contactTime)) return undefined;
   const value = Number(action.contactTime);
   if (action.contactTimeUnit === 'HOURS' && value > 0 && value % 24 === 0) return `${value / 24} ${value === 24 ? 'Tag' : 'Tage'}`;
-  return `${value.toLocaleString('de-DE')} ${unitLabel(action.contactTimeUnit)}`;
+  return `${value.toLocaleString('de-DE')} ${unitLabel(action.contactTimeUnit ?? undefined)}`;
 };
 
 export const contactStatus = (action: FermentationAction, now = Date.now()): 'running' | 'ended' | undefined => {

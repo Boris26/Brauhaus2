@@ -12,15 +12,24 @@ Check:
 - Are network errors shown in the browser console?
 - Does the response contain the expected data structure?
 
-## Brewing Controller Is Not Available
+## Database Data Is Not Loaded in Local Development
 
 Check:
 
-- Is the brewing controller running?
-- Is `/api/controller` forwarded correctly?
-- Does `/Available/` return a valid response?
-- Is the development proxy configured correctly?
-- Is the browser using the expected origin?
+- Is BeerDataStore running independently at `http://127.0.0.1:5000`?
+- Is the UI running with `npm start`?
+- Does `/api/database/beers` reach the backend's `/beers` route?
+- Is the browser showing a local BeerDataStore proxy error?
+
+`npm start` intentionally disables controller, audio, system, fermentation-gateway,
+and Socket.IO routes. To connect to production services, use `npm run start:prod`
+deliberately and confirm that the startup mode says `PRODUCTION`.
+
+## Brewing Controller Is Not Available
+
+When using `npm start`, controller routes return HTTP 503 by design and do not
+reach production hardware. `npm run start:prod` explicitly enables those routes.
+Check the startup mode before using controller features.
 
 ## Brewing Status Is Not Updated
 
@@ -96,14 +105,6 @@ Check:
 - Are Git metadata available during the build?
 - Is the build executed from a complete Git checkout?
 - Does the build process remove the `.git` directory before resolving the version?
-
-## Storybook Does Not Start
-
-Check:
-
-- Are the Storybook scripts compatible with the installed Storybook version?
-- Are all required Storybook packages installed?
-- Does the configured script name match the installed version?
 
 ## Cached Application Version Is Displayed
 

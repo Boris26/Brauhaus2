@@ -273,13 +273,25 @@ BeerDataStore is the source of truth for fermentation measurements, actions, dev
 
 Sensor aliases use the optional nullable `displayName` device field. `deviceUid` remains the stable internal identity and is never rendered or edited; `deviceName` remains sensor-owned and read-only. Brauhaus2 sends `PATCH fermentation/devices/{encodedDeviceUid}` with `{displayName: string | null}`, consumes the returned canonical device, and reloads the beer aggregate rather than updating it optimistically. It never uses `POST fermentation/devices/register` for alias changes. Deployment of this additive DTO field, PATCH route, canonical response, and exact errors is **Needs verification** with BeerDataStore.
 
+BeerDataStore `GET fermentation/devices` may also provide optional nullable `firmwareVersion: string | null` independently for each device. Brauhaus2 displays it for the assigned sensor, treats missing and null as unknown, and updates it with existing device refreshes. Deployment of this additive field is **Needs verification** with BeerDataStore; no gateway or control contract changes.
+
+For on-demand temperature the UI consumes existing `POST fermentation/beers/{beerId}/temperature-request` and the device capability `temperature_request`. BeerDataStore's inspected OpenAPI leaves the successful `measurement` optional, nullable, and unconstrained although the gateway implementation supplies a canonical `FermentationMeasurement`; the UI requires a usable sensor measurement and deduplicates by its normalized ID. The inspected gateway emits `FERMENTATION_MEASUREMENT_CREATED`, while the existing UI contract documented `FERMENTATION_MEASUREMENT_RECORDED`, so both are accepted. The gateway waits 15 seconds but BeerDataStore's gateway client reuses a notification timeout defaulting to 5 seconds, potentially returning `GATEWAY_UNAVAILABLE` before the sensor deadline. Backend OpenAPI, timeout configuration, deployed gateway behavior, and actual firmware capability/protocol support **Needs verification**. The browser's shared Axios client has no request timeout.
+
 The additive technical-history read is `GET fermentation/beers/{finishedBeerId}/bubble-activity`, with optional inclusive timezone-aware ISO-8601 `from` and `to`. Rows retain `deviceId`, `sequence`, `bubbleCount`, `windowSeconds`, `averagePressureDeltaPa`, and `windowEndedAt`; the UI plots count/duration and average differential pressure from that same window against its end time. Blubbs/min is calculated per raw window. `averagePressureDeltaPa` is Pa relative to the calibrated sensor baseline and may be positive, negative, or zero; null/omitted legacy values remain gaps rather than synthetic zeroes. The UI presents no fermentation assessment. BeerDataStore owns ordering and persistence; deployment of the additive pressure field is **Needs verification**.
 
 ## Fermentation lifecycle/actions (Brauhaus2)
 
 The Settings UI uses BeerDataStore's existing `GET /config` and partial `PUT /config` contract for `fermentationActionWarningSeconds` and `fermentationActionReminderIntervalSeconds`. Both wire values are integer seconds. The UI only converts those values to minutes or hours for display, permits warning value `0`, rejects reminder value `0`, sends only changed fields, and adopts the canonical PUT response. Deployment of these fields and the exact canonical response behind `/api/database/config` is **Needs verification** with BeerDataStore.
 
-The UI normal lifecycle is `FERMENTATION -> MATURATION | FINISHED`, `MATURATION -> FINISHED`. There is no regular main/secondary-fermentation state: `FERMENTATION` covers the entire vessel period. Dry hop and fermentation additions use optional recipe trigger/contact fields and separate BeerDataStore runtime actions. BeerDataStore persistence, due calculation, completion/contact timestamps, conflict response, and push event ownership are **Needs verification**. PI control owns neither lifecycle validation nor recipe-action completion.
+The UI supports manual transitions in both directions among `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, and `MATURATION`, and confirmed completion to terminal `FINISHED`. It uses existing `PUT finishedbeer`, not the initial-start endpoint, and relies on BeerDataStore for history and canonical state. The inspected local backend contract supports the new values; deployment is **Needs verification**. Dry hop and fermentation additions remain separate runtime actions. PI control owns neither lifecycle validation nor recipe-action completion.
+
+### Individual guidance and journal (BeerDataStore #94)
+
+Brauhaus2 is implemented against BeerDataStore commit `174c856673cfd9114a76b291be55f207c730c0ba`. New recipe fields and all `finishedbeer/{id}/fermentation-*` routes are additive, but their deployed availability is **Needs verification**. `PUT fermentation-plan` is replace-all and its response is canonical. Recipe snapshot, batch plan, actual run history, and personal journal must not be collapsed into one frontend source of truth.
+
+Manual run customization uses nested `phaseParameters` on the existing initial-start or full finished-beer update contract. Missing properties and explicit null have different meanings. HTTP 409 preserves the old local lifecycle/run state and is presented to the user. Temperature is Celsius, plan duration is decimal days, actual duration is seconds, and all persisted instants are ISO-8601. Journal requests carry an explicit offset; backend responses may normalize to UTC.
+
+There is deliberately no PI-control, gateway, sensor-firmware, heating, cooling, countdown, or automatic transition contract in this work. Optional recipe removal follows BeerDataStore's explicit-null temperature rule and must not be reinterpreted by another repository.
 
 ### BeerDataStore normalized recipe ingredients and Import V2 resolution
 
@@ -347,3 +359,36 @@ DatabaseURL, fixed three-service full record with nullable `webUiUrl`. Existing
 notification `/config`, controller APIs, version probes and sensor protocol stay
 unchanged. Settings and Info consume the same repository; no browser persistence.
 See `../../SYSTEM_SERVICES.md`. Production rollout remains Needs verification.
+
+Die additive Temperaturregelung ist in [Temperaturregelung](../thermal-control.md) dokumentiert.
+
+## Beaufsichtigte Wasserkalibrierung und thermische Prognose
+
+Brauhaus2 #353 und #354 verwenden `/ThermalCalibration`, `/ThermalModel`
+und die additive Controller-Telemetrie. Der Startwert `ambientTemperatureC`
+gehört zum Startbefehl und zur Session. Der Ablauf- und der Rezeptvertrag
+behalten ihre vorhandenen Felder. Die gemeinsame Schnittstelle steht in
+[Temperaturregelung](../thermal-control.md).
+
+## DS18B20-Rollen
+
+Brauhaus2 #355 nutzt den additiven Event `temperature-sensors-changed` für
+den Rollenstatus und die Session der geführten Zuordnung. Der Prozesssensor
+bleibt im bisherigen Event verfügbar. Die historischen Suddaten und die
+Kalibrierungsexporte übernehmen optionale Umgebungsdaten mit getrennter
+Herkunft und Gültigkeit. Ein fehlender Umgebungssensor ist unabhängig von der
+Heizfreigabe. Bedienung und Abhängigkeiten stehen unter
+[Temperaturregelung](../thermal-control.md).
+
+## Serverseitige PDF-Berichte
+
+Die PDF-Exporte verwenden die additiven BeerDataStore-Routen unter dem bestehenden Caddy-Präfix `/api/database`. Das Backend muss vor Brauhaus2 ausgerollt werden. Der bestehende JSON-Vertrag unterstützt währenddessen die zuvor ausgelieferte UI. [Migration und Prüfwerte](../server-pdf-migration.md)
+
+## Settings availability states (UI-only, no contract change)
+
+All Settings accordions (Rührwerk, Wasser, Audio, Temperaturregelung incl. adaptive sub-area, Temperatursensoren, Temperaturkalibrierung, Heizung / Sicherheit, Erweitert) are always rendered through `ControllerSection` with one of `loading | ready | unavailable | unsupported | error | stale`. No API path, DTO, enum or unit changed. Static and adaptive temperature control share the `temperatureControl` section, one draft and one save button (`PUT /Settings/temperatureControl` with the full section only).
+
+- `unavailable`: no HTTP response, or HTTP 502/503/504 (reverse proxy `/api/controller` cannot reach the controller). `error`: any other HTTP error (incl. 404/501) or an incomplete/invalid response (malformed required section `waterFilling|audio|processSafety|heaterSafety`, or malformed `temperatureControl`). `unsupported` only: `temperatureControl` absent (additive, not in the documented contract) or `shadowEnabled` absent (no adaptive control). Whether an older controller omits these or returns 404 is **Needs verification**.
+- Controller values remain the only source; nothing is persisted in localStorage or BeerDataStore. Last successfully loaded values stay visible as `stale` after a failed refresh or a WebSocket loss, with all inputs, saves, learning reset, calibration and sensor assignment disabled. Only an HTTP success marks them current again, independent of the WebSocket state.
+- `socketConnected` false→true reloads `GET /Agitator/Defaults` and `GET /Settings` once (single in-flight request, one queued follow-up, responses that predate a local save are discarded); dirty drafts and dirty agitator inputs are kept. true→false probes HTTP once.
+- Calibration additionally requires the live WebSocket connection (its operator `socketId`). Sensor snapshots arrive only via WebSocket; without one the sensor accordion shows `loading` for `SENSOR_SNAPSHOT_TIMEOUT_MS` (10 s), then `unavailable` (not `unsupported`); a later valid snapshot is adopted automatically and a reconnect restarts the timeout. Debug sound tests use the same HTTP-based `audio` availability as regular ones and do not need the WebSocket.

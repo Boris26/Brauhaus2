@@ -41,8 +41,15 @@ export interface Yeast {
 }
 
 export interface FermentationMaturation {
-    fermentationTemperature: number;
-    carbonation: number;
+    fermentationTemperature?: number | null;
+    fermentationDurationDays?: number | null;
+    diacetylRestTemperature?: number | null;
+    diacetylRestDurationDays?: number | null;
+    coldCrashTemperature?: number | null;
+    coldCrashDurationDays?: number | null;
+    maturationTemperature?: number | null;
+    maturationDurationDays?: number | null;
+    carbonation?: number | null;
     yeast: Yeast[];
 }
 

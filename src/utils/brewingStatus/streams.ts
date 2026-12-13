@@ -8,6 +8,7 @@ export interface TelemetryState {
   telemetryRevision: number;
   temperature: BrewingStatus['temperature'];
   elapsedTime: number;
+  forecast?: BrewingStatus['forecast'];
 }
 export interface TimeAnchorState extends ControllerTimeAnchor {
   controllerEpoch: string;
@@ -22,13 +23,16 @@ export const sameProcess = (left?: Pick<SnapshotMetadata, 'controllerEpoch' | 'p
   !!left && !!right && left.controllerEpoch === right.controllerEpoch && left.processInstanceId === right.processInstanceId;
 
 export const acceptTelemetry = (metadata: SnapshotMetadata, temperature: BrewingStatus['temperature'], elapsedTime: number,
-                                previous?: TelemetryState): TelemetryState | undefined => {
+                                previous?: TelemetryState, forecast?: BrewingStatus['forecast']): TelemetryState | undefined => {
   if (!revisionValid(metadata.telemetryRevision) || !temperature
     || ![temperature.current, temperature.target].every(v => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v)))
     || !Number.isFinite(elapsedTime) || elapsedTime < 0) return previous;
   if (sameProcess(previous, metadata) && previous!.telemetryRevision >= metadata.telemetryRevision!) return previous;
   return {controllerEpoch: metadata.controllerEpoch, processInstanceId: metadata.processInstanceId,
-    stateRevision: metadata.stateRevision, telemetryRevision: metadata.telemetryRevision!, temperature, elapsedTime};
+    stateRevision: metadata.stateRevision, telemetryRevision: metadata.telemetryRevision!, temperature, elapsedTime,
+    ...(forecast?.modelVersion === 1 && revisionValid(forecast.phaseSequence)
+      && (forecast.remainingSeconds === null || (typeof forecast.remainingSeconds === 'number'
+        && Number.isFinite(forecast.remainingSeconds) && forecast.remainingSeconds >= 0)) ? {forecast} : {})};
 };
 
 export const acceptTimeAnchor = (metadata: SnapshotMetadata, previous?: TimeAnchorState, status?: BrewingStatus): TimeAnchorState | undefined => {

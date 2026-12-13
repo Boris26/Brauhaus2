@@ -27,12 +27,11 @@ import { AdditionalIngredient } from "../../../model/AdditionalIngredient";
 import EditIcon from "@mui/icons-material/Edit";
 import {AppAccordion, AppAccordionHeader} from "../../../components/AppAccordion/AppAccordion";
 import {IngredientEditDialog, IngredientEditValue, IngredientKind} from "./IngredientEditDialog/IngredientEditDialog";
+import {IngredientCatalogActions} from "./IngredientCatalog/IngredientCatalogActions";
 import {PageLayout} from '../../../components/PageLayout/PageLayout';
 
 
 export class IngredientsFormPage extends React.Component<any, any> {
-
-    simpleBarRef: any = null;
 
     constructor(props: any) {
         super(props);
@@ -47,38 +46,38 @@ export class IngredientsFormPage extends React.Component<any, any> {
             newAdditionalIngredient: { name: "", description: "" },
             showNewAdditionalIngredientRow: false,
             additionalIngredientError: "",
-            expandedAccordion: "malz",
+            expandedAccordions: { malz: true },
             editingKind: null,
             editingValue: null
         };
     }
 
     componentDidMount() {
+        this.refreshIngredients();
+    }
+
+    refreshIngredients = () => {
         this.props.getMalt(true);
         this.props.getHop(true);
         this.props.getYeast(true);
         this.props.getAdditionalIngredients(true);
-    }
+    };
 
     componentDidUpdate(aPrevProps: any) {
         const kind = this.state.editingKind as IngredientKind | null;
         if (kind && aPrevProps.updateStates[kind].isUpdating && !this.props.updateStates[kind].isUpdating && !this.props.updateStates[kind].error) {
             this.setState({editingKind: null, editingValue: null});
         }
-        if (this.simpleBarRef && this.simpleBarRef.recalculate) {
-            this.simpleBarRef.recalculate();
-        }
     }
 
     handleAccordionChange = (aAccordionKey: string) => (_aEvent: React.SyntheticEvent, aIsExpanded: boolean) => {
-        // Es bleibt immer genau ein Bereich geöffnet.
-        if (aIsExpanded) {
-            this.setState({ expandedAccordion: aAccordionKey });
-        }
+        this.setState((aState: any) => ({
+            expandedAccordions: { ...aState.expandedAccordions, [aAccordionKey]: aIsExpanded }
+        }));
     };
 
     renderIngredientAccordion = (aAccordionKey: string, aTitle: string, aContent: React.ReactNode) => {
-        const { expandedAccordion } = this.state;
+        const { expandedAccordions } = this.state;
         const icons: Record<string, React.ReactNode> = {
             malz: <GrainIcon />,
             hopfen: <LocalFloristOutlinedIcon />,
@@ -88,7 +87,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
 
         return (
             <AppAccordion
-                expanded={expandedAccordion === aAccordionKey}
+                expanded={Boolean(expandedAccordions[aAccordionKey])}
                 onChange={this.handleAccordionChange(aAccordionKey)}
                 className="ingredients-accordion"
                 summary={<AppAccordionHeader icon={icons[aAccordionKey]} title={aTitle} />}
@@ -199,8 +198,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewMaltRow: true })}><AddIcon fontSize="small" />Neues Malz</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Malzliste" tabIndex={0}>
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -247,8 +246,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewHopRow: true })}><AddIcon fontSize="small" />Neuer Hopfen</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Hopfenliste" tabIndex={0}>
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -298,8 +297,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewYeastRow: true })}><AddIcon fontSize="small" />Neue Hefe</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Hefeliste" tabIndex={0}>
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -349,8 +348,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
                 <div className="ingredients-toolbar">
                     <button className="ingredients-add-button brauhaus-button brauhaus-button-secondary" onClick={() => this.setState({ showNewAdditionalIngredientRow: true, additionalIngredientError: "" })}><AddIcon fontSize="small" />Neue Zutat</button>
                 </div>
-                <TableContainer className="ingredients-table-container app-table-container" sx={{ maxHeight: 400 }}>
-                    <Table stickyHeader className="app-table app-table--editor">
+                <TableContainer className="ingredients-table-container" role="region" aria-label="Liste weiterer Zutaten" tabIndex={0}>
+                    <Table className="app-table app-table--editor">
                         <TableHead>
                             <TableRow>
                                 <TableCell>Name</TableCell>
@@ -377,7 +376,7 @@ export class IngredientsFormPage extends React.Component<any, any> {
                             {additionalIngredients.map((aIngredient: AdditionalIngredient) => (
                                 <TableRow key={aIngredient.id}>
                                     <TableCell>{aIngredient.name}</TableCell>
-                                    <TableCell><span className="ingredient-description" title={aIngredient.description}>{aIngredient.description}</span></TableCell>
+                                    <TableCell><span className="ingredient-description" title={aIngredient.description ?? undefined}>{aIngredient.description}</span></TableCell>
                                     <TableCell className="action-cell"><div className="action-buttons app-table-actions"><button className="ingredient-action app-table-action" aria-label={aIngredient.name + " bearbeiten"} onClick={() => this.handleOpenEdit("additional", aIngredient)}><EditIcon fontSize="small" /></button><button className="ingredient-action app-table-action app-table-action--danger" onClick={() => this.handleDeleteAdditionalIngredient(aIngredient)} title="Zutat löschen" aria-label={aIngredient.name + " löschen"}><DeleteOutlineIcon fontSize="small" /></button></div></TableCell>
                                 </TableRow>
                             ))}
@@ -391,7 +390,8 @@ export class IngredientsFormPage extends React.Component<any, any> {
     render() {
         return (
             <>
-            <PageLayout icon={<Inventory2OutlinedIcon />} title="Zutatenverwaltung" subtitle="Malze, Hopfen, Hefen und weitere Zutaten zentral pflegen." contentClassName="containerIngredientsForm">
+            <PageLayout icon={<Inventory2OutlinedIcon />} title="Zutatenverwaltung" subtitle="Malze, Hopfen, Hefen und weitere Zutaten zentral pflegen." contentClassName="containerIngredientsForm"
+                actions={<IngredientCatalogActions refresh={this.refreshIngredients}/>}>
                 <div className='app-accordion-group'>
                     {this.renderIngredientAccordion("malz", "Malz", this.renderMaltContent())}
                     {this.renderIngredientAccordion("hopfen", "Hopfen", this.renderHopContent())}

@@ -33,3 +33,18 @@ it('does not delete the recipe used by an active brewing process', () => {
     expect(deleteBeer).not.toHaveBeenCalled();
     expect(table.state.beerPendingDelete).toBe(storedRecipe);
 });
+
+it('passes only the stored recipe ID and the temporary plan parameters to the export', () => {
+    const exportShoppingListPdf = jest.fn();
+    const props = {
+        beers: [storedRecipe],
+        selectedBeer: {...plannedBrew, plannedVolume: 20, plannedBrewhouseEfficiency: 65},
+        setBeerToBrew: jest.fn(), setSelectedBeer: jest.fn(), exportShoppingListPdf, deleteBeer: jest.fn(),
+    } as BeerTableProps;
+    new BeerTableComponent(props).handleExportShoppingListPdfForBeer(storedRecipe);
+    expect(exportShoppingListPdf).toHaveBeenCalledWith({beerId: 'beer-1', volume: 20, efficiency: 65});
+
+    new BeerTableComponent({...props, shoppingListPdf: {pending: true}})
+        .handleExportShoppingListPdfForBeer(storedRecipe);
+    expect(exportShoppingListPdf).toHaveBeenCalledTimes(1);
+});

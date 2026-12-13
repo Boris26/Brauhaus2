@@ -88,6 +88,8 @@
 
 .version-label {
   font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .version-value {
@@ -97,6 +99,8 @@
   font-family: monospace;
   font-weight: 700;
   padding: 0.45rem 0.75rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .version-value-loading {

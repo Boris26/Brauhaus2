@@ -75,8 +75,11 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
   const actionMarkers = React.useMemo(() => buildFermentationActionMarkers(props.actions), [props.actions]);
 
   return <>
-    <div className="fermentation-range-selector fermentation-temperature-range-selector" role="group" aria-label="Zeitraum des Temperaturverlaufs">
-      {CHART_RANGES.map(([value, label]) => <button key={value} type="button" className={range === value ? 'is-selected' : ''} aria-pressed={range === value} onClick={() => setRange(value)}>{label}</button>)}
+    <div className="fermentation-chart-heading">
+      <h4 id="fermentation-history-title">Messwertverlauf</h4>
+      <div className="fermentation-range-selector" role="group" aria-label="Zeitraum des Temperaturverlaufs">
+        {CHART_RANGES.map(([value, label]) => <button key={value} type="button" className={range === value ? 'is-selected' : ''} aria-pressed={range === value} onClick={() => setRange(value)}>{label}</button>)}
+      </div>
     </div>
     {data.length === 0
       ? <p>Keine Diagrammdaten vorhanden.</p>

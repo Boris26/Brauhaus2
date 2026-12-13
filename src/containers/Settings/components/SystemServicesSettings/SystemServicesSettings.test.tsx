@@ -15,7 +15,6 @@ beforeEach(() => {
 
 async function open() {
     render(<SystemServicesSettings/>);
-    fireEvent.click(screen.getByRole('button', {name: /Systemdienste/}));
     return screen.findByLabelText('FermentationSensor – Weboberfläche');
 }
 
@@ -42,4 +41,16 @@ it('retains the draft after failed saving', async () => {
     fireEvent.click(screen.getByRole('button', {name: 'Speichern'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('nicht gespeichert');
     expect(input).toHaveValue('https://new.local/admin');
+});
+
+it('reports unsaved edits to the category navigation and allows discarding them', async () => {
+    const report = jest.fn();
+    render(<SystemServicesSettings onStatusChange={report}/>);
+    const input = await screen.findByLabelText('FermentationSensor – Weboberfläche');
+    await waitFor(() => expect(input).toHaveValue('http://sensor.local/ui'));
+    fireEvent.change(input, {target: {value: 'https://new.local/ui'}});
+    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({dirty: true}));
+    fireEvent.click(screen.getByRole('button', {name: 'Änderungen verwerfen'}));
+    expect(input).toHaveValue('http://sensor.local/ui');
+    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({dirty: false}));
 });

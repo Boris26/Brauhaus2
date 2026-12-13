@@ -11,6 +11,7 @@ const knownTemperatureHealth = (value: unknown): value is TemperatureSensorHealt
     || value === 'NOT_CONFIGURED';
 
 export const getWarningMessage = (warning: Warning): string => {
+    if (warning.type === 'AMBIENT_TEMPERATURE_SENSOR') return 'Umgebungssensor liefert keine gültige Messung';
     if (warning.type === 'TEMPERATURE_SENSOR') {
         const health = warning.details?.health;
         return knownTemperatureHealth(health)
