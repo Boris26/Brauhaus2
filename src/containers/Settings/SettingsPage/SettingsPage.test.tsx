@@ -14,6 +14,7 @@ jest.mock('../../../repositorys/AudioRepository');
 jest.mock('../../../repositorys/AgitatorSettingsRepository');
 jest.mock('../../../repositorys/OperationalSettingsRepository');
 jest.mock('../../../repositorys/FermentationNotificationSettingsRepository');
+jest.mock('../components/SystemServicesSettings/SystemServicesSettings', () => ({SystemServicesSettings: () => <div>Systemdienste</div>}));
 jest.mock('../../../utils/pushService', () => ({
     isPushSupported: jest.fn(() => true),
     getPermissionState: jest.fn(() => 'granted'),
@@ -64,6 +65,11 @@ const open = (area: SettingsArea) => fireEvent.click(document.querySelector(`.se
 const activePanel = () => within(document.querySelector('.settings-panel:not([data-inactive])') as HTMLElement);
 
 describe('Settings sound tests', () => {
+    it('opens the system services category by its persistent route', () => {
+        renderSettings(false, jest.fn(), 'services');
+        expect(getSettingsArea(window.location.pathname)).toBe('services');
+        expect(activePanel().getByRole('heading', {name: 'Systemdienste'})).toBeInTheDocument();
+    });
     beforeEach(() => {
         jest.clearAllMocks();
         mockedTestSound.mockResolvedValue();

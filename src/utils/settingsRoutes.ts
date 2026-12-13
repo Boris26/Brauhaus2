@@ -10,6 +10,7 @@ export const settingsPaths = {
     safety: '/settings/controller/safety',
     audio: '/settings/controller/audio',
     fermentation: '/settings/fermentation/notifications',
+    services: '/settings/services',
     development: '/settings/development',
 } as const;
 

@@ -41,6 +41,7 @@ export const settingsNavigation: {title: string; entries: Entry[]}[] = [
         {id: 'fermentation', title: 'Gärungsbenachrichtigungen', description: 'Zeitpunkte für Hinweise zu geplanten Gärungsaktionen.', icon: NotificationsActiveOutlined},
     ]},
     {title: 'System', entries: [
+        {id: 'services', title: 'Systemdienste', description: 'Weboberflächen der Systemkomponenten. Leere Felder entfernen den Link.', icon: SensorsOutlined},
         {id: 'development', title: 'Entwicklung', description: 'Zusätzliche Funktionen für Entwicklung und Tests.', icon: CodeOutlined},
     ]},
 ];

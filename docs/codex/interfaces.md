@@ -242,6 +242,14 @@ persistence, recovery identity and versioned archive contract. Existing local
 migration is performed. Target-Pi rendering, disk latency and real sensor behavior
 remain **Needs verification**.
 
+## System service links
+
+`ServiceSettingsRepository` uses existing DatabaseURL and `GET/PUT config/services`
+(BeerDataStore root `/config/services`). Fixed keys: `fermentationSensor`,
+`victoriaLogs`, `postgresql`; each `{webUiUrl: string | null}`. PUT sends all three;
+empty inputs become null. Backend-confirmed values replace the draft, errors retain
+input. No localStorage. See `../SYSTEM_SERVICES.md`.
+
 ## PDF-Downloads
 
 `GET reports/shopping-list/{beer_id}/pdf` übergibt optional `volume` in Litern und `efficiency` in Prozent als Paar. `GET reports/finished-brews/pdf` akzeptiert das optionale Startjahr `year` und den Aktivfilter `active=all|active|inactive`. Beide Routen liegen unter `DatabaseURL` und liefern Attachments als `application/pdf`. [Migration und Messwerte](server-pdf-migration.md)

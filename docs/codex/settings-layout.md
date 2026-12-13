@@ -20,8 +20,9 @@ Das Redesign basiert auf `c182b98` von `origin/master`. Dieser Stand enthält di
 | Brauanlage | Audio | `/settings/controller/audio` |
 | Gärung | Gärungsbenachrichtigungen | `/settings/fermentation/notifications` |
 | System | Entwicklung | `/settings/development` |
+| System | Systemdienste | `/settings/services` |
 
-Neue Gruppen lassen sich über die Routentabelle und den Navigationskatalog ergänzen. BeerDataStore #91 ist dadurch vorbereitet. Die Liste enthält ausschließlich die zwölf implementierten Einstellungsbereiche.
+Neue Gruppen lassen sich über die Routentabelle und den Navigationskatalog ergänzen. Systemdienste verwendet BeerDataStore `GET/PUT /config/services` für die drei optionalen Browserlinks und die bestehende Dirty-/Busy-Statusmeldung.
 
 ## Architektur und Zustände
 

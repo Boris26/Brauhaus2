@@ -1,3 +1,4 @@
+import {SystemServicesSettings} from '../components/SystemServicesSettings/SystemServicesSettings';
 import React from 'react';
 import './SettingsPage.css';
 import {PushService, getPermissionState, isPushSupported} from '../../../utils/pushService';
@@ -171,6 +172,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
     private reportCalibration = (status: FormStatus) => this.reportStatus('calibration', status);
     private reportSensors = (status: FormStatus) => this.reportStatus('sensors', status);
     private reportFermentation = (status: FormStatus) => this.reportStatus('fermentation', status);
+    private reportServices = (status: FormStatus) => this.reportStatus('services', status);
+    private reportServicesSaved = () => this.setState({statusMessage: 'Systemdienste gespeichert.'});
     private reportFermentationSaved = () => this.setState({statusMessage: 'Gärungsbenachrichtigungen gespeichert.'});
     private refreshLearning = () => { void this.loadLearningStatus(); };
     private resetLearning = () => { void this.loadLearningStatus(true); };
@@ -786,6 +789,8 @@ export class SettingsPage extends React.Component<SettingsPageProps, SettingsPag
                         </>;
                     case 'fermentation':
                         return <FermentationNotificationSettings onSaved={this.reportFermentationSaved} onStatusChange={this.reportFermentation}/>;
+                    case 'services':
+                        return <SystemServicesSettings onSaved={this.reportServicesSaved} onStatusChange={this.reportServices}/>;
                     case 'development':
                         return <DeveloperSettings debug={debug} setDebug={setDebug}/>;
                 }

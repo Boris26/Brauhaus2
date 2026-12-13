@@ -1,14 +1,47 @@
 import React from 'react';
-import {render, screen, waitFor, within} from '@testing-library/react';
+import {act, render, screen, waitFor, within} from '@testing-library/react';
 import VersionPage from './VersionPage';
 import {getApplicationVersion} from '../../utils/version/appVersion';
 import {FermentationRepository} from '../../repositorys/FermentationRepository';
+import {ServiceSettingsRepository, serviceSettingsChanged} from '../../repositorys/ServiceSettingsRepository';
 
 jest.mock('../../repositorys/FermentationRepository', () => ({
     FermentationRepository: {getDevices: jest.fn()},
 }));
 
+jest.mock('../../utils/version/componentVersions', () => ({ComponentVersionService: {
+    getControlVersion: jest.fn(), getDatabaseVersion: jest.fn(),
+}}));
+jest.mock('../../utils/version/appVersion', () => ({getApplicationVersion: () => 'unknown'}));
+
+jest.mock('../../repositorys/ServiceSettingsRepository', () => ({
+    ServiceSettingsRepository: {getSettings: jest.fn()}, serviceSettingsChanged: 'service-settings-changed',
+}));
+const servicesRepository = ServiceSettingsRepository as jest.Mocked<typeof ServiceSettingsRepository>;
+const emptyServices = {fermentationSensor: {webUiUrl: null}, victoriaLogs: {webUiUrl: null}, postgresql: {webUiUrl: null}};
+beforeEach(() => { servicesRepository.getSettings.mockResolvedValue(emptyServices); });
+
+
 describe('VersionPage', () => {
+    it('shows only valid configured links and refreshes after saving without repeating diagnostics', async () => {
+        // Deliberate security-validation fixture.
+        // eslint-disable-next-line no-script-url
+        servicesRepository.getSettings.mockResolvedValue({...emptyServices, fermentationSensor: {webUiUrl: 'http://sensor/ui'}, victoriaLogs: {webUiUrl: 'javascript:alert(1)'}});
+        const control = jest.fn(async () => 'v1');
+        const database = jest.fn(async () => 'v2');
+        render(<VersionPage loadControlVersion={control} loadDatabaseVersion={database}/>);
+        const link = await screen.findByRole('link', {name: 'FermentationSensor – Weboberfläche öffnen'});
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(screen.getAllByRole('link')).toHaveLength(1);
+        servicesRepository.getSettings.mockResolvedValue({...emptyServices, postgresql: {webUiUrl: 'https://pg/admin'}});
+        act(() => { window.dispatchEvent(new Event(serviceSettingsChanged)); });
+        await screen.findByRole('link', {name: 'PostgreSQL Administration – Weboberfläche öffnen'});
+        expect(screen.queryByRole('link', {name: /FermentationSensor/})).not.toBeInTheDocument();
+        expect(control).toHaveBeenCalledTimes(1);
+        expect(database).toHaveBeenCalledTimes(1);
+    });
+
     beforeEach(() => {
         jest.mocked(FermentationRepository.getDevices).mockReset().mockImplementation(() => new Promise(() => {}));
     });
@@ -24,10 +57,8 @@ describe('VersionPage', () => {
 
         expect(screen.getByRole('heading', {name: 'Version'})).toBeInTheDocument();
         expect(screen.getByTestId('application-version')).toHaveTextContent('v2.0.0');
-        await waitFor(() => {
-            expect(screen.getByTestId('control-version')).toHaveTextContent('v1.2.3');
-            expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
-        });
+        await waitFor(() => expect(screen.getByTestId('control-version')).toHaveTextContent('v1.2.3'));
+        expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
     });
 
     it('renders the fallback value for an empty supplied UI version', (): void => {
@@ -64,10 +95,8 @@ describe('VersionPage', () => {
             />
         );
 
-        await waitFor(() => {
-            expect(screen.getByTestId('control-version')).toHaveTextContent('unknown');
-            expect(screen.getByTestId('database-version')).toHaveTextContent('unknown');
-        });
+        await waitFor(() => expect(screen.getByTestId('control-version')).toHaveTextContent('unknown'));
+        expect(screen.getByTestId('database-version')).toHaveTextContent('unknown');
     });
 
     it('keeps successful results visible when one request fails', async (): Promise<void> => {
@@ -81,8 +110,8 @@ describe('VersionPage', () => {
 
         await waitFor((): void => {
             expect(screen.getByTestId('control-version')).toHaveTextContent('Unavailable');
-            expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
         });
+        expect(screen.getByTestId('database-version')).toHaveTextContent('v1.1.0');
     });
 
     it('shows the connected status and current socket id', (): void => {

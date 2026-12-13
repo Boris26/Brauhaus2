@@ -32,3 +32,12 @@ The UI uses the database/backend service for persistent brewing data, not hardwa
 Dry-hop and fermentation-addition definitions use only `actionId`, `triggerType`, `triggerValue`, `triggerUnit`, `contactTime`, and `contactTimeUnit`. `triggerType` defines the trigger condition, `triggerValue` its numeric value, and `triggerUnit` the value's unit. Trigger units are `MINUTES | HOURS | DAYS | PLATO`; contact units exclude `PLATO`. `Hop.id` and additional-ingredient `id` remain master-data identities and are never action identities.
 
 Runtime routes are `GET /fermentation/beers/{finishedBeerId}/recipe-actions`, `POST .../{actionId}/complete`, `POST .../{actionId}/skip`, and `GET|POST /fermentation/beers/{finishedBeerId}/measurements`. Runtime status is `PENDING | COMPLETED | SKIPPED`; `due` and `contactEndsAt` are backend-owned projections. The UI reloads actions after commands and never persists a `DUE` state.
+
+## System service links
+
+Settings and Info use `GET/PUT /config/services` via existing DatabaseURL.
+The fixed record contains `fermentationSensor`, `victoriaLogs`, `postgresql`,
+each `{webUiUrl: string | null}`. PUT fully replaces; empty inputs send null;
+confirmed backend response is authoritative. Info reloads on mount, focus and
+same-window successful save, without changing version probes. See
+`../../SYSTEM_SERVICES.md`. This contract is implemented with BeerDataStore.
