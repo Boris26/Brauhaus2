@@ -1,6 +1,15 @@
 import {BubbleActivityDTO, FermentationGatewaySensorStatus, FermentationMeasurementDTO, FermentationMeasurementRuntimeState} from '../model/Fermentation';
+import {debugMetrics} from './debugMetrics';
 
-export type FermentationGatewayMessage =
+export const recoveryResources = ['measurements', 'activity', 'state', 'actions'] as const;
+export type GatewayRecoveryResource = typeof recoveryResources[number];
+export type GatewayRecovery = {generation: string; revisions: Record<GatewayRecoveryResource, number>};
+
+export const validGatewayRecovery = (value: any): value is GatewayRecovery =>
+  typeof value?.generation === 'string' && value.generation.length > 0
+  && recoveryResources.every(resource => Number.isSafeInteger(value.revisions?.[resource]) && value.revisions[resource] >= 0);
+
+export type FermentationGatewayMessage = {recovery?: GatewayRecovery} & (
   | {type: 'FERMENTATION_GATEWAY_SNAPSHOT'; sensors: FermentationGatewaySensorStatus[]}
   | {type: 'FERMENTATION_SENSOR_STATUS_CHANGED'; sensor: FermentationGatewaySensorStatus}
   | {type: 'FERMENTATION_SENSOR_RUNTIME_CHANGED'; deviceUid: string; measurementState: FermentationMeasurementRuntimeState; updatedAt: string}
@@ -8,7 +17,7 @@ export type FermentationGatewayMessage =
   | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE' | 'RECIPE_ACTIONS'}
   | {type: 'FERMENTATION_MEASUREMENT_RECORDED'; beerId: string; measurement: FermentationMeasurementDTO}
   | {type: 'FERMENTATION_MEASUREMENT_CREATED'; beerId: string; measurement: FermentationMeasurementDTO}
-  | {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED'; beerId: string; activity: BubbleActivityDTO};
+  | {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED'; beerId: string; activity: BubbleActivityDTO});
 
 export const buildFermentationGatewayWebSocketUrl = (location: Pick<Location, 'protocol' | 'host'> = window.location): string =>
   `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/fermentation/ui`;
@@ -43,10 +52,13 @@ export const parseFermentationGatewayMessage = (data: unknown): FermentationGate
 };
 
 const reconnectDelays = [2000, 5000, 10000, 20000, 30000];
+const stableConnectionMs = 30_000;
+const snapshotTimeoutMs = 10_000;
 
 export class FermentationGatewayWebSocketController {
   private socket?: WebSocket;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private snapshotTimer?: ReturnType<typeof setTimeout>;
   private reconnectAttempt = 0;
   private stopped = true;
 
@@ -64,42 +76,71 @@ export class FermentationGatewayWebSocketController {
 
   disconnect(): void {
     this.stopped = true;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+    this.clearSnapshotTimer();
     const socket = this.socket;
     this.socket = undefined;
-    socket?.close();
-    this.onConnectionChanged(false);
+    if (socket) {
+      socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+      socket.close();
+      this.onConnectionChanged(false);
+    }
+    this.reconnectAttempt = 0;
+  }
+
+  private clearSnapshotTimer(): void {
+    clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = undefined;
   }
 
   private openSocket(): void {
     if (this.stopped || this.socket) return;
     const socket = new WebSocket(this.url);
     this.socket = socket;
+    let snapshotAt: number | undefined;
+    let failed = false;
+    let snapshotTimedOut = false;
+    debugMetrics.communicationEvent('fermentation-gateway', 'connecting', {attempt: this.reconnectAttempt + 1});
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      this.reconnectAttempt = 0;
+      this.snapshotTimer = setTimeout(() => {
+        snapshotTimedOut = true;
+        socket.close(4000, 'Initial snapshot timeout');
+      }, snapshotTimeoutMs);
+      debugMetrics.communicationEvent('fermentation-gateway', 'open');
       this.onConnectionChanged(true);
     };
     socket.onmessage = event => {
       if (this.socket !== socket) return;
       const message = parseFermentationGatewayMessage(event.data);
-      if (message) this.onMessage(message);
-      else if (process.env.NODE_ENV === 'development') console.debug('Unbekannte Nachricht vom Gärsensor-Gateway ignoriert.');
+      if (!message) return;
+      if (message.type === 'FERMENTATION_GATEWAY_SNAPSHOT') {
+        if (snapshotAt !== undefined) return;
+        this.clearSnapshotTimer();
+        snapshotAt = performance.now();
+        debugMetrics.communicationEvent('fermentation-gateway', 'snapshot', {sensors: message.sensors.length});
+      }
+      this.onMessage(message);
     };
-    socket.onerror = () => socket.close();
-    socket.onclose = () => {
+    socket.onerror = () => { failed = true; };
+    socket.onclose = event => {
       if (this.socket !== socket) return;
+      this.clearSnapshotTimer();
       this.socket = undefined;
       this.onConnectionChanged(false);
-      if (!this.stopped) this.scheduleReconnect();
+      if (snapshotAt !== undefined && performance.now() - snapshotAt >= stableConnectionMs) this.reconnectAttempt = 0;
+      const reason = snapshotTimedOut ? 'snapshot-timeout' : failed ? 'transport-error' : 'peer-close';
+      debugMetrics.communicationEvent('fermentation-gateway', 'closed', {code: event?.code, reason});
+      this.scheduleReconnect(reason);
     };
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(reason: string): void {
     if (this.reconnectTimer || this.stopped) return;
     const delay = reconnectDelays[Math.min(this.reconnectAttempt, reconnectDelays.length - 1)];
     this.reconnectAttempt += 1;
+    debugMetrics.communicationEvent('fermentation-gateway', 'retry', {reason, delayMs: delay, attempt: this.reconnectAttempt});
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       this.openSocket();

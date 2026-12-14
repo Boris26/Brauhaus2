@@ -1,6 +1,6 @@
 import { BehaviorSubject, Subject } from 'rxjs';
 import { BeerActions, ProductionActions } from '../actions/actions';
-import { BREWING_STATUS_POLL_INTERVAL, BREWING_STATUS_REQUEST_TIMEOUT, confirmEpic$, discardBrewRecoveryEpic$, mapControlSocketEvent, nextProcedureStepEpic$, restoreBrewSessionEpic$, resumeBrewRecoveryEpic$, sendBrewingDataEpic$, startPollingEpic$, startWaterFillingEpic$, WATER_FILLING_MAX_DURATION, WATER_STATUS_REQUEST_TIMEOUT } from './productionEpics';
+import { BREWING_STATUS_POLL_INTERVAL, BREWING_STATUS_REQUEST_TIMEOUT, checkIsBackendAvailableEpic$, confirmEpic$, discardBrewRecoveryEpic$, mapControlSocketEvent, nextProcedureStepEpic$, restoreBrewSessionEpic$, resumeBrewRecoveryEpic$, sendBrewingDataEpic$, startPollingEpic$, startWaterFillingEpic$, WATER_FILLING_MAX_DURATION, WATER_STATUS_REQUEST_TIMEOUT } from './productionEpics';
 import { ProductionRepository } from '../repositorys/ProductionRepository';
 import {BackendAvailable} from '../reducers/productionReducer';
 import {BrewingData} from '../model/BrewingData';
@@ -20,6 +20,7 @@ jest.mock('../repositorys/ProductionRepository', () => ({
     sendBrewingData: jest.fn(),
     startBrewing: jest.fn(),
     getBrewingStatus: jest.fn(),
+    checkIsBackendAvailable: jest.fn(),
     confirm: jest.fn(),
     nextProcedureStep: jest.fn(),
     getBrewSession: jest.fn(),
@@ -193,6 +194,57 @@ describe('sendBrewingDataEpic$ failures', () => {
     action$.next(ProductionActions.sendBrewingData(createBrewingData()));
     await flushPromises();
     expect(emitted).toEqual([ProductionActions.brewingStartFailure('Das Rezept konnte nicht an den Controller übertragen werden.')]);
+    subscription.unsubscribe();
+  });
+});
+
+describe('controller HTTP discovery', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockedProductionRepository.checkIsBackendAvailable.mockReset();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('discovers a controller that comes online and stops probing until a socket disconnect', async () => {
+    const actions = new Subject<any>();
+    const available = mockedProductionRepository.checkIsBackendAvailable;
+    available.mockResolvedValueOnce(false).mockResolvedValue(true);
+    const emitted: any[] = [];
+    const subscription = checkIsBackendAvailableEpic$(actions).subscribe((action: any) => emitted.push(action));
+    actions.next(ProductionActions.checkIsBackenAvailable());
+    await flushPromises();
+    expect(available).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(20_000);
+    await flushPromises();
+    expect(emitted.map(action => action.payload.isBackenAvailable.isBackenAvailable)).toEqual([false, true]);
+    jest.advanceTimersByTime(120_000);
+    await flushPromises();
+    expect(available).toHaveBeenCalledTimes(2);
+    actions.next(ProductionActions.socketConnectionChanged(false));
+    await flushPromises();
+    expect(available).toHaveBeenCalledTimes(3);
+    subscription.unsubscribe();
+  });
+
+  it.each([401, 403])('rediscovers the controller after HTTP %s without a browser transition', async status => {
+    const actions = new Subject<any>();
+    const available = mockedProductionRepository.checkIsBackendAvailable;
+    available.mockRejectedValueOnce({response: {status}}).mockRejectedValueOnce({response: {status}}).mockResolvedValue(true);
+    const emitted: any[] = [];
+    const subscription = checkIsBackendAvailableEpic$(actions).subscribe((action: any) => emitted.push(action));
+    actions.next(ProductionActions.checkIsBackenAvailable());
+    await flushPromises();
+    jest.advanceTimersByTime(19_999);
+    expect(available).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    await flushPromises();
+    expect(available).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(39_999);
+    expect(available).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1);
+    await flushPromises();
+    expect(available).toHaveBeenCalledTimes(3);
+    expect(emitted.map(action => action.payload.isBackenAvailable.isBackenAvailable)).toEqual([false, true]);
     subscription.unsubscribe();
   });
 });

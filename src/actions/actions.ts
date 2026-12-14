@@ -679,6 +679,7 @@ export namespace ProductionActions {
         SET_BREWING_STATUS = 'ProductionActions.SET_BREWING_STATUS',
         STATUS_RESYNC_REQUEST = 'ProductionActions.STATUS_RESYNC_REQUEST',
         STATUS_STREAM_STALE = 'ProductionActions.STATUS_STREAM_STALE',
+        STATUS_READ_FAILED = 'ProductionActions.STATUS_READ_FAILED',
         STATUS_HEARTBEAT = 'ProductionActions.STATUS_HEARTBEAT',
         TELEMETRY_RECEIVED = 'ProductionActions.TELEMETRY_RECEIVED',
         WATER_SNAPSHOT = 'ProductionActions.WATER_SNAPSHOT',
@@ -756,6 +757,7 @@ export namespace ProductionActions {
 
     export interface StartPolling {
         readonly type: ActionTypes.START_POLLING
+        payload?: {delayInitialRead: boolean}
     }
 
     export interface StopPolling {
@@ -870,7 +872,7 @@ export namespace ProductionActions {
     export interface DiscardBrewRecoveryFailure { readonly type: ActionTypes.DISCARD_BREW_RECOVERY_FAILURE; payload: {error: string; requestGeneration: number}; }
 
     export interface CommunicationAction {
-        readonly type: ActionTypes.STATUS_RESYNC_REQUEST | ActionTypes.STATUS_STREAM_STALE |
+        readonly type: ActionTypes.STATUS_RESYNC_REQUEST | ActionTypes.STATUS_STREAM_STALE | ActionTypes.STATUS_READ_FAILED |
             ActionTypes.STATUS_HEARTBEAT | ActionTypes.TELEMETRY_RECEIVED | ActionTypes.COMMUNICATION_PHASE |
             ActionTypes.WATER_SNAPSHOT | ActionTypes.WATER_HEARTBEAT | ActionTypes.WATER_STREAM_STALE |
             ActionTypes.WATER_RESYNC_REQUEST | ActionTypes.WATER_READ_FAILED | ActionTypes.WATER_START_ACCEPTED | ActionTypes.HISTORY_UPDATED | ActionTypes.HISTORY_READ_FAILED |
@@ -878,7 +880,9 @@ export namespace ProductionActions {
         payload?: any;
     }
 
-    export function requestStatusSync(): CommunicationAction { return {type: ActionTypes.STATUS_RESYNC_REQUEST}; }
+    export function requestStatusSync(trigger?: string): CommunicationAction {
+        return {type: ActionTypes.STATUS_RESYNC_REQUEST, ...(trigger ? {payload: {trigger}} : {})};
+    }
     export function communicationPhase(phase: import('../utils/brewingStatus/snapshot').CommunicationPhase): CommunicationAction {
         return {type: ActionTypes.COMMUNICATION_PHASE, payload: {phase}};
     }
@@ -954,10 +958,8 @@ export namespace ProductionActions {
         return {type: ActionTypes.CONFIRM_FAILURE, payload: {error: aError}}
     }
 
-    export function startPolling(): StartPolling {
-        return {
-            type: ActionTypes.START_POLLING,
-        }
+    export function startPolling(delayInitialRead = false): StartPolling {
+        return {type: ActionTypes.START_POLLING, ...(delayInitialRead ? {payload: {delayInitialRead}} : {})};
     }
 
     export function stopPolling(): StopPolling {

@@ -66,6 +66,20 @@ describe('shared water observation', () => {
     expect(mock.stopWaterFilling).not.toHaveBeenCalled();
   });
 
+  it('backs off denied reads for a remote fill and restores the 1 Hz rate after access returns', async () => {
+    store.dispatch(Actions.socketConnectionChanged(true)); snapshot();
+    mock.getWaterStatus.mockRejectedValueOnce({response: {status: 403}});
+    store.dispatch(Actions.socketConnectionChanged(false)); await flush();
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(19_999); await flush();
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1); await flush();
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1000); await flush();
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(3);
+    expect(mock.stopWaterFilling).not.toHaveBeenCalled();
+  });
+
   it('rediscovers a fill started by another client while socket transport remains unavailable', async () => {
     mock.getWaterStatus.mockResolvedValueOnce(parseWaterSnapshot({...payload(0, 'IDLE'), fillId: null})!);
     store.dispatch({type: Actions.ActionTypes.WATER_RESYNC_REQUEST}); await flush();

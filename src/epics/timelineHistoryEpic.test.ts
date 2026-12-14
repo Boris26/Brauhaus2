@@ -71,6 +71,32 @@ describe('timeline cursor synchronization', () => {
         expect(get).toHaveBeenCalledTimes(2);
     });
 
+    it('schedules the final retry after a slow failed read has finished', async () => {
+        state.value.productionReducer.brewingStatus = modernStatus({process: {state: ProcessState.FINISHED}});
+        let fail!: (error: Error) => void;
+        get.mockImplementationOnce(() => new Promise((_resolve, reject) => {fail = reject;}));
+        start(); jest.advanceTimersByTime(6000); await flush();
+        expect(get).toHaveBeenCalledTimes(1);
+        fail(new Error('timeout')); await flush();
+        jest.advanceTimersByTime(2000); await flush();
+        expect(get).toHaveBeenCalledTimes(2);
+        expect(dataCollector.getMeasurementCount()).toBe(1);
+    });
+
+    it('does not poll repeatedly on an idle process after failed final reads', async () => {
+        state.value.productionReducer.brewingStatus = modernStatus({process: {state: ProcessState.DONE}});
+        get.mockRejectedValue(new Error('offline'));
+        start(); jest.advanceTimersByTime(0); await flush();
+        jest.advanceTimersByTime(2000); await flush();
+        jest.advanceTimersByTime(60_000); await flush();
+        expect(get).toHaveBeenCalledTimes(2);
+        get.mockResolvedValue(history([reading(1)]));
+        actions.next({type: Actions.ActionTypes.SOCKET_CONNECTION_CHANGED, payload: {connected: true}});
+        await flush();
+        expect(get).toHaveBeenCalledTimes(3);
+        expect(dataCollector.getMeasurementCount()).toBe(1);
+    });
+
     it('cancels an obsolete brew read instead of merging it into a new process', async () => {
         let resolve!: (value: unknown) => void;
         get.mockImplementationOnce(() => new Promise(r => {resolve = r;}));

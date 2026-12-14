@@ -14,6 +14,7 @@ import {AgitatorConfig, AgitatorDetailStatus} from "../model/Agitator";
 import {BrewSession} from "../model/BrewSession";
 import {WaterFillMode} from '../model/WaterStatus';
 import {parseWaterSnapshot} from '../utils/brewingStatus/waterSnapshot';
+import {controllerDiagnostic} from '../utils/controllerDiagnostics';
 
 const DEFAULT_WATER_STATUS: WaterStatus = { filledLiters: 0, targetLiters: 0, openClose: false };
 const DEFAULT_CONTROL_REQUEST_TIMEOUT = 8000;
@@ -51,6 +52,12 @@ const clearRequestTimeout = (aRequestConfig: ControlRequestConfig): void => {
     aRequestConfig.cleanup();
 };
 
+const diagnoseReadFailure = (resource: string, error: unknown, signal?: AbortSignal): void => {
+    if (signal?.aborted) return;
+    const failure = error as {response?: {status?: number}; code?: string} | undefined;
+    controllerDiagnostic('http-read-failed', {resource, status: failure?.response?.status, code: failure?.code});
+};
+
 const normalizeWaterStatus = (aValue: unknown): WaterStatus => {
     if (typeof aValue === 'object' && aValue !== null) {
         const raw = aValue as Partial<WaterStatus>;
@@ -78,6 +85,9 @@ export class ProductionRepository {
         const request = createRequestConfig(8000, signal);
         try {
             return (await axios.get(`${BaseURL}/ProcessTimeline`, {...request.config, params: {timelineId, ...cursor}})).data;
+        } catch (error) {
+            diagnoseReadFailure('timeline', error, signal);
+            throw error;
         } finally {
             clearRequestTimeout(request);
         }
@@ -255,7 +265,7 @@ export class ProductionRepository {
                 return DEFAULT_WATER_STATUS;
             }
         } catch (error) {
-            console.error('Fehler beim API-Aufruf', error);
+            diagnoseReadFailure('water', error, signal);
             if (aFailOnError) {
                 throw error;
             }
@@ -287,8 +297,13 @@ export class ProductionRepository {
                 const available: BackendAvailable = {
                     isBackenAvailable: true, statusText: response.statusText
                 };
-                const parsedBrewingStatus: BrewingStatus = statusFromResponse(response);
-                return { available, brewingStatus: parsedBrewingStatus };
+                // Legacy controllers can return an empty body before their
+                // first snapshot. An empty response cannot end an active poll.
+                const body = response.data;
+                if (typeof body !== 'object' || body === null || Array.isArray(body) || !Object.keys(body).length) {
+                    return {available, brewingStatus: undefined};
+                }
+                return {available, brewingStatus: statusFromResponse(response)};
             } else {
                 const available: BackendAvailable = {
                     isBackenAvailable: false, statusText: response.statusText
@@ -296,6 +311,7 @@ export class ProductionRepository {
                 return { available, brewingStatus: undefined };
             }
         } catch (error) {
+            diagnoseReadFailure('status', error, signal);
             let message = '';
             if (error instanceof Error) {
                 message = error.message;
@@ -381,15 +397,12 @@ export class ProductionRepository {
     }
 
     static async checkIsBackendAvailable(): Promise<boolean> {
-        return await ProductionRepository._doCheckIsBackendAvailable();
-    }
-
-    private static async _doCheckIsBackendAvailable(): Promise<boolean> {
         const request = createRequestConfig();
         try {
             const response = await axios.get(`${BaseURL}/Available/`, request.config);
             return response.status === 200;
         } catch (error) {
+            diagnoseReadFailure('availability', error);
             return false;
         } finally {
             clearRequestTimeout(request);

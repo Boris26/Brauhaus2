@@ -207,9 +207,19 @@ On-demand temperature uses bodyless `POST fermentation/beers/{encodedBeerId}/tem
 
 The fermentation measurement UI keeps `deviceUid` as the internal identity for status lookup, assignment, unassignment, and alias updates, but does not display it as user-facing sensor information. The sensor-owned `deviceName` remains read-only. The optional nullable `displayName` is changed only through `PATCH fermentation/devices/{encodedDeviceUid}` with `{displayName}`, and the UI reloads canonical BeerDataStore data after success. It must never call `POST fermentation/devices/register` to rename a device. Deployment of the PATCH route, response, and exact error contract is **Needs verification** with BeerDataStore.
 
-The browser opens a native RFC WebSocket (not Socket.IO) at same-origin `/api/fermentation/ui`, using `ws://` for an HTTP page and `wss://` for an HTTPS page. Caddy owns production routing. The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; `FERMENTATION_SENSOR_STATUS_CHANGED` carries one `sensor`. A sensor is keyed by `deviceUid`, has optional `deviceName` and `beerId`, an ISO-8601 `updatedAt`, and one of `REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`. `FERMENTATION_DATA_CHANGED` carries a non-empty `beerId` plus `change: MEASUREMENT | BUBBLE_ACTIVITY | STATE`; it is an invalidation signal only, and the UI reloads canonical BeerDataStore REST data rather than adopting data from the socket. Unknown messages are ignored. For a sensor status carrying `beerId`, the UI uses that explicit ID to target a refresh and does not infer another assignment.
+The browser opens a native RFC WebSocket (not Socket.IO) at same-origin `/api/fermentation/ui`, using `ws://` for an HTTP page and `wss://` for an HTTPS page. Caddy owns production routing. The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; `FERMENTATION_SENSOR_STATUS_CHANGED` carries one `sensor`. A sensor is keyed by `deviceUid`, has optional `deviceName` and `beerId`, an ISO-8601 `updatedAt`, and one of `REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`. `FERMENTATION_DATA_CHANGED` carries a non-empty `beerId` plus `change: MEASUREMENT | BUBBLE_ACTIVITY | STATE | RECIPE_ACTIONS`; it is an invalidation signal only, and the UI reloads canonical BeerDataStore REST data rather than adopting data from the socket. Unknown messages are ignored. For a sensor status carrying `beerId`, the UI uses that explicit ID to target a refresh and does not infer another assignment.
 
 This additive live-status contract does not change BeerDataStore REST DTOs or controller Socket.IO. Caddy routing and deployed gateway support are **Needs verification** outside this repository.
+
+The snapshot and applicable measurement, activity and invalidation events may
+include `recovery: {generation, revisions: {measurements, activity, state, actions}}`.
+The generation changes with the gateway process, and each revision counts the
+corresponding published gateway events. These values scope reconnect recovery.
+They are transient and independent from the persisted REST history cursors.
+Older gateways may omit the field. The initial snapshot remains the subscription
+barrier. See [Fermentation detail data loading](fermentation-data-loading.md)
+for the first-load and reconnect rules.
+
 
 ## Incremental fermentation measurement contract
 

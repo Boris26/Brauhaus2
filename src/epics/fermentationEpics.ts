@@ -1,16 +1,34 @@
 import {ofType} from 'redux-observable';
 import {defer, EMPTY, from, Observable, of} from 'rxjs';
 import {coalesceLatestMap} from '../utils/coalesceLatestMap';
-import {catchError, exhaustMap, filter, groupBy, map, mergeMap, switchMap, take, takeUntil} from 'rxjs/operators';
+import {catchError, distinctUntilChanged, exhaustMap, filter, groupBy, map, mergeMap, switchMap, take} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
-import {FermentationGatewayWebSocketController, FermentationGatewayMessage} from '../utils/FermentationGatewayWebSocketController';
+import {FermentationGatewayWebSocketController, FermentationGatewayMessage, validGatewayRecovery} from '../utils/FermentationGatewayWebSocketController';
 import {RootState} from '../reducers/rootReducer';
 import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from '../model/Fermentation';
-import {ApplicationActions, BeerActions} from '../actions/actions';
+import {ApplicationActions} from '../actions/actions';
+import {gatewayAssignmentMismatch, refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
+import {debugMetrics} from '../utils/debugMetrics';
+
+export {refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 import axios from 'axios';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
+
+const readRecovery = async <T>(resource: string, read: () => Promise<T>): Promise<T> => {
+  const started = performance.now();
+  let success = false;
+  try {
+    const value = await read();
+    success = true;
+    return value;
+  } finally {
+    debugMetrics.communicationEvent('fermentation-gateway', 'recovery-read-finished', {
+      resource, requests: 1, durationMs: Math.round(performance.now() - started), success,
+    });
+  }
+};
 
 const guidanceErrorMessage = (error: unknown): string => {
   if (axios.isAxiosError(error)) {
@@ -56,18 +74,21 @@ export const refreshFermentationDevicesEpic = (action$: any, state$?: {value: Ro
 export const refreshFermentationActionsEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.REFRESH_ACTIONS),
   groupBy((action: any) => action.payload.brewId),
-  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => {
+  mergeMap((group$: any) => group$.pipe(coalesceLatestMap((action: any) => {
     const {brewId, background} = action.payload;
     const forBrew = filter((event: any) => event.payload.brewId === brewId);
     // An invalidation during the aggregate read must be applied after its snapshot.
     const ready$ = state$.value.fermentationReducer.loadingIds.includes(brewId)
       ? action$.pipe(ofType(FermentationActionTypes.LOAD_SUCCESS, FermentationActionTypes.LOAD_FAILURE), forBrew, take(1))
       : of(null);
-    return ready$.pipe(switchMap(() => from(FermentationRepository.getActions(brewId)).pipe(
-      map(actions => FermentationActions.refreshActionsSuccess(brewId, actions)),
-      takeUntil(action$.pipe(ofType(FermentationActionTypes.LOAD), forBrew)),
-      catchError(() => background ? EMPTY : of(ApplicationActions.openErrorDialog(true, 'Gärungsaktionen nicht verfügbar', 'Die Gärungsaktionen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.'))),
-    )));
+    return ready$.pipe(switchMap(() => {
+      const read = () => FermentationRepository.getActions(brewId);
+      return from(background ? readRecovery('recipe-actions', read) : read()).pipe(
+        map(actions => FermentationActions.refreshActionsSuccess(brewId, actions)),
+        catchError(() => background ? of(FermentationActions.refreshActionsFailure(brewId))
+          : of(ApplicationActions.openErrorDialog(true, 'Gärungsaktionen nicht verfügbar', 'Die Gärungsaktionen konnten nicht aktualisiert werden. Bitte lade die Ansicht erneut.'))),
+      );
+    }));
   }))),
 );
 
@@ -170,17 +191,30 @@ export const updateDeviceDisplayNameEpic = (action$: any) => action$.pipe(
 );
 
 export const gatewayMessageAction = (message: FermentationGatewayMessage) => {
-  if (message.type === 'FERMENTATION_GATEWAY_SNAPSHOT') return FermentationActions.gatewaySnapshotReceived(message.sensors);
-  if (message.type === 'FERMENTATION_SENSOR_STATUS_CHANGED') return FermentationActions.gatewaySensorStatusChanged(message.sensor);
-  if (message.type === 'FERMENTATION_SENSOR_RUNTIME_CHANGED') return FermentationActions.gatewaySensorRuntimeChanged(message.deviceUid, message.measurementState, message.updatedAt);
-  if (message.type === 'FERMENTATION_SENSOR_CAPABILITIES_CHANGED') return FermentationActions.gatewayCapabilitiesChanged(message.deviceUid, message.capabilities);
-  if (message.type === 'FERMENTATION_MEASUREMENT_RECORDED' || message.type === 'FERMENTATION_MEASUREMENT_CREATED') return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
-  if (message.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED') return FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity));
-  return FermentationActions.gatewayDataChanged(message.beerId, message.change);
+  const withRecovery = <T>(action: T) => validGatewayRecovery(message.recovery)
+    ? {...action, meta: {gatewayRecovery: message.recovery}} : action;
+  switch (message.type) {
+    case 'FERMENTATION_GATEWAY_SNAPSHOT':
+      return withRecovery(FermentationActions.gatewaySnapshotReceived(message.sensors));
+    case 'FERMENTATION_SENSOR_STATUS_CHANGED':
+      return FermentationActions.gatewaySensorStatusChanged(message.sensor);
+    case 'FERMENTATION_SENSOR_RUNTIME_CHANGED':
+      return FermentationActions.gatewaySensorRuntimeChanged(message.deviceUid, message.measurementState, message.updatedAt);
+    case 'FERMENTATION_SENSOR_CAPABILITIES_CHANGED':
+      return FermentationActions.gatewayCapabilitiesChanged(message.deviceUid, message.capabilities);
+    case 'FERMENTATION_MEASUREMENT_RECORDED':
+    case 'FERMENTATION_MEASUREMENT_CREATED':
+      return withRecovery(FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]));
+    case 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED':
+      return withRecovery(FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity)));
+    case 'FERMENTATION_DATA_CHANGED':
+      return withRecovery(FermentationActions.gatewayDataChanged(message.beerId, message.change));
+  }
 };
 
 export const fermentationGatewayWebSocketEpic = (action$: any) => action$.pipe(
   ofType(FermentationActionTypes.GATEWAY_CONNECT, FermentationActionTypes.GATEWAY_DISCONNECT),
+  distinctUntilChanged((first: any, next: any) => first.type === next.type),
   switchMap((action: any) => {
     if (action.type === FermentationActionTypes.GATEWAY_DISCONNECT) {
       gatewayController?.disconnect();
@@ -201,53 +235,20 @@ export const fermentationGatewayWebSocketEpic = (action$: any) => action$.pipe(
   }),
 );
 
-/** Connectivity messages update transient status only; domain mutations have explicit socket payloads. */
+/** Refresh persisted device metadata only if the gateway reports a different assignment. */
 export const refreshFermentationAfterGatewayStatusEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.GATEWAY_SENSOR_STATUS_CHANGED, FermentationActionTypes.GATEWAY_CAPABILITIES_CHANGED),
   filter((action: any) => {
     const state = state$.value.fermentationReducer;
-    if (!Object.keys(state.byBrewId).length && !state.loadingIds.length) return false;
-    if (action.type !== FermentationActionTypes.GATEWAY_SENSOR_STATUS_CHANGED) return true;
-    const device = Object.values(state.byBrewId).flatMap(details => details.devices).find(value => value.deviceUid === action.payload.sensor.deviceUid);
-    return !device || (device.activeAssignment?.beerId ?? null) !== (action.payload.sensor.beerId ?? null);
+    const details = Object.values(state.byBrewId);
+    if (!details.length && !state.loadingIds.length) return false;
+    const devices = details.flatMap(detail => detail.devices);
+    if (action.type === FermentationActionTypes.GATEWAY_CAPABILITIES_CHANGED) {
+      return !devices.some(device => device.deviceUid === action.payload.deviceUid);
+    }
+    return gatewayAssignmentMismatch([action.payload.sensor], devices);
   }),
   map(() => FermentationActions.refreshDevices()),
-);
-
-/** Translate gateway invalidations into targeted REST reloads; socket payloads never replace canonical data. */
-export const refreshFermentationAfterGatewayDataEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
-  ofType(FermentationActionTypes.GATEWAY_DATA_CHANGED, FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED),
-  mergeMap((action: any) => {
-    const {byBrewId, loadingIds} = state$.value.fermentationReducer;
-    if (action.type === FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED) {
-      const brewIds = new Set([...Object.keys(byBrewId), ...loadingIds]);
-      return of(BeerActions.getFinishedBeers(true), FermentationActions.refreshDevices(),
-        ...Array.from(brewIds, brewId => FermentationActions.refreshActions(brewId, true)),
-        ...Object.keys(state$.value.fermentationReducer.guidanceByBrewId ?? {}).map(brewId => FermentationActions.loadGuidance(brewId)),
-        ...Object.entries(state$.value.fermentationReducer.bubbleActivityByBrewId).map(([brewId, bubble]) => FermentationActions.loadBubbleActivity(brewId, bubble.selectedRange, true)));
-    }
-    const {beerId, change} = action.payload;
-    if (change === 'STATE') return of(BeerActions.getFinishedBeers(true), FermentationActions.refreshDevices(),
-      ...(state$.value.fermentationReducer.guidanceByBrewId?.[beerId] ? [FermentationActions.loadGuidance(beerId)] : []));
-    if (change === 'RECIPE_ACTIONS' && (Object.prototype.hasOwnProperty.call(byBrewId, beerId) || loadingIds.includes(beerId))) {
-      return of(FermentationActions.refreshActions(beerId, true));
-    }
-    if (change === 'BUBBLE_ACTIVITY') {
-      const bubble = state$.value.fermentationReducer.bubbleActivityByBrewId[beerId];
-      return bubble ? of(FermentationActions.loadBubbleActivity(beerId, bubble.selectedRange, true)) : EMPTY;
-    }
-    if (change === 'MEASUREMENT' && (byBrewId[beerId] || loadingIds.includes(beerId))) return of(FermentationActions.recoverMeasurements(beerId));
-    return EMPTY;
-  }),
-);
-
-export const recoverMeasurementsAfterReconnectEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
-  ofType(FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED),
-  mergeMap((action: any) => {
-    const state = state$.value.fermentationReducer;
-    const brewIds = new Set([...Object.keys(state.byBrewId), ...state.loadingIds, ...Object.keys(state.errors ?? {})]);
-    return of(...Array.from(brewIds, brewId => FermentationActions.recoverMeasurements(brewId)));
-  }),
 );
 
 export const recoverMeasurementsEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
@@ -260,12 +261,12 @@ export const recoverMeasurementsEpic = (action$: any, state$: {value: RootState}
     return ready$.pipe(switchMap(() => defer(async () => {
       const cursor = state$.value.fermentationReducer.measurementCursors?.[brewId];
       try {
-        const measurements = await FermentationRepository.getMeasurementsAfter(brewId, cursor);
+        const measurements = await readRecovery('measurements', () => FermentationRepository.getMeasurementsAfter(brewId, cursor));
         const warning = measurements.length && !measurements.at(-1)?.createdAt ? 'Der Server liefert keinen Persistenzcursor. Bei Verbindungsabbrüchen wird die Messhistorie vollständig abgeglichen.' : undefined;
         return FermentationActions.recoverMeasurementsSuccess(brewId, measurements, warning);
       } catch (error) {
         if (!cursor || !axios.isAxiosError(error) || ![400, 404, 422].includes(error.response?.status ?? 0)) throw error;
-        const measurements = await FermentationRepository.getMeasurementsAfter(brewId);
+        const measurements = await readRecovery('measurements-fallback', () => FermentationRepository.getMeasurementsAfter(brewId));
         return FermentationActions.recoverMeasurementsSuccess(brewId, measurements, 'Der gespeicherte Cursor wurde nicht akzeptiert. Die Messhistorie wurde vollständig abgeglichen.');
       }
     })), catchError(error => of(FermentationActions.recoverMeasurementsFailure(brewId, guidanceErrorMessage(error)))));
@@ -290,12 +291,13 @@ export const loadBubbleActivityEpic = (action$: any, state$?: {value: RootState}
       try {
         // Do not advance an ID cursor past a temporarily future-dated window.
         // The shared chart domain hides future points; REST reads have no upper cutoff.
-        const activity = await FermentationRepository.getBubbleActivity(brewId, bounds.from, undefined, afterId);
+        const read = () => FermentationRepository.getBubbleActivity(brewId, bounds.from, undefined, afterId);
+        const activity = incremental ? await readRecovery('activity', read) : await read();
         const warning = incremental && !afterId ? 'Gäraktivität wurde für den gewählten Zeitraum abgeglichen; kein bestätigter Aktivitätscursor vorhanden.' : undefined;
         return FermentationActions.loadBubbleActivitySuccess(brewId, range, activity, bounds.from, warning);
       } catch (error) {
         if (!afterId || !axios.isAxiosError(error) || ![400, 404, 422].includes(error.response?.status ?? 0)) throw error;
-        const activity = await FermentationRepository.getBubbleActivity(brewId, bounds.from);
+        const activity = await readRecovery('activity-fallback', () => FermentationRepository.getBubbleActivity(brewId, bounds.from));
         return FermentationActions.loadBubbleActivitySuccess(brewId, range, activity, bounds.from, 'Der Server unterstützt die Nachholung per Aktivitätscursor nicht. Der gewählte Zeitraum wurde abgeglichen.');
       }
     }).pipe(
@@ -307,17 +309,20 @@ export const loadBubbleActivityEpic = (action$: any, state$?: {value: RootState}
 export const loadFermentationGuidanceEpic = (action$: any, state$?: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.LOAD_GUIDANCE),
   groupBy((action: any) => action.payload.brewId),
-  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => {
-    const brewId = action.payload.brewId;
+  mergeMap((group$: any) => group$.pipe(coalesceLatestMap((action: any) => {
+    const {brewId, recovery} = action.payload;
     const pending = () => state$?.value.fermentationReducer.guidancePendingIds.some(id => id.startsWith(`${brewId}/`));
     const ready$ = pending() ? action$.pipe(filter(() => !pending()), take(1)) : of(null);
     return ready$.pipe(switchMap(() => defer(() => {
       const revisions = state$?.value.fermentationReducer.guidanceRevisions?.[brewId];
+      const recipe = state$?.value.fermentationReducer.guidanceByBrewId[brewId]?.recipe;
+      const read = <T>(resource: string, request: () => Promise<T>) =>
+        guidanceResource(recovery ? readRecovery(resource, request) : request());
       return from(Promise.all([
-      guidanceResource(FermentationRepository.getRecipeGuidance(brewId)),
-      guidanceResource(FermentationRepository.getPlan(brewId)),
-      guidanceResource(FermentationRepository.getPhaseHistory(brewId)),
-      guidanceResource(FermentationRepository.getJournal(brewId)),
+        recovery && recipe?.status === 'loaded' ? Promise.resolve(recipe) : read('fermentation-recipe', () => FermentationRepository.getRecipeGuidance(brewId)),
+        read('fermentation-plan', () => FermentationRepository.getPlan(brewId)),
+        read('fermentation-phases', () => FermentationRepository.getPhaseHistory(brewId)),
+        read('fermentation-journal', () => FermentationRepository.getJournal(brewId)),
       ])).pipe(map(([recipe, plan, phases, journal]) => FermentationActions.loadGuidanceResult(brewId, {recipe, plan, phases, journal}, revisions)));
     })));
   })))
@@ -386,4 +391,4 @@ export const deleteFermentationJournalEntryEpic = (action$: any) => action$.pipe
   ))))
 );
 
-export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, loadBubbleActivityEpic, loadFermentationGuidanceEpic, refreshFermentationPhasesEpic, saveFermentationPlanEpic, addFermentationTemperatureChangeEpic, updateFermentationPhaseNoteEpic, createFermentationJournalEntryEpic, updateFermentationJournalEntryEpic, deleteFermentationJournalEntryEpic];
+export const fermentationEpics = [loadFermentationEpic, refreshFermentationDevicesEpic, refreshFermentationActionsEpic, createMeasurementEpic, requestTemperatureEpic, completeFermentationActionEpic, skipFermentationActionEpic, assignDeviceEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic, fermentationGatewayWebSocketEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationAfterGatewayDataEpic, recoverMeasurementsEpic, loadBubbleActivityEpic, loadFermentationGuidanceEpic, refreshFermentationPhasesEpic, saveFermentationPlanEpic, addFermentationTemperatureChangeEpic, updateFermentationPhaseNoteEpic, createFermentationJournalEntryEpic, updateFermentationJournalEntryEpic, deleteFermentationJournalEntryEpic];

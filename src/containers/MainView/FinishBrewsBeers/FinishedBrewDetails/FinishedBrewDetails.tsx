@@ -29,6 +29,7 @@ interface Props {
   guidanceWriteErrors?: Record<string, string>;
   bubbleActivity: BubbleActivity[];
   bubbleActivityRange: BubbleActivityRange;
+  bubbleActivityLoadedRange?: BubbleActivityRange;
   bubbleActivityLoading: boolean;
   bubbleActivityError?: string;
   bubbleActivityWarning?: string;
@@ -45,6 +46,8 @@ interface Props {
   sensorControl?: React.ReactNode;
   error?: string;
   load: (id: string) => void;
+  openView?: (id: string) => void;
+  closeView?: (id: string) => void;
   loadGuidance?: (id: string) => void;
   loadBubbleActivity: (id: string, range: BubbleActivityRange) => void;
   save: (value: CreateFermentationMeasurement) => void;
@@ -96,7 +99,17 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const [chartNow, setChartNow] = useState(Date.now);
   useEffect(() => { setChartRange(initialChartRange); setTemperatureRange(initialChartRange); setSmoothPressure(true); }, [props.brew.id, initialChartRange]);
   useEffect(() => { const timer = window.setInterval(() => setChartNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
-  useEffect(() => { props.loadBubbleActivity(props.brew.id, initialChartRange); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (props.bubbleActivityLoadedRange !== initialChartRange || props.bubbleActivityRange !== initialChartRange) {
+      props.loadBubbleActivity(props.brew.id, initialChartRange);
+    }
+  }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const {openView, closeView} = props;
+  const brewId = props.brew.id;
+  useEffect(() => {
+    openView?.(brewId);
+    return () => closeView?.(brewId);
+  }, [brewId, openView, closeView]);
   const loadedDetails = props.details ?? emptyDetails;
   const guidancePendingIds = props.guidancePendingIds ?? [];
   const guidanceWriteErrors = props.guidanceWriteErrors ?? {};
@@ -238,6 +251,7 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
     guidanceWriteErrors: state.fermentationReducer.guidanceWriteErrors,
     bubbleActivity: bubble?.activity ?? emptyBubbleActivity,
     bubbleActivityRange: bubble?.selectedRange ?? '24h',
+    bubbleActivityLoadedRange: bubble?.loadedRange,
     bubbleActivityLoading: bubble?.loading ?? false,
     bubbleActivityError: bubble?.error,
     bubbleActivityWarning: bubble?.warning,
@@ -254,6 +268,8 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
   };
 };
 const mapDispatch = (dispatch: any) => ({
+  openView: (id: string) => dispatch(FermentationActions.viewOpened(id)),
+  closeView: (id: string) => dispatch(FermentationActions.viewClosed(id)),
   load: (id: string) => dispatch(FermentationActions.load(id)),
   recoverMeasurements: (id: string) => dispatch(FermentationActions.recoverMeasurements(id)),
   loadGuidance: (id: string) => dispatch(FermentationActions.loadGuidance(id)),
