@@ -39,12 +39,29 @@ export default function ProcessArrowBar<Id extends string>({label, items, compac
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!bar) return;
-    const measure = () => setWidth(bar.getBoundingClientRect().width);
-    measure();
+    let measuredWidth = bar.getBoundingClientRect().width;
+    setWidth(measuredWidth);
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
+    let frame: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = entry.contentRect.width;
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (nextWidth === measuredWidth) {
+        frame = undefined;
+        return;
+      }
+      // Reflowing the rows changes the observed height. Commit outside observer delivery.
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        measuredWidth = nextWidth;
+        setWidth(nextWidth);
+      });
+    });
     observer.observe(bar);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   return <div ref={barRef} role="group" aria-label={label} className={`process-arrow-bar${compact ? ' is-compact' : ''}`}
