@@ -1,5 +1,5 @@
 import React from 'react';
-import {ClippedActiveDot, gapLine, isolatedDot, temperatureDomain, numericAxis} from '../../../../../utils/fermentationChartPresentation';
+import {ClippedActiveDot, gapLine, manualLine, isolatedDot, temperatureDomain, numericAxis} from '../../../../../utils/fermentationChartPresentation';
 import {CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {FermentationAction, FermentationMeasurement} from '../../../../../model/Fermentation';
 import {actionAmountLabel} from '../../../../../utils/fermentation';
@@ -8,7 +8,7 @@ import '../FermentationCharts.css';
 import {chartRowsWithGaps, FERMENTATION_CHART_MARGIN, FermentationChartWindow, fermentationChartWindow, formatFermentationTime} from '../../../../../utils/fermentationCharts';
 
 interface Props { fermentationStartedAt?: string | null; measurements: FermentationMeasurement[]; actions?: FermentationAction[]; initialRange?: FermentationChartRange; timeWindow?: FermentationChartWindow; range?: FermentationChartRange; onRangeChange?: (range: FermentationChartRange) => void; }
-interface ChartPoint { timestamp: number; label: string; beerTemperature?: number; ambientTemperature?: number; plato?: number; startsNewSegment?: boolean; segment?: number; }
+interface ChartPoint { timestamp: number; label: string; beerTemperature?: number; ambientTemperature?: number; plato?: number; startsNewSegment?: boolean; segment?: number; sources?: Record<string, FermentationMeasurement['source']>; }
 interface ActionMarker {actionId: string; timestamp: number; label: string;}
 export type FermentationChartRange = '6h' | '24h' | '7d' | 'all';
 
@@ -60,7 +60,18 @@ export const buildFermentationChartData = (measurements: FermentationMeasurement
     const current = points.get(timestamp) ?? {timestamp, label: new Intl.DateTimeFormat('de-DE', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}).format(new Date(timestamp))};
     points.set(timestamp, current); return current;
   };
-  measurements.forEach(measurement => { const point = pointFor(measurement.measuredAt); if (!point) return; if (finite(measurement.beerTemperatureC)) point.beerTemperature = measurement.beerTemperatureC; if (finite(measurement.ambientTemperatureC)) point.ambientTemperature = measurement.ambientTemperatureC; if (finite(measurement.plato)) point.plato = measurement.plato; if (measurement.startsNewSegment) point.startsNewSegment = true; });
+  measurements.forEach(measurement => {
+    const point = pointFor(measurement.measuredAt);
+    if (!point) return;
+    const values = {beerTemperature: measurement.beerTemperatureC, ambientTemperature: measurement.ambientTemperatureC, plato: measurement.plato};
+    (Object.keys(values) as (keyof typeof values)[]).forEach(key => {
+      const value = values[key];
+      if (!finite(value)) return;
+      point[key] = value;
+      point.sources = {...point.sources, [key]: measurement.source};
+    });
+    if (measurement.startsNewSegment) point.startsNewSegment = true;
+  });
   let segment = 0;
   return Array.from(points.values()).sort((a, b) => a.timestamp - b.timestamp).map((point, index) => {
     if (index && (point.startsNewSegment)) segment++;
@@ -92,7 +103,7 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
   return <>
     <div className="fermentation-chart-heading">
       <h4 id="fermentation-history-title">Messwertverlauf</h4>
-      <div className="fermentation-chart-controls"><span className="fermentation-chart-info" tabIndex={0} role="note" aria-label="Darstellung des Messwertverlaufs" title="Durchgezogen: reguläre Messwerte, auch historische änderungsabhängige Übertragung. Grau gestrichelt: markierte Messunterbrechung oder unbekannter Verlauf bei fehlenden Werten. Verbindungen enthalten keine interpolierten Messwerte. Nummerierte Ereignisse: Details per Tooltip.">ⓘ</span><div className="fermentation-range-selector" role="group" aria-label="Zeitraum des Temperaturverlaufs">
+      <div className="fermentation-chart-controls"><span className="fermentation-chart-info" tabIndex={0} role="note" aria-label="Darstellung des Messwertverlaufs" title="Durchgezogen: reguläre Messwerte und lineare Verbindungen zwischen manuellen Messpunkten, auch bei großen Zeitabständen. Grau gestrichelt: markierte Messunterbrechung oder unbekannter Verlauf bei fehlenden Werten. Verbindungen enthalten keine interpolierten Messwerte. Nummerierte Ereignisse: Details per Tooltip.">ⓘ</span><div className="fermentation-range-selector" role="group" aria-label="Zeitraum des Temperaturverlaufs">
         {CHART_RANGES.map(([value, label]) => <button key={value} type="button" className={range === value ? 'is-selected' : ''} aria-pressed={range === value} onClick={() => (props.onRangeChange ?? setRange)(value)}>{label}</button>)}
       </div></div>
     </div>
@@ -123,6 +134,9 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
           <Line yAxisId="temperature" type="linear" dataKey="beerTemperature" name="Biertemperatur" stroke={COLOR_SUCCESS} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "beerTemperature")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
           <Line yAxisId="temperature" type="linear" dataKey="ambientTemperature" name="Außentemperatur" stroke={COLOR_INFO} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "ambientTemperature")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
           <Line yAxisId="plato" type="linear" dataKey="plato" name="Plato" stroke={COLOR_WARNING} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "plato")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
+          {manualLine(data, 'beerTemperature', 'temperature', COLOR_SUCCESS)}
+          {manualLine(data, 'ambientTemperature', 'temperature', COLOR_INFO)}
+          {manualLine(data, 'plato', 'plato', COLOR_WARNING)}
           {gapLine(data, 'beerTemperature', 'temperature')}
           {gapLine(data, 'ambientTemperature', 'temperature')}
           {gapLine(data, 'plato', 'plato')}
