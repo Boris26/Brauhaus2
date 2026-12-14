@@ -89,4 +89,19 @@ describe('FermentationGatewayWebSocketController', () => {
     expect(states).toContain(true);
     controller.disconnect();
   });
+
+  it('ignores a queued event from an obsolete socket after reconnect', () => {
+    const onMessage = jest.fn();
+    const controller = new FermentationGatewayWebSocketController(onMessage, jest.fn(), 'ws://host/api/fermentation/ui');
+    controller.connect();
+    const old = MockWebSocket.instances[0];
+    old.onclose?.();
+    jest.advanceTimersByTime(2000);
+    const data = JSON.stringify({type: 'FERMENTATION_GATEWAY_SNAPSHOT', sensors: []});
+    old.onmessage?.({data});
+    expect(onMessage).not.toHaveBeenCalled();
+    MockWebSocket.instances[1].onmessage?.({data});
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    controller.disconnect();
+  });
 });

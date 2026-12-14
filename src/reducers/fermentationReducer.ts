@@ -1,17 +1,21 @@
 import isEqual from 'lodash/isEqual';
+import {confirmedBubbleCursor, confirmedMeasurementCursor, mergeBubbleActivity, mergeMeasurements} from '../utils/fermentationHistory';
+import {FermentationMeasurementCursor} from '../model/Fermentation';
 import {FermentationActionTypes} from '../actions/fermentation.actions';
 import {BubbleActivity, BubbleActivityRange, FermentationAction, FermentationDetails, FermentationGatewaySensorStatus, FermentationGuidance, FermentationJournalEntry, FermentationMeasurement} from '../model/Fermentation';
 
-export interface BubbleActivityState {activity: BubbleActivity[]; loading: boolean; error?: string; selectedRange: BubbleActivityRange;}
+export interface BubbleActivityState {activity: BubbleActivity[]; loading: boolean; error?: string; warning?: string; selectedRange: BubbleActivityRange; loadedRange?: BubbleActivityRange; cursor?: string;}
+export interface FermentationState {
+  measurementCursors?: Record<string, FermentationMeasurementCursor | undefined>;
+  bufferedMeasurements?: Record<string, FermentationMeasurement[]>;
+  recoveryByBrewId?: Record<string, {loading: boolean; error?: string; warning?: string}>;
+  guidanceRevisions?: Record<string, Partial<Record<keyof FermentationGuidance, number>>>;
+}
 export interface FermentationState { byBrewId: Record<string, FermentationDetails>; guidanceByBrewId: Record<string, FermentationGuidance>; guidancePendingIds: string[]; guidanceWriteErrors: Record<string, string>; bubbleActivityByBrewId: Record<string, BubbleActivityState>; loadingIds: string[]; savingMeasurementIds: string[]; temperatureRequests: Record<string, string>; temperatureRequestErrors: Record<string, string>; completingActionIds: string[]; completeActionErrors: Record<string, string>; skippingActionIds: string[]; skipActionErrors: Record<string, string>; assigningDeviceIds: string[]; unassigningDeviceIds: string[]; updatingDeviceDisplayNameIds: string[]; deviceDisplayNameErrors: Record<string, string>; assignmentErrors: Record<string, string>; unassignmentErrors: Record<string, string>; errors: Record<string, string>; gatewayConnected: boolean; gatewaySnapshotReady: boolean; sensorsByDeviceUid: Record<string, FermentationGatewaySensorStatus>; }
 export const initialFermentationState: FermentationState = {byBrewId: {}, guidanceByBrewId: {}, guidancePendingIds: [], guidanceWriteErrors: {}, bubbleActivityByBrewId: {}, loadingIds: [], savingMeasurementIds: [], temperatureRequests: {}, temperatureRequestErrors: {}, completingActionIds: [], completeActionErrors: {}, skippingActionIds: [], skipActionErrors: {}, assigningDeviceIds: [], unassigningDeviceIds: [], updatingDeviceDisplayNameIds: [], deviceDisplayNameErrors: {}, assignmentErrors: {}, unassignmentErrors: {}, errors: {}, gatewayConnected: false, gatewaySnapshotReady: false, sensorsByDeviceUid: {}};
 const add = (xs: string[], id: string) => xs.includes(id) ? xs : [...xs, id];
 const remove = (xs: string[], id: string) => xs.filter(value => value !== id);
-const appendMeasurements = (current: FermentationMeasurement[], incoming: FermentationMeasurement[]) => {
-  const knownIds = new Set(current.map(measurement => measurement.id));
-  const additions = incoming.filter(measurement => !knownIds.has(measurement.id));
-  return additions.length === 0 ? current : [...current, ...additions].sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt));
-};
+const appendMeasurements = mergeMeasurements;
 const emptyGuidance = (): FermentationGuidance => ({
   recipe: {status: 'idle'}, plan: {status: 'idle'}, phases: {status: 'idle'}, journal: {status: 'idle'},
 });
@@ -45,12 +49,22 @@ const reconcileActions = (current: FermentationAction[], incoming: FermentationA
 export const fermentationActionRequestId = (brewId: string, actionId: string) => `${brewId}/${actionId}`;
 export const fermentationReducer = (state = initialFermentationState, action: any): FermentationState => {
   const p = action.payload || {};
+  const writtenResource: keyof FermentationGuidance | undefined = action.type === FermentationActionTypes.SAVE_PLAN_SUCCESS ? 'plan'
+    : [FermentationActionTypes.ADD_TEMPERATURE_CHANGE_SUCCESS, FermentationActionTypes.UPDATE_PHASE_NOTE_SUCCESS, FermentationActionTypes.REFRESH_PHASES_SUCCESS].includes(action.type) ? 'phases'
+    : [FermentationActionTypes.CREATE_JOURNAL_ENTRY_SUCCESS, FermentationActionTypes.UPDATE_JOURNAL_ENTRY_SUCCESS, FermentationActionTypes.DELETE_JOURNAL_ENTRY_SUCCESS].includes(action.type) ? 'journal' : undefined;
+  if (writtenResource) state = {...state, guidanceRevisions: {...state.guidanceRevisions, [p.brewId]: {...state.guidanceRevisions?.[p.brewId], [writtenResource]: (state.guidanceRevisions?.[p.brewId]?.[writtenResource] ?? 0) + 1}}};
   switch (action.type) {
     case FermentationActionTypes.LOAD: return {...state, loadingIds: add(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: ''}};
     case FermentationActionTypes.LOAD_SUCCESS: {
       const current = state.byBrewId[p.brewId];
-      const details = current ? {...p.details, actions: reconcileActions(current.actions, p.details.actions)} : p.details;
-      return {...state, loadingIds: remove(state.loadingIds, p.brewId), byBrewId: {...state.byBrewId, [p.brewId]: details}};
+      const buffered = state.bufferedMeasurements?.[p.brewId] ?? [];
+      const details = current
+        ? {...p.details, measurements: mergeMeasurements(current.measurements, [...p.details.measurements, ...buffered]), actions: reconcileActions(current.actions, p.details.actions)}
+        : buffered.length ? {...p.details, measurements: mergeMeasurements(p.details.measurements, buffered)} : p.details;
+      const bufferedMeasurements = {...state.bufferedMeasurements}; delete bufferedMeasurements[p.brewId];
+      return {...state, bufferedMeasurements, loadingIds: remove(state.loadingIds, p.brewId),
+        measurementCursors: {...state.measurementCursors, [p.brewId]: confirmedMeasurementCursor(state.measurementCursors?.[p.brewId], p.details.measurements)},
+        byBrewId: {...state.byBrewId, [p.brewId]: details}};
     }
     case FermentationActionTypes.LOAD_FAILURE: return {...state, loadingIds: remove(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
     case FermentationActionTypes.REFRESH_DEVICES_SUCCESS: {
@@ -125,24 +139,48 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       const sensor = state.sensorsByDeviceUid[p.deviceUid];
       return sensor ? {...state, sensorsByDeviceUid: {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, measurementState: p.measurementState, updatedAt: p.updatedAt}}} : state;
     }
+    case FermentationActionTypes.GATEWAY_CAPABILITIES_CHANGED: {
+      const sensor = state.sensorsByDeviceUid[p.deviceUid];
+      const byBrewId = Object.fromEntries(Object.entries(state.byBrewId).map(([id, details]) => [id, {...details,
+        devices: details.devices.map(device => device.deviceUid === p.deviceUid ? {...device, capabilities: p.capabilities} : device),
+      }]));
+      return {...state, byBrewId, sensorsByDeviceUid: sensor ? {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, capabilities: p.capabilities}} : state.sensorsByDeviceUid};
+    }
+    case FermentationActionTypes.RECOVER_MEASUREMENTS:
+      return {...state, recoveryByBrewId: {...state.recoveryByBrewId, [p.brewId]: {loading: true}}};
+    case FermentationActionTypes.RECOVER_MEASUREMENTS_FAILURE:
+      return {...state, recoveryByBrewId: {...state.recoveryByBrewId, [p.brewId]: {loading: false, error: p.error}}};
+    case FermentationActionTypes.RECOVER_MEASUREMENTS_SUCCESS:
     case FermentationActionTypes.MEASUREMENTS_RECEIVED: {
       const details = state.byBrewId[p.brewId];
-      if (!details) return state;
+      const recovered = action.type === FermentationActionTypes.RECOVER_MEASUREMENTS_SUCCESS;
+      const next = recovered ? {...state,
+        measurementCursors: {...state.measurementCursors, [p.brewId]: confirmedMeasurementCursor(state.measurementCursors?.[p.brewId], p.measurements || [])},
+        recoveryByBrewId: {...state.recoveryByBrewId, [p.brewId]: {loading: false, warning: p.warning}},
+      } : state;
+      if (!details) return !recovered && !state.loadingIds.includes(p.brewId) && !Object.prototype.hasOwnProperty.call(state.errors, p.brewId) ? state
+        : {...next, bufferedMeasurements: {...state.bufferedMeasurements, [p.brewId]: mergeMeasurements(state.bufferedMeasurements?.[p.brewId] ?? [], p.measurements || [])}};
       const measurements = appendMeasurements(details.measurements, p.measurements || []);
-      return measurements === details.measurements ? state : {...state, byBrewId: {...state.byBrewId, [p.brewId]: {...details, measurements}}};
+      return measurements === details.measurements ? next : {...next, byBrewId: {...state.byBrewId, [p.brewId]: {...details, measurements}}};
     }
     case FermentationActionTypes.BUBBLE_ACTIVITY_RECEIVED: {
       const bubble = state.bubbleActivityByBrewId[p.brewId];
-      if (!bubble || bubble.activity.some(item => item.deviceId === p.activity.deviceId && item.sequence === p.activity.sequence)) return state;
-      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {...bubble, activity: [...bubble.activity, p.activity]}}};
+      if (!bubble) return state;
+      const activity = mergeBubbleActivity(bubble.activity, [p.activity]);
+      return activity === bubble.activity ? state : {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {...bubble, activity}}};
     }
     case FermentationActionTypes.LOAD_GUIDANCE: {
       const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
       const loading = Object.fromEntries(Object.entries(current).map(([key, value]) => [key, {...value, status: 'loading', error: undefined}])) as unknown as FermentationGuidance;
       return {...state, guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: loading}};
     }
-    case FermentationActionTypes.LOAD_GUIDANCE_RESULT:
-      return {...state, guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: p.result}};
+    case FermentationActionTypes.LOAD_GUIDANCE_RESULT: {
+      const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
+      const result = Object.fromEntries((Object.keys(p.result) as (keyof FermentationGuidance)[]).map(resource => [resource,
+        (state.guidanceRevisions?.[p.brewId]?.[resource] ?? 0) === (p.revisions?.[resource] ?? 0) ? p.result[resource] : current[resource],
+      ])) as unknown as FermentationGuidance;
+      return {...state, guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: result}};
+    }
     case FermentationActionTypes.REFRESH_PHASES: {
       const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
       return {...state, guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: {...current, phases: {...current.phases, status: 'loading', error: undefined}}}};
@@ -178,7 +216,7 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       const operation = action.type === FermentationActionTypes.ADD_TEMPERATURE_CHANGE_SUCCESS ? 'temperature' : 'note';
       const requestId = guidanceRequestId(p.brewId, operation, p.phaseId); const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
       const phases = current.phases.data?.map(phase => phase.id !== p.phaseId ? phase : action.type === FermentationActionTypes.ADD_TEMPERATURE_CHANGE_SUCCESS
-        ? {...phase, temperatureChanges: [...phase.temperatureChanges, p.change]}
+        ? {...phase, temperatureChanges: phase.temperatureChanges.some(change => change.changedAt === p.change.changedAt && change.targetTemperature === p.change.targetTemperature) ? phase.temperatureChanges : [...phase.temperatureChanges, p.change]}
         : {...phase, note: p.note}) ?? [];
       return {...state, guidancePendingIds: remove(state.guidancePendingIds, requestId), guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: {...current, phases: {status: 'loaded', data: phases}}}};
     }
@@ -200,7 +238,8 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       const isCreate = action.type === FermentationActionTypes.CREATE_JOURNAL_ENTRY_SUCCESS;
       const requestId = guidanceRequestId(p.brewId, 'journal', isCreate ? undefined : p.entry.id); const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
       const existing = current.journal.data ?? [];
-      const journal = sortJournal(isCreate ? [...existing, p.entry] : existing.map(entry => entry.id === p.entry.id ? p.entry : entry));
+      const journal = sortJournal(existing.some(entry => entry.id === p.entry.id)
+        ? existing.map(entry => entry.id === p.entry.id ? p.entry : entry) : [...existing, p.entry]);
       return {...state, guidancePendingIds: remove(state.guidancePendingIds, requestId), guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: {...current, journal: {status: 'loaded', data: journal}}}};
     }
     case FermentationActionTypes.DELETE_JOURNAL_ENTRY_SUCCESS: {
@@ -215,13 +254,21 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       const requestId = guidanceRequestId(p.brewId, 'journal', entityId);
       return {...state, guidancePendingIds: remove(state.guidancePendingIds, requestId), guidanceWriteErrors: {...state.guidanceWriteErrors, [requestId]: p.error}};
     }
-    case FermentationActionTypes.LOAD_BUBBLE_ACTIVITY: return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {activity: state.bubbleActivityByBrewId[p.brewId]?.activity ?? [], loading: true, selectedRange: p.range}}};
-    case FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_SUCCESS:
+    case FermentationActionTypes.LOAD_BUBBLE_ACTIVITY: {
+      const current = state.bubbleActivityByBrewId[p.brewId];
+      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {...current, activity: current?.activity ?? [], loading: true, error: undefined, selectedRange: p.range}}};
+    }
+    case FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_SUCCESS: {
       if (state.bubbleActivityByBrewId[p.brewId]?.selectedRange !== p.range) return state;
-      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {activity: p.activity, loading: false, selectedRange: p.range}}};
+      const current = state.bubbleActivityByBrewId[p.brewId];
+      const merged = mergeBubbleActivity(current.activity, p.activity);
+      const activity = p.from ? merged.filter(value => Date.parse(value.windowEndedAt) >= Date.parse(p.from)) : merged;
+      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {activity, loading: false, selectedRange: p.range, loadedRange: p.range,
+        cursor: confirmedBubbleCursor(current.loadedRange === p.range ? current.cursor : undefined, p.activity), warning: p.warning}}};
+    }
     case FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_FAILURE:
       if (state.bubbleActivityByBrewId[p.brewId]?.selectedRange !== p.range) return state;
-      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {activity: [], loading: false, error: p.error, selectedRange: p.range}}};
+      return {...state, bubbleActivityByBrewId: {...state.bubbleActivityByBrewId, [p.brewId]: {...state.bubbleActivityByBrewId[p.brewId], loading: false, error: p.error}}};
     default: return state;
   }
 };

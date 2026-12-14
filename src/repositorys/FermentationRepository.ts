@@ -1,4 +1,5 @@
 import {BaseRepository} from './BaseRepository';
+import {FermentationMeasurementCursor} from '../model/Fermentation';
 import {BubbleActivity, BubbleActivityDTO, CreateFermentationMeasurement, FermentationAction, FermentationActionDTO, FermentationDetails, FermentationDevice, FermentationDeviceDTO, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementDTO, FermentationPhaseHistory, FermentationPlanEntry, FermentationRecipe, FermentationTemperatureChange, PhaseParameters, TemperatureRequestResultDTO, mapBubbleActivity, mapFermentationAction, mapFermentationDevice, mapFermentationMeasurement} from '../model/Fermentation';
 
 const fermentationStates = new Set(['FERMENTATION', 'DIACETYL_REST', 'COLD_CRASH', 'MATURATION']);
@@ -82,14 +83,16 @@ export class FermentationRepository extends BaseRepository {
     }
     return mapFermentationMeasurement(measurement);
   }
-  static async getMeasurementsAfter(finishedBeerId: string, afterId: string): Promise<FermentationMeasurement[]> {
-    const measurements = await this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/measurements?afterId=${encodeURIComponent(afterId)}`);
+  static async getMeasurementsAfter(finishedBeerId: string, cursor?: FermentationMeasurementCursor): Promise<FermentationMeasurement[]> {
+    const query = cursor ? `?afterTimestamp=${encodeURIComponent(cursor.createdAt)}&afterId=${encodeURIComponent(cursor.id)}` : '';
+    const measurements = await this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/measurements${query}`);
     return measurements.map(mapFermentationMeasurement);
   }
-  static async getBubbleActivity(finishedBeerId: string, from?: string, to?: string): Promise<BubbleActivity[]> {
+  static async getBubbleActivity(finishedBeerId: string, from?: string, to?: string, afterId?: string): Promise<BubbleActivity[]> {
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
+    if (afterId) query.set('afterId', afterId);
     const suffix = query.toString();
     const activity = await this.get<BubbleActivityDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/bubble-activity${suffix ? `?${suffix}` : ''}`);
     return activity.map(mapBubbleActivity);

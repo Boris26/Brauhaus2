@@ -41,22 +41,26 @@ describe('buildFermentationChartData', () => {
     expect(markers).toEqual([{actionId: 'done', timestamp: Date.parse('2026-09-11T10:22:00Z'), label: 'Mosaic 50 g'}]);
   });
 
-  it('filters ranges relative to the newest available measurement', () => {
+  it('filters ranges relative to current time, including stale and future histories', () => {
     const measurements: any[] = [
       {id: 'old', measuredAt: '2026-09-01T00:00:00Z'},
       {id: 'recent', measuredAt: '2026-09-07T20:00:00Z'},
       {id: 'latest', measuredAt: '2026-09-08T00:00:00Z'},
     ];
 
-    expect(filterFermentationMeasurementsByRange(measurements, '6h').map(value => value.id)).toEqual(['recent', 'latest']);
-    expect(filterFermentationMeasurementsByRange(measurements, '24h').map(value => value.id)).toEqual(['recent', 'latest']);
-    expect(filterFermentationMeasurementsByRange(measurements, '7d').map(value => value.id)).toEqual(['old', 'recent', 'latest']);
+    const now = Date.parse('2026-09-08T00:00:00Z');
+    expect(filterFermentationMeasurementsByRange(measurements, '6h', now).map(value => value.id)).toEqual(['recent', 'latest']);
+    expect(filterFermentationMeasurementsByRange(measurements, '24h', now).map(value => value.id)).toEqual(['recent', 'latest']);
+    expect(filterFermentationMeasurementsByRange(measurements, '7d', now).map(value => value.id)).toEqual(['old', 'recent', 'latest']);
+    expect(filterFermentationMeasurementsByRange(measurements, '6h', now + 86_400_000)).toEqual([]);
     expect(filterFermentationMeasurementsByRange(measurements, 'all')).toBe(measurements);
   });
 });
 
 describe('FermentationMeasurementsChart refresh rendering', () => {
-  const firstMeasurement: any = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-03T10:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'};
+  beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-08T00:06:00Z')));
+  afterEach(() => jest.restoreAllMocks());
+  const firstMeasurement: any = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-08T00:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'};
 
   it('skips an identical-props refresh and renders a newly supplied measurement', () => {
     const measurements = [firstMeasurement];
@@ -70,7 +74,7 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
     rerender(React.createElement(FermentationMeasurementsChart, {measurements, actions}));
     expect(LineChart).toHaveBeenCalledTimes(1);
 
-    const updatedMeasurements = [...measurements, {...firstMeasurement, id: 'm2', measuredAt: '2026-09-03T10:05:00Z', beerTemperatureC: 18.2}];
+    const updatedMeasurements = [...measurements, {...firstMeasurement, id: 'm2', measuredAt: '2026-09-08T00:05:00Z', beerTemperatureC: 18.2}];
     rerender(React.createElement(FermentationMeasurementsChart, {measurements: updatedMeasurements, actions}));
     expect(LineChart).toHaveBeenCalledTimes(2);
     expect(LineChart.mock.calls[1][0].data).toHaveLength(2);
@@ -91,7 +95,7 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
 
     fireEvent.click(screen.getByRole('button', {name: 'Alles'}));
     expect(screen.getByRole('button', {name: 'Alles'})).toHaveAttribute('aria-pressed', 'true');
-    expect(LineChart.mock.calls.at(-1)[0].data).toHaveLength(2);
+    expect(LineChart.mock.calls.at(-1)[0].data.filter((row: any) => !row.chartGap)).toHaveLength(2);
   });
 
   it('uses the supplied initial range without overwriting a later user selection', () => {

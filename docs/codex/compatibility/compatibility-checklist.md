@@ -75,10 +75,12 @@ When a compatibility-relevant change is requested, Codex must:
 ## Incremental fermentation history
 
 - [x] Preserves the unfiltered initial measurement route and DTO.
-- [x] Uses an additive `afterId` query and additive socket event types.
+- [x] Uses the complete temperature cursor `afterTimestamp=createdAt` plus `afterId`, and additive activity `afterId`; IDs remain decimal strings.
 - [x] Deduplicates at-least-once socket delivery without replacing history arrays.
 - [x] Keeps pressure/bubble data separate from canonical temperature/Plato history.
-- [ ] Verify BeerDataStore cursor ordering/error behavior and gateway post-persistence delivery.
+- [x] Coordinated current BeerDataStore cursor/order and canonical gateway events; REST-only watermark, snapshot subscription barrier, initial/reconnect races and legacy fallback covered by regression tests.
+- [x] Shared now-based chart range/domain/ticks; stored Pa mean unchanged, segment markers preserved and paused aggregate points isolated.
+- [ ] Verify deployed mixed-version recovery, clock skew and physical pause/resume behavior on hardware.
 
 
 ## Cumulative production temperature timeline

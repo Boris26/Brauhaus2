@@ -1,5 +1,11 @@
 # UI context for backend/database repository
 
+## Coordinated fermentation pipeline, 2026-12-14
+
+UI recovery now uses exact `(createdAt,id)` REST-confirmed temperature cursors and optional decimal-string activity `afterId` within the selected range. Live events never move these cursors. Activity reads omit upper `to` to avoid skipping future-dated lower IDs; display filters use the shared browser-now range. Canonical events are `FERMENTATION_MEASUREMENT_CREATED {beerId,measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId,activity}` with the same objects as GET. Initial gateway snapshot must follow subscription registration and precede queued live events. Legacy activity invalidation remains supported via coalesced REST reads.
+
+Both DTOs accept nullable `startsNewSegment`; an activity marker isolates the real aggregate point because its active-time window can span a pause. Pressure remains the stored calibrated window mean, without a second UI average/deadband. STATE covers phase/target/plan/journal mutations and refreshes loaded guidance plus brew/device data. Capability events are consumed. Local canonical writes are reconciled against in-flight read revisions. No controller/Braumeister contract changes. Backend/gateway migration deploys before UI and firmware; live hardware behavior remains Needs verification.
+
 ## Backend data the UI consumes and mutates
 
 The UI uses the database/backend service for persistent brewing data, not hardware control. Expected resources:
