@@ -3,6 +3,7 @@ import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XA
 import {BubbleActivity} from '../../../../../model/Fermentation';
 import {COLOR_ACCENT, COLOR_INFO} from '../../../../../colors';
 import '../FermentationCharts.css';
+import {chartRowsWithGaps, FERMENTATION_CHART_MARGIN, FermentationChartWindow, fermentationChartWindow, formatFermentationTime} from '../../../../../utils/fermentationCharts';
 
 export interface BubbleActivityChartPoint {
   timestamp: number;
@@ -10,12 +11,12 @@ export interface BubbleActivityChartPoint {
   averagePressureDeltaPa: number | null;
   bubbleCount?: number;
   windowSeconds?: number;
+  startsNewSegment?: boolean | null;
+  segment?: number;
 }
 
 type BubbleActivityMeasurementPoint = BubbleActivityChartPoint & {bubbleCount: number; windowSeconds: number};
 
-const PRESSURE_SMOOTHING_WINDOW = 5;
-const PRESSURE_NOISE_DEADBAND_PA = 0.1;
 const ACTIVITY_GAP_TOLERANCE_FACTOR = 1.5;
 
 const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
@@ -46,55 +47,35 @@ const normalizedBubbleActivity = (activity: BubbleActivity[]): BubbleActivityMea
     averagePressureDeltaPa: typeof value.averagePressureDeltaPa === 'number' && Number.isFinite(value.averagePressureDeltaPa) ? value.averagePressureDeltaPa : null,
     bubbleCount: value.bubbleCount,
     windowSeconds: value.windowSeconds,
+    startsNewSegment: value.startsNewSegment,
   }))
   .sort((left, right) => left.timestamp - right.timestamp);
 
 const hasActivityGap = (previous: BubbleActivityMeasurementPoint, point: BubbleActivityMeasurementPoint): boolean =>
   point.timestamp - previous.timestamp > Math.max(previous.windowSeconds, point.windowSeconds) * 1000 * ACTIVITY_GAP_TOLERANCE_FACTOR;
 
-const smoothPressureDelta = (points: BubbleActivityMeasurementPoint[]): BubbleActivityMeasurementPoint[] => {
-  const recentPressureValues: number[] = [];
-
-  return points.map((point, index) => {
+export const buildBubbleActivityChartData = (activity: BubbleActivity[]): BubbleActivityChartPoint[] => {
+  let segment = 0;
+  return normalizedBubbleActivity(activity).map((point, index, points) => {
     const previous = points[index - 1];
-    if (previous && hasActivityGap(previous, point)) recentPressureValues.length = 0;
-
-    if (point.averagePressureDeltaPa === null) {
-      recentPressureValues.length = 0;
-      return point;
-    }
-
-    recentPressureValues.push(point.averagePressureDeltaPa);
-    if (recentPressureValues.length > PRESSURE_SMOOTHING_WINDOW) recentPressureValues.shift();
-
-    const smoothedPressureDeltaPa = recentPressureValues.reduce((sum, value) => sum + value, 0) / recentPressureValues.length;
-
-    return {
-      ...point,
-      averagePressureDeltaPa: Math.abs(smoothedPressureDeltaPa) <= PRESSURE_NOISE_DEADBAND_PA ? 0 : smoothedPressureDeltaPa,
-    };
+    // A resumed window may contain samples on both sides of the pause: isolate it.
+    if (previous && (point.startsNewSegment || previous.startsNewSegment || hasActivityGap(previous, point))) segment++;
+    return {...point, segment};
   });
 };
-
-export const buildBubbleActivityChartData = (activity: BubbleActivity[]): BubbleActivityChartPoint[] => smoothPressureDelta(normalizedBubbleActivity(activity))
-  .flatMap((point, index, points) => {
-    const previous = points[index - 1];
-    if (!previous || !hasActivityGap(previous, point)) return [point];
-
-    return [{timestamp: previous.timestamp + (point.timestamp - previous.timestamp) / 2, bubblesPerMinute: null, averagePressureDeltaPa: null}, point];
-  });
 
 export const formatBubbleActivityTooltip = (value: unknown, name: unknown, item: any): [string, string] => {
   if (name === 'Differenzdruck') return [`${Number(value).toLocaleString('de-DE', {maximumFractionDigits: 2})} Pa`, 'Differenzdruck'];
   return [
-    `${Number(value).toLocaleString('de-DE', {maximumFractionDigits: 2})} Blubbs/min${item.payload.bubbleCount !== undefined && item.payload.windowSeconds !== undefined ? ` · ${item.payload.bubbleCount.toLocaleString('de-DE')} Blubbs in ${item.payload.windowSeconds.toLocaleString('de-DE')} s` : ''}`,
+    `${Number(value).toLocaleString('de-DE', {maximumFractionDigits: 2})} Blubbs/min${item.payload.bubbleCount !== undefined && item.payload.windowSeconds !== undefined ? ` · ${item.payload.bubbleCount.toLocaleString('de-DE')} Blubbs in ${item.payload.windowSeconds.toLocaleString('de-DE')} s aktiver Messzeit` : ''}${item.payload.startsNewSegment ? ' · Beginn eines Messabschnitts' : ''}`,
     'Blubbs/min',
   ];
 };
 
-export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]}> {
+export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]; timeWindow?: FermentationChartWindow}> {
   render() {
-    const data = buildBubbleActivityChartData(this.props.activity);
+    const window = this.props.timeWindow ?? fermentationChartWindow('all', Date.now(), this.props.activity.map(value => Date.parse(value.windowEndedAt)));
+    const data = chartRowsWithGaps(buildBubbleActivityChartData(this.props.activity).filter(value => value.timestamp >= window.from && value.timestamp <= window.to), window);
     return <div className="fermentation-bubble-chart" role="img" aria-label="Zeitlicher Verlauf der Gäraktivität in Blubbs pro Minute und des Differenzdrucks in Pascal">
       <ResponsiveContainer
         width="100%"
@@ -102,9 +83,9 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
         minWidth={0}
         minHeight={0}
         debounce={50}
-      ><LineChart data={data} margin={{top: 8, right: 12, bottom: 8, left: 4}}>
+      ><LineChart data={data} margin={FERMENTATION_CHART_MARGIN}>
         <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-        <XAxis dataKey="timestamp" type="number" scale="time" domain={['dataMin', 'dataMax']} minTickGap={30} tickFormatter={localDateTime} />
+        <XAxis dataKey="timestamp" type="number" scale="time" domain={[window.from, window.to]} ticks={window.ticks} interval={0} allowDataOverflow tickFormatter={formatFermentationTime} />
         <YAxis yAxisId="bubbles" width={72} label={{value: 'Blubbs/min', angle: -90, position: 'insideLeft'}} allowDecimals />
         <YAxis yAxisId="pressure" orientation="right" width={72} label={{value: 'Δp (Pa)', angle: 90, position: 'insideRight'}} allowDecimals />
         <Tooltip
@@ -116,8 +97,8 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
           cursor={{stroke: 'var(--border-strong)', strokeDasharray: '3 3'}}
         />
         <Legend />
-        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2} dot={false} activeDot={{r: 4}} connectNulls isAnimationActive={false} />
-        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2} dot={false} activeDot={{r: 4}} connectNulls isAnimationActive={false} />
+        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2} dot={{r: 2}} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
+        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2} dot={{r: 2}} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
       </LineChart></ResponsiveContainer>
     </div>;
   }

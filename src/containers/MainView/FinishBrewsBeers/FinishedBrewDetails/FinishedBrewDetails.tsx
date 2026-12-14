@@ -19,6 +19,7 @@ import '../FermentationMeasurements/FermentationDetails.css';
 import FermentationActionSection from './FermentationActionSection';
 import FermentationSensorControl from './FermentationSensorControl';
 import {FermentationJournalSection, FermentationPhaseGuidance, FermentationTransitionDialog} from './FermentationGuidance';
+import {fermentationChartWindow} from '../../../../utils/fermentationCharts';
 
 interface Props {
   brew: FinishedBrew;
@@ -30,6 +31,9 @@ interface Props {
   bubbleActivityRange: BubbleActivityRange;
   bubbleActivityLoading: boolean;
   bubbleActivityError?: string;
+  bubbleActivityWarning?: string;
+  recovery?: {loading: boolean; error?: string; warning?: string};
+  recoverMeasurements?: (id: string) => void;
   loading: boolean;
   saving: boolean;
   savingLifecycle: boolean;
@@ -88,6 +92,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   useEffect(() => { if (!props.guidance) props.loadGuidance?.(props.brew.id); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLifecycleTarget(null); setPhaseTarget(null); phaseStart.current = undefined; }, [props.brew.id]);
   const initialChartRange = useMemo(() => initialFermentationChartRange(props.brew.state), [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [chartRange, setChartRange] = useState(initialChartRange);
+  const [chartNow, setChartNow] = useState(Date.now);
+  useEffect(() => { setChartRange(initialChartRange); }, [props.brew.id, initialChartRange]);
+  useEffect(() => { const timer = window.setInterval(() => setChartNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   useEffect(() => { props.loadBubbleActivity(props.brew.id, initialChartRange); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadedDetails = props.details ?? emptyDetails;
   const guidancePendingIds = props.guidancePendingIds ?? [];
@@ -97,6 +105,9 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   // canonical runtime actions (including due and completion projections).
   const actions = props.details?.actions ?? props.brew.fermentationActions ?? emptyDetails.actions;
   const {measurements} = loadedDetails;
+  const chartWindow = useMemo(() => fermentationChartWindow(chartRange, chartNow,
+    [...measurements.map(value => Date.parse(value.measuredAt)), ...props.bubbleActivity.map(value => Date.parse(value.windowEndedAt))]), [chartRange, chartNow, measurements, props.bubbleActivity]);
+  const visibleBubbleActivity = useMemo(() => props.bubbleActivity.filter(value => Date.parse(value.windowEndedAt) >= chartWindow.from && Date.parse(value.windowEndedAt) <= chartWindow.to), [props.bubbleActivity, chartWindow]);
   const latestMeasurement = useMemo(() => latestByDate(measurements.filter(value => Number.isFinite(Date.parse(value.measuredAt))), value => value.measuredAt), [measurements]);
   const readings = useMemo(() => latestFermentationReadings(measurements), [measurements]);
   const canCreateMeasurement = isActiveFermentation(props.brew.state);
@@ -171,7 +182,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
         </div>
       </header>
       {!isFinished && props.lifecycleError && <p className="fermentation-lifecycle-error" role="alert">{props.lifecycleError}</p>}
-      {isInitialLoading && <p role="status">Messdaten werden geladen …</p>}{props.error && <p className="fermentation-error" role="alert">Die Messdaten konnten nicht geladen werden.</p>}
+      {isInitialLoading && <p role="status">Messdaten werden geladen …</p>}{props.error && <p className="fermentation-error" role="alert">Die Messdaten konnten nicht geladen werden. <button disabled={props.loading} onClick={() => props.load(props.brew.id)}>Messdaten erneut laden</button></p>}
+      {props.recovery?.loading && <p role="status">Verpasste Messdaten werden abgeglichen …</p>}
+      {props.recovery?.error && <p className="fermentation-error" role="alert">Messdaten konnten nach Verbindungsabbruch nicht abgeglichen werden: {props.recovery.error} <button onClick={() => props.recoverMeasurements?.(props.brew.id)}>Nachholung erneut versuchen</button></p>}
+      {props.recovery?.warning && <p role="status">{props.recovery.warning}</p>}
       {!isFinished && <ManualMeasurementDialogView open={formOpen} beerId={props.brew.id} onClose={() => setFormOpen(false)} brewState={props.brew.state} saving={props.saving} error={props.error} saveMeasurement={props.save} />}
       {!isFinished && <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header="Bier als fertig markieren?" content={lifecycleDialogContent} confirmLabel="Bier fertig" showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />}
       {!isFinished && <FermentationTransitionDialog open={phaseTarget !== null} target={phaseTarget} plan={props.guidance?.plan.data ?? []} pending={props.savingLifecycle} planPending={guidancePendingIds.includes(`${props.brew.id}/plan`)} error={props.lifecycleError} planError={guidanceWriteErrors[`${props.brew.id}/plan`]} onClose={() => setPhaseTarget(null)} onStart={parameters => { if (phaseTarget) startPhase(phaseTarget, parameters, () => setPhaseTarget(null)); }} onSavePlan={plan => props.savePlan(props.brew.id, plan)} />}
@@ -189,15 +203,19 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
         historical={isFinished} completing={props.completing} skipping={props.skipping} skipErrors={props.skipActionErrors ?? emptySkipErrors}
         complete={props.complete} skip={props.skip} />
 
-      <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} initialRange={initialChartRange} /></section>
-      <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4><div className="fermentation-range-selector" role="group" aria-label="Zeitraum der Gäraktivität">{([['6h', '6 h'], ['24h', '24 h'], ['7d', '7 Tage'], ['all', 'Alles']] as [BubbleActivityRange, string][]).map(([range, label]) => <button key={range} className={props.bubbleActivityRange === range ? 'is-selected' : ''} aria-pressed={props.bubbleActivityRange === range} disabled={props.bubbleActivityLoading && props.bubbleActivityRange === range} onClick={() => props.loadBubbleActivity(props.brew.id, range)}>{label}</button>)}</div></div>
-        <div className={`fermentation-chart-content${props.bubbleActivity.length > 0 ? ' has-chart' : ''}`}>
-          {props.bubbleActivity.length > 0 && <MemoizedBubbleActivityChart activity={props.bubbleActivity} />}
+      <div className="fermentation-range-selector" role="group" aria-label="Zeitraum beider Messdiagramme">{([['6h', '6 h'], ['24h', '24 h'], ['7d', '7 Tage'], ['all', 'Alles']] as [BubbleActivityRange, string][]).map(([range, label]) => <button key={range} className={chartRange === range ? 'is-selected' : ''} aria-pressed={chartRange === range} onClick={() => { setChartRange(range); setChartNow(Date.now()); props.loadBubbleActivity(props.brew.id, range); }}>{label}</button>)}</div>
+      <p>Zeiträume enden jetzt. Lücken werden nicht verbunden; bei älteren Messungen sind genaue Pausegrenzen unbekannt.</p>
+      <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} timeWindow={chartWindow} /></section>
+      <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4></div>
+        <p>Differenzdruck: gespeichertes Fenstermittel in Pa, ohne zusätzliche Glättung oder Nullsetzung kleiner Werte. Fensterdauer zählt aktive Messzeit; Fenster nach einer Unterbrechung werden als einzelne Punkte gezeigt.</p>
+        <div className="fermentation-chart-content has-chart">
+          <MemoizedBubbleActivityChart activity={props.bubbleActivity} timeWindow={chartWindow} />
           {props.bubbleActivityLoading && (props.bubbleActivity.length > 0
             ? <span className="fermentation-chart-loading" role="status">Aktualisiere …</span>
             : <p role="status">Gäraktivität wird geladen …</p>)}
-          {props.bubbleActivityError && <p className="fermentation-error" role="alert">Die Gäraktivität konnte nicht geladen werden.</p>}
-          {!props.bubbleActivityLoading && !props.bubbleActivityError && props.bubbleActivity.length === 0 && <p className="fermentation-empty">Noch keine Gäraktivität gemessen.</p>}
+          {props.bubbleActivityError && <p className="fermentation-error" role="alert">Die Gäraktivität konnte nicht geladen werden. <button onClick={() => props.loadBubbleActivity(props.brew.id, chartRange)}>Gäraktivität erneut laden</button></p>}
+          {props.bubbleActivityWarning && <p role="status">{props.bubbleActivityWarning}</p>}
+          {!props.bubbleActivityLoading && !props.bubbleActivityError && visibleBubbleActivity.length === 0 && <p className="fermentation-empty">Keine Gäraktivitätsdaten im gewählten Zeitraum.</p>}
         </div>
       </section>
       {!isFinished && completeErrorDialogs}
@@ -218,6 +236,8 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
     bubbleActivityRange: bubble?.selectedRange ?? '24h',
     bubbleActivityLoading: bubble?.loading ?? false,
     bubbleActivityError: bubble?.error,
+    bubbleActivityWarning: bubble?.warning,
+    recovery: state.fermentationReducer.recoveryByBrewId?.[own.brew.id],
     loading: state.fermentationReducer.loadingIds.includes(own.brew.id),
     saving: state.fermentationReducer.savingMeasurementIds.includes(own.brew.id),
     savingLifecycle: Boolean(state.beerDataReducer.savingFinishedBrewIds?.includes(own.brew.id)),
@@ -231,6 +251,7 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
 };
 const mapDispatch = (dispatch: any) => ({
   load: (id: string) => dispatch(FermentationActions.load(id)),
+  recoverMeasurements: (id: string) => dispatch(FermentationActions.recoverMeasurements(id)),
   loadGuidance: (id: string) => dispatch(FermentationActions.loadGuidance(id)),
   loadBubbleActivity: (id: string, range: BubbleActivityRange) => dispatch(FermentationActions.loadBubbleActivity(id, range)),
   save: (value: CreateFermentationMeasurement) => dispatch(FermentationActions.createMeasurement(value)),

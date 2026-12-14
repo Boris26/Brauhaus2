@@ -100,7 +100,7 @@ it('builds filtered server ranges while all remains unfiltered', () => {
 it('loads all bubble activity without from/to', done => {
   repository.getBubbleActivity.mockResolvedValue([]);
   loadBubbleActivityEpic(of(FermentationActions.loadBubbleActivity('brew-a', 'all'))).subscribe((action: any) => {
-    expect(repository.getBubbleActivity).toHaveBeenCalledWith('brew-a', undefined, undefined);
+    expect(repository.getBubbleActivity).toHaveBeenCalledWith('brew-a', undefined, undefined, undefined);
     expect(action).toEqual(FermentationActions.loadBubbleActivitySuccess('brew-a', 'all', []));
     done();
   });
@@ -191,7 +191,7 @@ it('does not reload history when gateway connectivity status changes', done => {
     of(FermentationActions.gatewaySensorStatusChanged({deviceUid: 'sensor', status: 'ASSIGNED', beerId: 'brew-b', updatedAt: '2026-09-13T10:00:00Z'})),
     gatewayState(['brew-a', 'brew-b']),
   ).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([]);
+    expect(actions).toEqual([FermentationActions.refreshDevices()]);
     done();
   });
 });
@@ -201,7 +201,7 @@ it('does not reload another fermentation aggregate for an unloaded assigned beer
     of(FermentationActions.gatewaySensorStatusChanged({deviceUid: 'sensor', status: 'ASSIGNED', beerId: 'brew-b', updatedAt: '2026-09-13T10:00:00Z'})),
     gatewayState(['brew-a']),
   ).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([]);
+    expect(actions).toEqual([FermentationActions.refreshDevices()]);
     done();
   });
 });
@@ -211,7 +211,7 @@ it('refreshes finished beers for STATE without reloading measurement history', d
     of(FermentationActions.gatewayDataChanged('brew-a', 'STATE')),
     gatewayState(['brew-a']),
   ).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([BeerActions.getFinishedBeers(true)]);
+    expect(actions).toEqual([BeerActions.getFinishedBeers(true), FermentationActions.refreshDevices()]);
     done();
   });
 });
@@ -221,7 +221,7 @@ it('refreshes finished beers but not unrelated fermentation details for unloaded
     of(FermentationActions.gatewayDataChanged('brew-b', 'STATE')),
     gatewayState(['brew-a']),
   ).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([BeerActions.getFinishedBeers(true)]);
+    expect(actions).toEqual([BeerActions.getFinishedBeers(true), FermentationActions.refreshDevices()]);
     done();
   });
 });
@@ -244,9 +244,9 @@ it('refreshes only the canonical actions of the brew named by a recipe-action in
 
 it('synchronizes actions for each loaded brew after the socket reconnects', async () => {
   const state = gatewayState(['brew-a', 'brew-b']);
-  const events = of(FermentationActions.gatewayConnectionChanged(false), FermentationActions.gatewayConnectionChanged(true));
+  const events = of(FermentationActions.gatewayConnectionChanged(false), FermentationActions.gatewayConnectionChanged(true), FermentationActions.gatewaySnapshotReceived([]));
   expect(await firstValueFrom(refreshFermentationAfterGatewayDataEpic(events, state).pipe(toArray()))).toEqual([
-    FermentationActions.refreshActions('brew-a', true), FermentationActions.refreshActions('brew-b', true),
+    BeerActions.getFinishedBeers(true), FermentationActions.refreshDevices(), FermentationActions.refreshActions('brew-a', true), FermentationActions.refreshActions('brew-b', true),
   ]);
 });
 
@@ -264,14 +264,14 @@ it('waits for the aggregate snapshot before refreshing actions invalidated durin
   expect(repository.getActions.mock.calls).toEqual([['brew-a']]);
 });
 
-it('does not translate legacy data invalidations into full-history reads', done => {
+it('translates legacy data invalidations into targeted recovery and selected-range reads', done => {
   const measurementActions: any[] = [];
   refreshFermentationAfterGatewayDataEpic(of(FermentationActions.gatewayDataChanged('brew-a', 'MEASUREMENT')), gatewayState(['brew-a']))
     .subscribe((action: any) => measurementActions.push(action));
   refreshFermentationAfterGatewayDataEpic(of(FermentationActions.gatewayDataChanged('brew-a', 'BUBBLE_ACTIVITY')), gatewayState(['brew-a'], '6h'))
     .pipe(toArray()).subscribe((actions: any[]) => {
-      expect(measurementActions).toEqual([]);
-      expect(actions).toEqual([]);
+      expect(measurementActions).toEqual([FermentationActions.recoverMeasurements('brew-a')]);
+      expect(actions).toEqual([FermentationActions.loadBubbleActivity('brew-a', '6h', true)]);
       done();
     });
 });
@@ -282,20 +282,23 @@ it('maps socket measurement payloads directly to incremental Redux updates', () 
     .toEqual(FermentationActions.measurementsReceived('brew-a', [{id: 'm2', finishedBeerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR', beerTemperatureC: 18.4}]));
 });
 
-it('recovers only measurements after the last id when the socket reconnects', done => {
+it('recovers loaded histories after the subscription snapshot, not the socket handshake', done => {
   const state = gatewayState(['brew-a']);
   state.value.fermentationReducer.byBrewId['brew-a'].measurements = [{id: 'm1'}];
-  recoverMeasurementsAfterReconnectEpic(of(FermentationActions.gatewayConnectionChanged(true)), state).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([FermentationActions.recoverMeasurements('brew-a', 'm1')]);
+  recoverMeasurementsAfterReconnectEpic(of(FermentationActions.gatewayConnectionChanged(true), FermentationActions.gatewaySnapshotReceived([])), state).pipe(toArray()).subscribe((actions: any[]) => {
+    expect(actions).toEqual([FermentationActions.recoverMeasurements('brew-a')]);
     done();
   });
 });
 
 it('uses the incremental endpoint for recovery instead of full history', done => {
   repository.getMeasurementsAfter.mockResolvedValue([]);
-  recoverMeasurementsEpic(of(FermentationActions.recoverMeasurements('brew-a', 'm1'))).subscribe((action: any) => {
-    expect(repository.getMeasurementsAfter).toHaveBeenCalledWith('brew-a', 'm1');
-    expect(action).toEqual(FermentationActions.measurementsReceived('brew-a', []));
+  const state = gatewayState(['brew-a']);
+  const cursor = {id: '1', createdAt: '2026-09-05T12:00:00Z'};
+  state.value.fermentationReducer.measurementCursors = {'brew-a': cursor};
+  recoverMeasurementsEpic(of(FermentationActions.recoverMeasurements('brew-a')), state).subscribe((action: any) => {
+    expect(repository.getMeasurementsAfter).toHaveBeenCalledWith('brew-a', cursor);
+    expect(action).toEqual(FermentationActions.recoverMeasurementsSuccess('brew-a', []));
     done();
   });
 });

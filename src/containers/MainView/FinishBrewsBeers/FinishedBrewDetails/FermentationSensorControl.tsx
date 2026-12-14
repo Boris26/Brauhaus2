@@ -73,16 +73,19 @@ export const FermentationSensorControlView: React.FC<Props> = props => {
   const currentSnapshot = gatewayConnected && gatewaySnapshotReady;
   // A status in Redux can outlive its WebSocket connection. Wait for the new snapshot after reconnect.
   const currentStatus = currentSnapshot ? props.assignedGatewayStatus : undefined;
+  // Missing beerId remains compatible with older gateway snapshots. An explicit
+  // different beer must never lend its runtime or on-demand controls to this brew.
+  const assignmentConfirmed = !currentStatus?.beerId || currentStatus.beerId === brewId;
   const sensorConnection = connection(currentStatus);
-  const runtime = sensorConnection.tone === 'connected' ? currentStatus?.measurementState : undefined;
-  const connectionLabel = gatewayConnected ? sensorConnection.label : 'Gateway nicht erreichbar';
-  const sensorTone = !gatewayConnected ? 'disconnected' : runtime === 'PAUSED' ? 'paused' : sensorConnection.tone;
+  const runtime = assignmentConfirmed && sensorConnection.tone === 'connected' ? currentStatus?.measurementState : undefined;
+  const connectionLabel = !gatewayConnected ? 'Gateway nicht erreichbar' : !assignmentConfirmed ? 'Zuordnung wird bestätigt' : sensorConnection.label;
+  const sensorTone = !gatewayConnected ? 'disconnected' : !assignmentConfirmed ? 'unknown' : runtime === 'PAUSED' ? 'paused' : sensorConnection.tone;
   const name = assignedDevice?.displayName ?? assignedDevice?.deviceName ?? currentStatus?.deviceName ?? 'Gärsensor';
   const canManageAssignment = brewState === eBrewState.WAITING_FOR_FERMENTATION || isActiveFermentation(brewState);
-  const supportsTemperatureRequest = assignedDevice?.capabilities?.includes('temperature_request');
+  const supportsTemperatureRequest = (currentStatus?.capabilities ?? assignedDevice?.capabilities)?.includes('temperature_request');
   const isRequestingTemperature = Boolean(props.temperatureRequests?.[brewId]
     || (assignedDevice && Object.values(props.temperatureRequests ?? {}).includes(assignedDevice.deviceUid)));
-  const canRequestTemperature = canManageAssignment && (currentStatus?.status === 'ASSIGNED' || currentStatus?.status === 'REGISTERED')
+  const canRequestTemperature = assignmentConfirmed && canManageAssignment && (currentStatus?.status === 'ASSIGNED' || currentStatus?.status === 'REGISTERED')
     && !isRequestingTemperature && !props.savingLifecycle;
 
   const isAssigning = props.assigning.includes(selectedDeviceUid);
