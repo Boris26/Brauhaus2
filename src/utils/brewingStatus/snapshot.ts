@@ -30,7 +30,7 @@ export interface ControllerTimeAnchor {
   sampleAgeSeconds: number;
 }
 export type StatusSource = 'http' | 'socket' | 'sync' | 'telemetry';
-export type CommunicationPhase = 'Connected' | 'Disconnected' | 'Reconnecting' | 'Synchronizing' | 'Synchronized';
+export type CommunicationPhase = 'Connected' | 'Disconnected' | 'Reconnecting' | 'Synchronizing' | 'Synchronized' | 'AccessDenied';
 export type ConfirmationPhase = 'CommandPending' | 'CommandAccepted' | 'AwaitingStateTransition' | 'Completed' | 'Failed';
 export const PROCESS_REALTIME_ENABLED = process.env.REACT_APP_PROCESS_REALTIME !== 'false';
 

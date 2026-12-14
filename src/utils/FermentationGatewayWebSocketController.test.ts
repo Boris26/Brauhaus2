@@ -69,25 +69,51 @@ describe('FermentationGatewayWebSocketController', () => {
     controller.disconnect();
   });
 
-  it('reconnects and resets backoff after a successful connection', () => {
+  it('keeps increasing backoff through quick open/snapshot/close cycles and resets only after a stable subscription', () => {
     const states: boolean[] = [];
     const controller = new FermentationGatewayWebSocketController(jest.fn(), connected => states.push(connected), 'ws://host/api/fermentation/ui');
+    const snapshot = {data: JSON.stringify({type: 'FERMENTATION_GATEWAY_SNAPSHOT', sensors: []})};
     controller.connect();
     expect(MockWebSocket.instances).toHaveLength(1);
-    MockWebSocket.instances[0].onclose?.();
+    const first = MockWebSocket.instances[0];
+    first.onopen?.();
+    first.onmessage?.(snapshot);
+    first.onclose?.();
     jest.advanceTimersByTime(1999);
     expect(MockWebSocket.instances).toHaveLength(1);
     jest.advanceTimersByTime(1);
+    const second = MockWebSocket.instances[1];
+    second.onopen?.();
+    second.onmessage?.(snapshot);
+    second.onclose?.();
+    jest.advanceTimersByTime(4999);
     expect(MockWebSocket.instances).toHaveLength(2);
-    MockWebSocket.instances[1].onclose?.();
-    jest.advanceTimersByTime(5000);
-    expect(MockWebSocket.instances).toHaveLength(3);
-    MockWebSocket.instances[2].onopen?.();
-    MockWebSocket.instances[2].onclose?.();
+    jest.advanceTimersByTime(1);
+    const third = MockWebSocket.instances[2];
+    third.onopen?.();
+    third.onmessage?.(snapshot);
+    jest.advanceTimersByTime(30_000);
+    third.onclose?.();
     jest.advanceTimersByTime(2000);
     expect(MockWebSocket.instances).toHaveLength(4);
     expect(states).toContain(true);
     controller.disconnect();
+    jest.advanceTimersByTime(30_000);
+    expect(MockWebSocket.instances).toHaveLength(4);
+  });
+
+  it('closes a socket that opens without a subscription snapshot and clears timers on cleanup', () => {
+    const controller = new FermentationGatewayWebSocketController(jest.fn(), jest.fn(), 'ws://host/api/fermentation/ui');
+    controller.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.onopen?.();
+    jest.advanceTimersByTime(9999);
+    expect(socket.close).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(socket.close).toHaveBeenCalledWith(4000, 'Initial snapshot timeout');
+    controller.disconnect();
+    jest.advanceTimersByTime(30_000);
+    expect(MockWebSocket.instances).toHaveLength(1);
   });
 
   it('ignores a queued event from an obsolete socket after reconnect', () => {

@@ -68,6 +68,10 @@ class DebugMetrics {
         return aMeasurementProvider();
     }
 
+    communicationEvent(component: string, event: string, details: Record<string, unknown> = {}): void {
+        if (this.isEnabled()) console.debug('[BrewmasterCommunication]', {component, event, ...details});
+    }
+
     private isEnabled(): boolean {
         if (typeof window === 'undefined') {
             return false;

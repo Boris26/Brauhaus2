@@ -16,6 +16,7 @@ describe('development API proxy', () => {
         app = {use: jest.fn()};
         jest.spyOn(console, 'log').mockImplementation(() => {});
         jest.spyOn(console, 'error').mockImplementation(() => {});
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     afterEach(() => {
@@ -95,6 +96,27 @@ describe('development API proxy', () => {
         }));
         expect(mockCreateProxyMiddleware.mock.calls[0][1]).not.toHaveProperty('pathRewrite');
         expect(console.log).toHaveBeenCalledWith(expect.stringContaining('PROXY MODE: PRODUCTION'));
+    });
+
+    it('attributes upstream access errors on polling and upgrades without logging the session ID', () => {
+        process.env.BRAUHAUS_PROXY_MODE = 'prod';
+        setupProxy(app);
+
+        const options = mockCreateProxyMiddleware.mock.calls[1][1];
+        const polling = {method: 'POST', url: '/socket.io/?transport=polling&sid=secret'};
+        options.onProxyRes({statusCode: 403, headers: {'x-braumeister-access-boundary': 'request-boundary'}}, polling);
+        expect(console.warn).toHaveBeenCalledWith('[Brauhaus] proxy response', {
+            method: 'POST', route: '/socket.io/', transport: 'polling',
+            status: 403, upgrade: false, boundary: 'request-boundary',
+        });
+
+        const request = {once: jest.fn()};
+        options.onProxyReqWs(request, {method: 'GET', url: '/socket.io/?transport=websocket&sid=secret'});
+        request.once.mock.calls[0][1]({statusCode: 403, headers: {'x-braumeister-access-boundary': 'caddy-lan'}});
+        expect(console.warn).toHaveBeenLastCalledWith('[Brauhaus] proxy response', {
+            method: 'GET', route: '/socket.io/', transport: 'websocket',
+            status: 403, upgrade: true, boundary: 'caddy-lan',
+        });
     });
 
     it('rejects unknown modes instead of selecting a proxy target', () => {

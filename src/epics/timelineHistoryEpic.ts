@@ -1,10 +1,11 @@
-import {EMPTY, Observable, from, merge, of, timer} from 'rxjs';
-import {catchError, distinctUntilChanged, exhaustMap, filter, finalize, map, mergeMap, switchMap, takeWhile} from 'rxjs/operators';
+import {EMPTY, Observable, concat, from, merge, of, timer} from 'rxjs';
+import {catchError, defaultIfEmpty, distinctUntilChanged, exhaustMap, filter, finalize, map, mergeMap, switchMap, takeWhile} from 'rxjs/operators';
 import {ProductionActions as Actions} from '../actions/actions';
 import {ProductionRepository} from '../repositorys/ProductionRepository';
 import {dataCollector} from '../utils/DataCollector/dataCollector';
 import {parseProcessTimelineHistory, ProcessTimelineHistory} from '../model/ProcessTimeline';
 import {RootState} from '../reducers/rootReducer';
+import {isProcessActive} from '../utils/brewingStatus/selectors';
 
 /** Serialized cursor reads are independent from lossy latest-status telemetry. */
 export const timelineHistoryEpic$ = (action$: Observable<any>, state$: {value: RootState}) => action$.pipe(
@@ -18,12 +19,13 @@ export const timelineHistoryEpic$ = (action$: Observable<any>, state$: {value: R
         if (!status?.timeline || !status.snapshotMetadata) return EMPTY;
         const timelineId = status.timeline.timelineId;
         dataCollector.beginTimeline(status.timeline);
-        const ticks = timer(0, 2000);
+        const active = isProcessActive(status);
+        const ticks = active ? timer(0, 2000) : timer(0);
         let finalReadComplete = false;
         let requestedPhaseSync: string | undefined;
         const reconnect = action$.pipe(filter(action => action.type === Actions.ActionTypes.SOCKET_CONNECTION_CHANGED
             && action.payload.connected));
-        return merge(ticks, reconnect).pipe(exhaustMap(() => {
+        const read = () => {
             const generation = state$.value.productionReducer.communication.generation;
             const abort = new AbortController();
             return from(ProductionRepository.getProcessTimeline(timelineId, dataCollector.getHistoryCursor(), abort.signal)).pipe(
@@ -38,7 +40,7 @@ export const timelineHistoryEpic$ = (action$: Observable<any>, state$: {value: R
                 }),
                 mergeMap(history => {
                     dataCollector.applyTimelineHistory(history);
-                    finalReadComplete = status.process.state !== 'ACTIVE';
+                    finalReadComplete = !active;
                     const current = state$.value.productionReducer.brewingStatus?.timeline;
                     const phaseKey = `${history.timeline.phaseSequence}/${history.timeline.running}`;
                     const needsSync = current && (history.timeline.phaseSequence > current.phaseSequence || history.timeline.running !== current.running);
@@ -50,6 +52,17 @@ export const timelineHistoryEpic$ = (action$: Observable<any>, state$: {value: R
                 catchError(() => of({type: Actions.ActionTypes.HISTORY_READ_FAILED})),
                 finalize(() => abort.abort()),
             );
-        }), takeWhile(() => !finalReadComplete, true));
+        };
+        return merge(ticks, reconnect).pipe(
+            // Retry once after a failed final read has actually finished.
+            // Further repair can be triggered by an actual reconnect.
+            exhaustMap(() => active ? read() : read().pipe(
+                defaultIfEmpty(null),
+                mergeMap(result => !result || result.type === Actions.ActionTypes.HISTORY_READ_FAILED
+                    ? concat(result ? of(result) : EMPTY, timer(2000).pipe(switchMap(read)))
+                    : of(result)),
+            )),
+            takeWhile(() => !finalReadComplete, true),
+        );
     }),
 );

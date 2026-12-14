@@ -68,8 +68,11 @@ export const fermentationReducer = (state = initialFermentationState, action: an
     }
     case FermentationActionTypes.LOAD_FAILURE: return {...state, loadingIds: remove(state.loadingIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
     case FermentationActionTypes.REFRESH_DEVICES_SUCCESS: {
-      const byBrewId = Object.fromEntries(Object.entries(state.byBrewId).map(([id, details]) => [id, {...details, devices: p.devices}]));
-      return Object.keys(byBrewId).length ? {...state, byBrewId} : state;
+      const changed = Object.entries(state.byBrewId).filter(([, details]) => !isEqual(details.devices, p.devices));
+      if (!changed.length) return state;
+      const byBrewId = {...state.byBrewId};
+      for (const [id, details] of changed) byBrewId[id] = {...details, devices: p.devices};
+      return {...state, byBrewId};
     }
     case FermentationActionTypes.REFRESH_ACTIONS_SUCCESS: {
       const details = state.byBrewId[p.brewId];
@@ -132,19 +135,35 @@ export const fermentationReducer = (state = initialFermentationState, action: an
     case FermentationActionTypes.UPDATE_DEVICE_DISPLAY_NAME: return {...state, updatingDeviceDisplayNameIds: add(state.updatingDeviceDisplayNameIds, p.deviceUid), deviceDisplayNameErrors: {...state.deviceDisplayNameErrors, [p.deviceUid]: ''}};
     case FermentationActionTypes.UPDATE_DEVICE_DISPLAY_NAME_SUCCESS: return {...state, updatingDeviceDisplayNameIds: remove(state.updatingDeviceDisplayNameIds, p.deviceUid)};
     case FermentationActionTypes.UPDATE_DEVICE_DISPLAY_NAME_FAILURE: return {...state, updatingDeviceDisplayNameIds: remove(state.updatingDeviceDisplayNameIds, p.deviceUid), deviceDisplayNameErrors: {...state.deviceDisplayNameErrors, [p.deviceUid]: p.error || 'Sensor-Alias konnte nicht gespeichert werden.'}};
-    case FermentationActionTypes.GATEWAY_CONNECTION_CHANGED: return {...state, gatewayConnected: p.connected, gatewaySnapshotReady: false};
-    case FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED: return {...state, gatewaySnapshotReady: true, sensorsByDeviceUid: Object.fromEntries((p.sensors || []).map((sensor: FermentationGatewaySensorStatus) => [sensor.deviceUid, sensor]))};
-    case FermentationActionTypes.GATEWAY_SENSOR_STATUS_CHANGED: return p.sensor?.deviceUid ? {...state, sensorsByDeviceUid: {...state.sensorsByDeviceUid, [p.sensor.deviceUid]: p.sensor}} : state;
+    case FermentationActionTypes.GATEWAY_CONNECTION_CHANGED:
+      return state.gatewayConnected === p.connected ? state : {...state, gatewayConnected: p.connected, gatewaySnapshotReady: false};
+    case FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED: {
+      const sensors = Object.fromEntries((p.sensors || []).map((sensor: FermentationGatewaySensorStatus) => [sensor.deviceUid, sensor]));
+      const sensorsByDeviceUid = isEqual(state.sensorsByDeviceUid, sensors) ? state.sensorsByDeviceUid : sensors;
+      return state.gatewaySnapshotReady && sensorsByDeviceUid === state.sensorsByDeviceUid
+        ? state : {...state, gatewaySnapshotReady: true, sensorsByDeviceUid};
+    }
+    case FermentationActionTypes.GATEWAY_SENSOR_STATUS_CHANGED:
+      return p.sensor?.deviceUid && !isEqual(state.sensorsByDeviceUid[p.sensor.deviceUid], p.sensor)
+        ? {...state, sensorsByDeviceUid: {...state.sensorsByDeviceUid, [p.sensor.deviceUid]: p.sensor}} : state;
     case FermentationActionTypes.GATEWAY_SENSOR_RUNTIME_CHANGED: {
       const sensor = state.sensorsByDeviceUid[p.deviceUid];
-      return sensor ? {...state, sensorsByDeviceUid: {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, measurementState: p.measurementState, updatedAt: p.updatedAt}}} : state;
+      return sensor && sensor.measurementState !== p.measurementState
+        ? {...state, sensorsByDeviceUid: {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, measurementState: p.measurementState, updatedAt: p.updatedAt}}} : state;
     }
     case FermentationActionTypes.GATEWAY_CAPABILITIES_CHANGED: {
       const sensor = state.sensorsByDeviceUid[p.deviceUid];
-      const byBrewId = Object.fromEntries(Object.entries(state.byBrewId).map(([id, details]) => [id, {...details,
-        devices: details.devices.map(device => device.deviceUid === p.deviceUid ? {...device, capabilities: p.capabilities} : device),
-      }]));
-      return {...state, byBrewId, sensorsByDeviceUid: sensor ? {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, capabilities: p.capabilities}} : state.sensorsByDeviceUid};
+      const changed = Object.entries(state.byBrewId).filter(([, details]) =>
+        details.devices.some(device => device.deviceUid === p.deviceUid && !isEqual(device.capabilities ?? [], p.capabilities)));
+      const sensorChanged = sensor && !isEqual(sensor.capabilities ?? [], p.capabilities);
+      if (!changed.length && !sensorChanged) return state;
+      const byBrewId = {...state.byBrewId};
+      for (const [brewId, details] of changed) {
+        byBrewId[brewId] = {...details, devices: details.devices.map(device =>
+          device.deviceUid === p.deviceUid ? {...device, capabilities: p.capabilities} : device)};
+      }
+      return {...state, byBrewId, sensorsByDeviceUid: sensorChanged
+        ? {...state.sensorsByDeviceUid, [p.deviceUid]: {...sensor, capabilities: p.capabilities}} : state.sensorsByDeviceUid};
     }
     case FermentationActionTypes.RECOVER_MEASUREMENTS:
       return {...state, recoveryByBrewId: {...state.recoveryByBrewId, [p.brewId]: {loading: true}}};
@@ -171,7 +190,8 @@ export const fermentationReducer = (state = initialFermentationState, action: an
     }
     case FermentationActionTypes.LOAD_GUIDANCE: {
       const current = state.guidanceByBrewId[p.brewId] ?? emptyGuidance();
-      const loading = Object.fromEntries(Object.entries(current).map(([key, value]) => [key, {...value, status: 'loading', error: undefined}])) as unknown as FermentationGuidance;
+      const loading = Object.fromEntries(Object.entries(current).map(([key, value]) => [key,
+        p.recovery && key === 'recipe' && value.status === 'loaded' ? value : {...value, status: 'loading', error: undefined}])) as unknown as FermentationGuidance;
       return {...state, guidanceByBrewId: {...state.guidanceByBrewId, [p.brewId]: loading}};
     }
     case FermentationActionTypes.LOAD_GUIDANCE_RESULT: {

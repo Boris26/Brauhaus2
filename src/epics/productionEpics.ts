@@ -1,13 +1,13 @@
 import { ofType } from 'redux-observable';
-import {from, of, interval, EMPTY, filter, takeWhile, startWith, Observable, defer} from 'rxjs';
-import { catchError, exhaustMap, map, mergeMap, switchMap, takeUntil } from 'rxjs/operators';
+import {from, fromEvent, of, interval, EMPTY, filter, merge, timer, takeWhile, startWith, Observable, defer} from 'rxjs';
+import { catchError, distinctUntilChanged, exhaustMap, expand, map, mergeMap, switchMap, takeUntil } from 'rxjs/operators';
 import { ApplicationActions, BeerActions, ProductionActions } from '../actions/actions';
 import {WarningActions} from '../actions/warningActions';
 import { ProductionRepository } from '../repositorys/ProductionRepository';
 import { dataCollector } from '../utils/DataCollector/dataCollector';
 import { WebSocketController } from '../utils/WebSocketController';
 import {BaseURL} from "../global";
-import {isProcessAborted, isProcessFinished, isProcessInError} from "../utils/brewingStatus/selectors";
+import {isProcessActive} from "../utils/brewingStatus/selectors";
 import productionReducer, {BackendAvailable} from "../reducers/productionReducer";
 import {mergeTelemetry, parseSnapshot, PROCESS_REALTIME_ENABLED} from "../utils/brewingStatus/snapshot";
 import {requestBrewingStatus$} from '../utils/brewingStatus/request';
@@ -24,6 +24,7 @@ import {WarningRealtimeState} from '../model/Warning';
 import {BrewRecoverySnapshot} from '../model/BrewRecovery';
 import {mapBeerToBrewingData} from '../utils/productionRecipe';
 import {monotonicNow} from '../utils/brewingStatus/streams';
+import {controllerRetryDelay} from '../utils/controllerRetry';
 import {isCalibrationSession} from '../model/ThermalCalibration';
 import {isTemperatureSensorsSnapshot} from '../model/TemperatureSensors';
 
@@ -39,7 +40,10 @@ export const mapControlSocketEvent = (event: {event: string; data?: unknown}) =>
     case 'water-filling-state-changed': return {type: ProductionActions.ActionTypes.WATER_SNAPSHOT, payload: {data: event.data}};
     case 'water-filling-heartbeat': return {type: ProductionActions.ActionTypes.WATER_HEARTBEAT, payload: event.data};
     case 'resume': return {type: ProductionActions.ActionTypes.STATUS_STREAM_STALE};
-    case 'connection-error': return ProductionActions.communicationPhase('Reconnecting');
+    case 'connection-error': {
+      const status = (event.data as {status?: number} | undefined)?.status;
+      return ProductionActions.communicationPhase(status === 401 || status === 403 ? 'AccessDenied' : 'Reconnecting');
+    }
     case 'brewing-status-changed': {
       if (!PROCESS_REALTIME_ENABLED) return undefined;
       const status = parseSnapshot(event.data);
@@ -161,9 +165,9 @@ export const stopWaterFillingEpic$ = (action$: any) => action$.pipe(
   ))
 );
 
-const createBrewingStatusPolling$ = (action$: any, state$?: {value: RootState}) =>
-  interval(BREWING_STATUS_POLL_INTERVAL).pipe(
-    startWith(0),
+const createBrewingStatusPolling$ = (action$: any, state$?: {value: RootState}, delayInitialRead = false) =>
+  (delayInitialRead ? interval(BREWING_STATUS_POLL_INTERVAL)
+    : interval(BREWING_STATUS_POLL_INTERVAL).pipe(startWith(0))).pipe(
     exhaustMap(() => {
       debugMetrics.statusRequestStarted();
       const generation = state$?.value.productionReducer.communication.generation;
@@ -195,7 +199,7 @@ const createBrewingStatusPolling$ = (action$: any, state$?: {value: RootState}) 
           : current.brewingStatus?.snapshotMetadata?.revision === brewingStatus.snapshotMetadata.revision)
         && current.brewingStatus?.snapshotMetadata?.processInstanceId === brewingStatus.snapshotMetadata.processInstanceId);
     }),
-    takeWhile(({ brewingStatus }) => !(brewingStatus && (isProcessFinished(brewingStatus) || isProcessAborted(brewingStatus) || isProcessInError(brewingStatus))), true),
+    takeWhile(({ brewingStatus }) => !brewingStatus || isProcessActive(brewingStatus), true),
     switchMap(({ available, brewingStatus, generation }) => {
       if (available?.isBackenAvailable && brewingStatus !== undefined) {
         // Store BrewingStatus in the data collector
@@ -204,7 +208,7 @@ const createBrewingStatusPolling$ = (action$: any, state$?: {value: RootState}) 
           ProductionActions.setBrewingStatus(brewingStatus, state$ ? 'sync' : 'http', generation),
         ];
       } else {
-        return [ProductionActions.isBackenAvailable(available)];
+        return [{type: ProductionActions.ActionTypes.STATUS_READ_FAILED}];
       }
     }),
     takeUntil(action$.pipe(ofType(ProductionActions.ActionTypes.STOP_POLLING))),
@@ -217,7 +221,7 @@ export const startPollingEpic$ = (action$: any, state$?: {value: RootState}) =>
     // START_POLLING is a process lifecycle signal. Ignore repeats while the
     // current process poll is active instead of restarting or duplicating it.
     filter(() => !state$ || !PROCESS_REALTIME_ENABLED || state$.value.productionReducer.communication.phase !== 'Synchronized'),
-    exhaustMap(() => createBrewingStatusPolling$(action$, state$))
+    exhaustMap((action: ProductionActions.StartPolling) => createBrewingStatusPolling$(action$, state$, action.payload?.delayInitialRead))
   );
 
 const isValidBrewSession = (session: unknown): session is BrewSession =>
@@ -400,17 +404,26 @@ export const confirmEpic$ = (action$: any, state$?: {value: RootState}) =>
 export const checkIsBackendAvailableEpic$ = (action$: any) =>
   action$.pipe(
     ofType(ProductionActions.ActionTypes.CHECK_IS_BACKEND_AVAILABLE),
-    switchMap(() =>
-      interval(20000).pipe(
-        startWith(0),
-        switchMap(() =>
-          from(ProductionRepository.checkIsBackendAvailable()).pipe(
-            map((isAvailable: boolean) => ProductionActions.isBackenAvailable({ isBackenAvailable: isAvailable, statusText: "" })),
-            catchError(() => of(ProductionActions.isBackenAvailable({ isBackenAvailable: false, statusText: "Fehler beim Backend-Check" })))
-          )
-        )
-      )
-    )
+    exhaustMap(() => {
+      const probe = () => defer(() => ProductionRepository.checkIsBackendAvailable()).pipe(catchError(() => of(false)));
+      return merge(
+        of(null),
+        fromEvent(window, 'online'),
+        action$.pipe(ofType(ProductionActions.ActionTypes.SOCKET_CONNECTION_CHANGED),
+          filter((action: ProductionActions.SocketConnectionChanged) => !action.payload.connected)),
+      ).pipe(
+        filter(() => navigator.onLine),
+        exhaustMap(() => probe().pipe(
+          expand((available, attempt) => available ? EMPTY : timer(controllerRetryDelay(attempt)).pipe(
+            filter(() => navigator.onLine),
+            switchMap(probe),
+          )),
+          takeUntil(fromEvent(window, 'offline')),
+        )),
+        distinctUntilChanged(),
+        map(isBackenAvailable => ProductionActions.isBackenAvailable({isBackenAvailable, statusText: ''})),
+      );
+    }),
   );
 
 export const nextProcedureStepEpic$ = (action$: any, state$?: {value: RootState}) =>
@@ -437,6 +450,7 @@ export const productionWebSocketEpic$ = (action$: any, state$?: {value: RootStat
       ProductionActions.ActionTypes.WEBSOCKET_CONNECT,
       ProductionActions.ActionTypes.WEBSOCKET_DISCONNECT
     ),
+    distinctUntilChanged((previous: any, current: any) => previous.type === current.type),
     switchMap((action: any) => {
       if (action.type === ProductionActions.ActionTypes.WEBSOCKET_CONNECT) {
         if (!wsController) {

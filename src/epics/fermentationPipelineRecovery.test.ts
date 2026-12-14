@@ -4,7 +4,7 @@ import {FermentationActions as A} from '../actions/fermentation.actions';
 import {FermentationRepository as Repo} from '../repositorys/FermentationRepository';
 import {fermentationReducer as reduce, initialFermentationState as initial} from '../reducers/fermentationReducer';
 import {parseFermentationGatewayMessage as parse} from '../utils/FermentationGatewayWebSocketController';
-import {gatewayMessageAction, loadBubbleActivityEpic, loadFermentationGuidanceEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic} from './fermentationEpics';
+import {gatewayMessageAction, loadBubbleActivityEpic, loadFermentationGuidanceEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic} from './fermentationEpics';
 
 jest.mock('../repositorys/FermentationRepository', () => ({FermentationRepository: {
   getMeasurementsAfter: jest.fn(), getBubbleActivity: jest.fn(), getRecipeGuidance: jest.fn(), getPlan: jest.fn(), getPhaseHistory: jest.fn(), getJournal: jest.fn(),
@@ -39,10 +39,37 @@ it('preserves a canonical activity event through a late empty REST result and de
   expect(s.bubbleActivityByBrewId.brew.cursor).toBeUndefined();
 });
 
-it('starts reconnect recovery only after subscription snapshot, including empty and still-loading histories', async () => {
+it('uses one subscription barrier and never recovers offscreen histories in the background', async () => {
   const s = state(reduce(reduce(initial, A.loadSuccess('empty', details())), A.load('pending')));
-  expect(await output(recoverMeasurementsAfterReconnectEpic(of(A.gatewayConnectionChanged(true)), s))).toEqual([]);
-  expect(await output(recoverMeasurementsAfterReconnectEpic(of(A.gatewaySnapshotReceived([])), s))).toEqual([A.recoverMeasurements('empty'), A.recoverMeasurements('pending')]);
+  const controls = of(A.viewOpened('pending'), A.gatewayConnectionChanged(true));
+  expect(await output(refreshFermentationAfterGatewayDataEpic(controls, s))).toEqual([]);
+  const events = of(A.viewOpened('pending'), A.gatewaySnapshotReceived([]), A.gatewaySnapshotReceived([]));
+  expect(await output(refreshFermentationAfterGatewayDataEpic(events, s))).toEqual([
+    A.recoverMeasurements('pending'), A.refreshActions('pending', true),
+  ]);
+});
+
+it('quiet modern snapshots do not repeat cold loads; a missed domain is recovered after reconnect', async () => {
+  let cached = reduce(reduce(initial, A.load('brew')), A.loadBubbleActivity('brew', '6h'));
+  cached = reduce(cached, A.loadGuidance('brew'));
+  const snapshot = (activity: number) => gatewayMessageAction({type: 'FERMENTATION_GATEWAY_SNAPSHOT', sensors: [],
+    recovery: {generation: 'gateway', revisions: {activity, state: 0, actions: 0, measurements: 0}}});
+  const events = of(A.viewOpened('brew'), snapshot(0), snapshot(0), A.gatewayConnectionChanged(false),
+    A.gatewayConnectionChanged(true), snapshot(1), snapshot(1));
+  expect(await output(refreshFermentationAfterGatewayDataEpic(events, state(cached)))).toEqual([
+    A.loadBubbleActivity('brew', '6h', true),
+  ]);
+});
+
+it('retries failed activity recovery only after another reconnect or opening the view', async () => {
+  const cached = reduce(initial, A.loadBubbleActivity('brew', '6h'));
+  const snapshot = (activity: number) => gatewayMessageAction({type: 'FERMENTATION_GATEWAY_SNAPSHOT', sensors: [],
+    recovery: {generation: 'gateway', revisions: {activity, state: 0, actions: 0, measurements: 0}}});
+  const events = of(A.viewOpened('brew'), snapshot(1), A.loadBubbleActivityFailure('brew', '6h', 'offline'),
+    snapshot(1), A.bubbleActivityReceived('brew', bubble('1')), A.gatewayConnectionChanged(false), snapshot(1));
+  expect(await output(refreshFermentationAfterGatewayDataEpic(events, state(cached)))).toEqual([
+    A.loadBubbleActivity('brew', '6h', true), A.loadBubbleActivity('brew', '6h', true),
+  ]);
 });
 
 it('waits for the initial aggregate then uses its persisted cursor, not the later live record', async () => {
@@ -90,7 +117,7 @@ it('coalesces repeated legacy bubble invalidations into one in-flight request pl
   repo.getBubbleActivity.mockImplementation(() => new Promise(resolve => resolvers.push(resolve)));
   const results: any[] = [];
   const sub = loadBubbleActivityEpic(actions, s).subscribe((action: any) => { results.push(action); s.value.fermentationReducer = reduce(s.value.fermentationReducer, action); });
-  const [reload] = await output(refreshFermentationAfterGatewayDataEpic(of(gatewayMessageAction(parse({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew', change: 'BUBBLE_ACTIVITY'})!)), s));
+  const [reload] = await output(refreshFermentationAfterGatewayDataEpic(of(A.viewOpened('brew'), gatewayMessageAction(parse({type: 'FERMENTATION_DATA_CHANGED', beerId: 'brew', change: 'BUBBLE_ACTIVITY'})!)), s));
   for (let index = 0; index < 20; index++) actions.next(reload);
   expect(repo.getBubbleActivity).toHaveBeenCalledTimes(1);
   resolvers[0]([bubble('1')]); await flush();
@@ -124,9 +151,8 @@ it('retains cached activity on error and exposes an actionable error for an empt
 it('refreshes plan, target, phase and journal data for external STATE changes', async () => {
   const s = state();
   s.value.fermentationReducer = reduce(s.value.fermentationReducer, A.loadGuidance('brew'));
-  const events = await output(refreshFermentationAfterGatewayDataEpic(of(A.gatewayDataChanged('brew', 'STATE')), s));
-  expect(events).toContainEqual(A.loadGuidance('brew'));
-  expect(events).toContainEqual(A.refreshDevices());
+  const events = await output(refreshFermentationAfterGatewayDataEpic(of(A.viewOpened('brew'), A.gatewayDataChanged('brew', 'STATE')), s));
+  expect(events).toEqual([A.loadGuidance('brew', true)]);
 });
 
 it('does not overwrite locally confirmed guidance with an older in-flight aggregate response', () => {
