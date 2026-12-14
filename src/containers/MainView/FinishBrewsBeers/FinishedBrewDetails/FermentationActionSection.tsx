@@ -14,6 +14,8 @@ import {actionAmountLabel, actionTriggerLabel, actionTypeLabel, canCompleteActio
 
 interface Props {
   brewId: string;
+  loading?: boolean;
+  error?: string;
   startedAt?: string | null;
   actions: FermentationAction[];
   definitions?: FermentationAction[];
@@ -51,7 +53,7 @@ const scheduledTime = (action: FermentationAction, startedAt?: string | null) =>
 };
 
 const FermentationActionSection = React.memo(({
-  brewId, startedAt, actions, definitions, historical, completing, skipping, skipErrors, complete, skip,
+  brewId, loading, error, startedAt, actions, definitions, historical, completing, skipping, skipErrors, complete, skip,
 }: Props) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const title = historical ? 'Historische Gärungsaktionen' : 'Gärungsaktionen';
@@ -90,10 +92,12 @@ const FermentationActionSection = React.memo(({
   const standTime = selected && contactTimeLabel(selected);
   const amount = selected && actionAmountLabel(selected.amount, selected.unit);
 
+  if (!items.length && !loading && !error) return null;
+
   return <section className="fermentation-card fermentation-rail-section" aria-labelledby="fermentation-actions-title">
     <h4 id="fermentation-actions-title">{title}</h4>
     {items.length > 0 ? <ProcessArrowBar compact label={title} items={items} onSelect={setSelectedId} />
-      : <p className="fermentation-empty">{historical ? 'Keine Gärungsaktionen protokolliert.' : 'Keine Gärungsaktionen geplant.'}</p>}
+      : <p role={error ? "alert" : "status"}>{error ? "Gärungsaktionen konnten nicht geladen werden." : "Gärungsaktionen werden geladen …"}</p>}
     {selected && <AppDialog open title={selected.name || 'Unbenannte Aktion'} maxWidth="xs" className="fermentation-compact-dialog" onClose={close} actions={<>
       <DialogCancelButton onClick={close} label="Schließen" />
       {mayAct && <>

@@ -88,7 +88,7 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
     const LineChart = require('recharts').LineChart as jest.Mock;
     LineChart.mockClear();
 
-    render(React.createElement(FermentationMeasurementsChart, {measurements, actions: []}));
+    render(React.createElement(FermentationMeasurementsChart, {measurements, actions: [], fermentationStartedAt: '2026-09-01T00:00:00Z'}));
     expect(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '6 h'})).toHaveAttribute('aria-pressed', 'true');
     expect(LineChart.mock.calls.at(-1)[0].data).toHaveLength(1);

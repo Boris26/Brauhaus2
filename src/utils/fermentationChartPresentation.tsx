@@ -1,5 +1,5 @@
 import React from 'react';
-import {Line} from 'recharts';
+import {Line, usePlotArea} from 'recharts';
 
 interface Row {timestamp: number; segment?: number; startsNewSegment?: boolean | null; chartGap?: true; [key: string]: unknown;}
 const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -8,15 +8,17 @@ const valid = (value: unknown): value is number => typeof value === 'number' && 
 export const visualBridges = (rows: Row[], key: string): Row[] => {
   const bridges: Row[] = [];
   let previous: Row | undefined;
+  let first: Row | undefined;
   let interrupted = false;
   let marked = false;
   rows.forEach(row => {
     marked ||= !!row.startsNewSegment;
     if (!valid(row[key])) { interrupted = true; return; }
     if (previous && (interrupted || previous.segment !== row.segment)) {
-      const description = marked || previous.startsNewSegment ? 'Messunterbrechung' : 'Unbekannter Verlauf / fehlender Messwert';
+      const description = marked || (previous !== first && previous.startsNewSegment) ? 'Messunterbrechung' : 'Unbekannter Verlauf / fehlender Messwert';
       bridges.push({...previous, bridgeDescription: description}, {...row, bridgeDescription: description}, {timestamp: row.timestamp});
     }
+    first ??= row;
     previous = row;
     interrupted = false;
     marked = false;
@@ -53,4 +55,30 @@ export const temperatureDomain = (values: number[]): [number, number] => {
   const span = Math.max(2, max - min);
   const center = (min + max) / 2;
   return [Math.floor((center - span * .6) * 10) / 10, Math.ceil((center + span * .6) * 10) / 10];
+};
+
+/** Rounded, padded display axes; observations are never clamped or rewritten. */
+export const numericAxis = (values: unknown[], bubbles = false): {domain: [number, number]; ticks: number[]} => {
+  const finite = values.filter(valid);
+  const min = finite.length ? finite.reduce((a, b) => Math.min(a, b)) : 0;
+  const max = finite.length ? finite.reduce((a, b) => Math.max(a, b)) : (bubbles ? 4 : 1);
+  const padding = Math.max(1, max - min, Math.abs(max) * .1) * .12;
+  const low = bubbles ? 0 : min - padding;
+  const high = bubbles ? Math.max(4, max + padding) : max + padding;
+  const rawStep = (high - low) / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find(value => value * magnitude >= rawStep) ?? 10) * magnitude;
+  const from = Math.floor(low / step);
+  const to = Math.ceil(high / step);
+  const ticks = Array.from({length: to - from + 1}, (_, index) => Number(((from + index) * step).toPrecision(12)));
+  return {domain: [ticks[0], ticks[ticks.length - 1]], ticks};
+};
+
+// Recharts clips regular dots with the Line, but renders hover dots separately.
+export const ClippedActiveDot = ({cx, cy, r = 4, fill, stroke, strokeWidth}: any) => {
+  const plot = usePlotArea();
+  const id = React.useId();
+  if (!plot) return null;
+  return <g><defs><clipPath id={id}><rect x={plot.x} y={plot.y} width={plot.width} height={plot.height}/></clipPath></defs>
+    <circle clipPath={`url(#${id})`} cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={strokeWidth}/></g>;
 };

@@ -79,7 +79,7 @@ When a compatibility-relevant change is requested, Codex must:
 - [x] Deduplicates at-least-once socket delivery without replacing history arrays.
 - [x] Keeps pressure/bubble data separate from canonical temperature/Plato history.
 - [x] Coordinated current BeerDataStore cursor/order and canonical gateway events; REST-only watermark, snapshot subscription barrier, initial/reconnect races and legacy fallback covered by regression tests.
-- [x] Independent chart selections (default 6 h), shared now-based domain/ticks for equal ranges; canonical Pa mean unchanged, optional display smoothing/deadband, segment markers preserved and paused aggregate points isolated.
+- [x] Independent chart selections (default 6 h), shared canonical fermentation-start/completion bounds and rounded ticks for equal ranges; canonical Pa mean unchanged, optional display smoothing/deadband, segment markers preserved and paused aggregate points isolated.
 - [ ] Verify deployed mixed-version recovery, clock skew and physical pause/resume behavior on hardware.
 
 
@@ -92,3 +92,11 @@ When a compatibility-relevant change is requested, Codex must:
 - [x] Existing recovery JSON supports optional clock fields without a database migration.
 - [x] New archives explicitly versioned; unknown versions are not reinterpreted.
 - [ ] Target-Pi disk/sensor timing and browser resize/standby validation (**Needs verification**).
+
+## Fermentation dashboard UX correction
+
+- [x] Uses `FinishedBrew.fermentationStartedAt`, or the original main-fermentation run from already loaded complete history if the epoch is absent/invalid, and valid terminal `endDate`; never the current/repeated phase start, `startDate`, or first observation.
+- [x] Activity GET keeps paths/methods, units, IDs, cursor and no-upper-cutoff recovery contract; only its selected-range lower boundary follows the same lifecycle window as the chart.
+- [x] No added polling, display-clock REST reads, backend/firmware changes, stored measurement edits or pressure smoothing changes.
+- [x] Initial-window segment handling, later pauses, unknown history, independent axes and SVG clips covered by regressions.
+- [x] Only successfully confirmed empty action lists hide the card; loading/errors and every existing action status remain represented.

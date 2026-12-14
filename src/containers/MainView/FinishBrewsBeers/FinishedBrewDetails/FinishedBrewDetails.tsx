@@ -19,7 +19,7 @@ import '../FermentationMeasurements/FermentationDetails.css';
 import FermentationActionSection from './FermentationActionSection';
 import FermentationSensorControl from './FermentationSensorControl';
 import {FermentationJournalSection, FermentationPhaseGuidance, FermentationTransitionDialog} from './FermentationGuidance';
-import {fermentationChartWindow} from '../../../../utils/fermentationCharts';
+import {fermentationChartWindow, fermentationStartTime} from '../../../../utils/fermentationCharts';
 
 interface Props {
   brew: FinishedBrew;
@@ -97,6 +97,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const [smoothPressure, setSmoothPressure] = useState(true);
   const [chartRange, setChartRange] = useState(initialChartRange);
   const [chartNow, setChartNow] = useState(Date.now);
+  const displayNow = Math.max(chartNow, Date.now());
   useEffect(() => { setChartRange(initialChartRange); setTemperatureRange(initialChartRange); setSmoothPressure(true); }, [props.brew.id, initialChartRange]);
   useEffect(() => { const timer = window.setInterval(() => setChartNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
@@ -118,10 +119,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   // canonical runtime actions (including due and completion projections).
   const actions = props.details?.actions ?? props.brew.fermentationActions ?? emptyDetails.actions;
   const {measurements} = loadedDetails;
-  const timestamps = useMemo(() => [...measurements.map(value => Date.parse(value.measuredAt)), ...props.bubbleActivity.map(value => Date.parse(value.windowEndedAt))], [measurements, props.bubbleActivity]);
-  const temperatureWindow = useMemo(() => fermentationChartWindow(temperatureRange, chartNow, timestamps), [temperatureRange, chartNow, timestamps]);
-  const chartWindow = useMemo(() => fermentationChartWindow(chartRange, chartNow,
-    [...measurements.map(value => Date.parse(value.measuredAt)), ...props.bubbleActivity.map(value => Date.parse(value.windowEndedAt))]), [chartRange, chartNow, measurements, props.bubbleActivity]);
+  const fermentationStart = fermentationStartTime(props.brew, props.guidance);
+  const fermentationEnd = props.brew.state === eBrewState.FINISHED && props.brew.endDate ? new Date(props.brew.endDate).getTime() : undefined;
+  const temperatureWindow = useMemo(() => fermentationChartWindow(temperatureRange, displayNow, fermentationStart, fermentationEnd), [temperatureRange, displayNow, fermentationStart, fermentationEnd]);
+  const chartWindow = useMemo(() => fermentationChartWindow(chartRange, displayNow, fermentationStart, fermentationEnd), [chartRange, displayNow, fermentationStart, fermentationEnd]);
   const visibleBubbleActivity = useMemo(() => props.bubbleActivity.filter(value => Date.parse(value.windowEndedAt) >= chartWindow.from && Date.parse(value.windowEndedAt) <= chartWindow.to), [props.bubbleActivity, chartWindow]);
   const latestMeasurement = useMemo(() => latestByDate(measurements.filter(value => Number.isFinite(Date.parse(value.measuredAt))), value => value.measuredAt), [measurements]);
   const readings = useMemo(() => latestFermentationReadings(measurements), [measurements]);
@@ -214,10 +215,11 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
 
       <FermentationPhaseGuidance brew={props.brew} guidance={props.guidance} pendingIds={guidancePendingIds} writeErrors={guidanceWriteErrors} savePlan={props.savePlan} startPhase={startPhase} savingLifecycle={props.savingLifecycle} lifecycleError={props.lifecycleError} addTemperatureChange={props.addTemperatureChange} updatePhaseNote={props.updatePhaseNote} createJournalEntry={props.createJournalEntry} updateJournalEntry={props.updateJournalEntry} deleteJournalEntry={props.deleteJournalEntry} />
 
-      <FermentationActionSection key={props.brew.id} brewId={props.brew.id} startedAt={props.brew.fermentationStartedAt} actions={actions} definitions={props.brew.fermentationActions}
+      <FermentationActionSection loading={props.loading || !props.details} error={props.error} key={props.brew.id} brewId={props.brew.id} startedAt={props.brew.fermentationStartedAt} actions={actions} definitions={props.brew.fermentationActions}
         historical={isFinished} completing={props.completing} skipping={props.skipping} skipErrors={props.skipActionErrors ?? emptySkipErrors}
         complete={props.complete} skip={props.skip} />
 
+      {fermentationStart === undefined && <p role="note" className="fermentation-empty">Gärbeginn nicht verfügbar. Die Zeitachsen zeigen vorläufig den gewählten Rückblick.</p>}
       <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} timeWindow={temperatureWindow} range={temperatureRange} onRangeChange={setTemperatureRange} /></section>
       <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4>
         <div className="fermentation-chart-controls">

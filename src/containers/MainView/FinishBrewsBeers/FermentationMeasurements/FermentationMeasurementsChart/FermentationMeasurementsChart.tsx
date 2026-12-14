@@ -1,5 +1,5 @@
 import React from 'react';
-import {gapLine, isolatedDot, temperatureDomain} from '../../../../../utils/fermentationChartPresentation';
+import {ClippedActiveDot, gapLine, isolatedDot, temperatureDomain, numericAxis} from '../../../../../utils/fermentationChartPresentation';
 import {CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {FermentationAction, FermentationMeasurement} from '../../../../../model/Fermentation';
 import {actionAmountLabel} from '../../../../../utils/fermentation';
@@ -7,7 +7,7 @@ import {COLOR_ACCENT, COLOR_INFO, COLOR_SUCCESS, COLOR_WARNING} from '../../../.
 import '../FermentationCharts.css';
 import {chartRowsWithGaps, FERMENTATION_CHART_MARGIN, FermentationChartWindow, fermentationChartWindow, formatFermentationTime} from '../../../../../utils/fermentationCharts';
 
-interface Props { measurements: FermentationMeasurement[]; actions?: FermentationAction[]; initialRange?: FermentationChartRange; timeWindow?: FermentationChartWindow; range?: FermentationChartRange; onRangeChange?: (range: FermentationChartRange) => void; }
+interface Props { fermentationStartedAt?: string | null; measurements: FermentationMeasurement[]; actions?: FermentationAction[]; initialRange?: FermentationChartRange; timeWindow?: FermentationChartWindow; range?: FermentationChartRange; onRangeChange?: (range: FermentationChartRange) => void; }
 interface ChartPoint { timestamp: number; label: string; beerTemperature?: number; ambientTemperature?: number; plato?: number; startsNewSegment?: boolean; segment?: number; }
 interface ActionMarker {actionId: string; timestamp: number; label: string;}
 export type FermentationChartRange = '6h' | '24h' | '7d' | 'all';
@@ -75,12 +75,13 @@ export const buildFermentationActionMarkers = (actions: FermentationAction[] = [
 const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
   const [localRange, setRange] = React.useState<FermentationChartRange>(() => props.initialRange ?? '6h');
   const range = props.range ?? localRange;
-  const window = props.timeWindow ?? fermentationChartWindow(range, Date.now(), props.measurements.map(value => Date.parse(value.measuredAt)));
+  const window = props.timeWindow ?? fermentationChartWindow(range, Date.now(), Date.parse(props.fermentationStartedAt ?? ''));
   const visibleMeasurements = props.measurements.filter(value => Date.parse(value.measuredAt) >= window.from && Date.parse(value.measuredAt) <= window.to);
   const data = React.useMemo(() => chartRowsWithGaps(buildFermentationChartData(visibleMeasurements), window), [visibleMeasurements, window]);
   const actionMarkers = React.useMemo(() => buildFermentationActionMarkers(props.actions), [props.actions]);
 
   const domain = temperatureDomain(data.flatMap(point => [point.beerTemperature, point.ambientTemperature]).filter(finite));
+  const platoAxis = numericAxis(data.map(point => point.plato));
   const visibleActions = actionMarkers.filter(marker => marker.timestamp >= window.from && marker.timestamp <= window.to);
   // Three horizontal slots bound label density even on narrow charts; exact event lines remain.
   const actionGroups = new Map<number, ActionMarker[]>();
@@ -105,9 +106,9 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
           debounce={50}
         ><LineChart data={data} margin={FERMENTATION_CHART_MARGIN}>
           <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-          <XAxis dataKey="timestamp" type="number" scale="time" domain={[window.from, window.to]} ticks={window.ticks} interval={0} allowDataOverflow tickFormatter={formatFermentationTime} />
-          <YAxis yAxisId="temperature" unit=" °C" width={72} domain={domain} />
-          <YAxis yAxisId="plato" orientation="right" unit=" °P" width={72} />
+          <XAxis dataKey="timestamp" type="number" scale="time" domain={[window.from, window.to]} ticks={window.ticks} interval={0} allowDataOverflow tickFormatter={value => formatFermentationTime(value, window)} />
+          <YAxis allowDataOverflow yAxisId="temperature" unit=" °C" width={72} domain={domain} />
+          <YAxis allowDataOverflow domain={platoAxis.domain} ticks={platoAxis.ticks} yAxisId="plato" orientation="right" unit=" °P" width={72} />
           <Tooltip
             labelFormatter={value => formatDateTime(Number(value))}
             formatter={formatFermentationTooltip}
@@ -119,9 +120,9 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
           <Legend />
           {visibleActions.map(marker => <ReferenceLine yAxisId="temperature" key={marker.actionId} x={marker.timestamp} stroke={COLOR_ACCENT} strokeDasharray="4 3" />)}
           {Array.from(actionGroups.entries()).map(([slot, markers]) => <ReferenceLine key={`label-${slot}`} yAxisId="temperature" x={window.from + (slot + .5) / 3 * (window.to - window.from)} stroke="none" label={({viewBox}: any) => <g tabIndex={0} aria-label={markers.map(marker => `${formatDateTime(marker.timestamp)}: ${marker.label}`).join('; ')}><title>{markers.map(marker => `${formatDateTime(marker.timestamp)}: ${marker.label}`).join('\n')}</title><rect x={viewBox.x - 15} y={viewBox.y + 2} width={30} height={18} rx={4} fill="var(--bg-panel)" stroke={COLOR_ACCENT}/><text x={viewBox.x} y={viewBox.y + 15} textAnchor="middle" fill="var(--text-primary)" fontSize={11}>{slot + 1}{markers.length > 1 ? `×${markers.length}` : ''}</text></g>} />)}
-          <Line yAxisId="temperature" type="linear" dataKey="beerTemperature" name="Biertemperatur" stroke={COLOR_SUCCESS} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "beerTemperature")} activeDot={{r: 3}} isAnimationActive={false} />
-          <Line yAxisId="temperature" type="linear" dataKey="ambientTemperature" name="Außentemperatur" stroke={COLOR_INFO} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "ambientTemperature")} activeDot={{r: 3}} isAnimationActive={false} />
-          <Line yAxisId="plato" type="linear" dataKey="plato" name="Plato" stroke={COLOR_WARNING} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "plato")} activeDot={{r: 3}} isAnimationActive={false} />
+          <Line yAxisId="temperature" type="linear" dataKey="beerTemperature" name="Biertemperatur" stroke={COLOR_SUCCESS} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "beerTemperature")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
+          <Line yAxisId="temperature" type="linear" dataKey="ambientTemperature" name="Außentemperatur" stroke={COLOR_INFO} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "ambientTemperature")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
+          <Line yAxisId="plato" type="linear" dataKey="plato" name="Plato" stroke={COLOR_WARNING} strokeWidth={2.5} connectNulls={false} dot={isolatedDot(data, "plato")} activeDot={<ClippedActiveDot r={3}/>} isAnimationActive={false} />
           {gapLine(data, 'beerTemperature', 'temperature')}
           {gapLine(data, 'ambientTemperature', 'temperature')}
           {gapLine(data, 'plato', 'plato')}

@@ -11,8 +11,12 @@ import {ApplicationActions} from '../actions/actions';
 import {gatewayAssignmentMismatch, refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 import {debugMetrics} from '../utils/debugMetrics';
 
-export {refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 import axios from 'axios';
+import {FinishedBrew} from '../model/FinishedBrew';
+import {eBrewState} from '../enums/eBrewState';
+import {fermentationChartWindow, fermentationStartTime} from '../utils/fermentationCharts';
+
+export {refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
 
@@ -273,10 +277,12 @@ export const recoverMeasurementsEpic = (action$: any, state$: {value: RootState}
   }))),
 );
 
-export const bubbleActivityBounds = (range: BubbleActivityRange, now = new Date()): {from?: string; to?: string} => {
+export const bubbleActivityBounds = (range: BubbleActivityRange, now = new Date(), brew?: FinishedBrew, guidance?: RootState['fermentationReducer']['guidanceByBrewId'][string]): {from?: string; to?: string} => {
   if (range === 'all') return {};
-  const hours = range === '6h' ? 6 : range === '24h' ? 24 : 7 * 24;
-  return {from: new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString(), to: now.toISOString()};
+  const start = brew ? fermentationStartTime(brew, guidance, now.getTime()) : undefined;
+  const end = brew?.state === eBrewState.FINISHED && brew.endDate ? new Date(brew.endDate).getTime() : undefined;
+  const window = fermentationChartWindow(range, now.getTime(), start, end);
+  return {from: new Date(window.from).toISOString(), to: new Date(window.to).toISOString()};
 };
 
 export const loadBubbleActivityEpic = (action$: any, state$?: {value: RootState}) => action$.pipe(
@@ -284,7 +290,8 @@ export const loadBubbleActivityEpic = (action$: any, state$?: {value: RootState}
   groupBy((action: any) => action.payload.brewId),
   mergeMap((group$: any) => group$.pipe(coalesceLatestMap((action: any) => {
     const {brewId, range, incremental} = action.payload;
-    const bounds = bubbleActivityBounds(range);
+    const brew = state$?.value.beerDataReducer?.finishedBrews?.find(value => value.id === brewId);
+    const bounds = bubbleActivityBounds(range, new Date(), brew, state$?.value.fermentationReducer.guidanceByBrewId?.[brewId]);
     const bubble = state$?.value.fermentationReducer.bubbleActivityByBrewId[brewId];
     const afterId = incremental && bubble && bubble.loadedRange === range ? bubble.cursor : undefined;
     return defer(async () => {

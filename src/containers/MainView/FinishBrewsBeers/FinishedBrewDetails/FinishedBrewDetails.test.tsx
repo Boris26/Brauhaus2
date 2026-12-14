@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
 import {FinishedBrewDetailsView as Dashboard} from './FinishedBrewDetails';
 import {FermentationSensorControlView} from './FermentationSensorControl';
 import {assignedDeviceForBeer} from '../../../../utils/fermentation';
@@ -737,6 +737,83 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.queryByText(/Sud-Snapshot/)).not.toBeInTheDocument();
 
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationActions: snapshot}} details={{...endpointDetails, actions: []}} />);
-    expect(screen.getByText('Keine Gärungsaktionen geplant.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
   });
+});
+
+it('hides only confirmed empty actions and retains loading/error states across live updates', () => {
+  const {rerender} = render(<FinishedBrewDetailsView {...base} details={undefined} loading />);
+  expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('werden geladen');
+  rerender(<FinishedBrewDetailsView {...base} error="Offline" />);
+  expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('konnten nicht geladen werden');
+  rerender(<FinishedBrewDetailsView {...base} />);
+  expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
+  ['PENDING', 'COMPLETED', 'SKIPPED'].forEach(status => {
+    rerender(<FinishedBrewDetailsView {...base} details={{...base.details, actions: [{actionId: 'live', name: 'Citra', sourceType: 'DRY_HOP', amount: 10, unit: 'GRAMS', status}]}} />);
+    expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('Citra');
+  });
+  rerender(<FinishedBrewDetailsView {...base} />);
+  expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
+});
+
+it('advances the shared display clock without dispatching additional reads or remounting charts', () => {
+  jest.useFakeTimers();
+  const load = jest.fn();
+  const loadBubbleActivity = jest.fn();
+  const loadGuidance = jest.fn();
+  const {unmount} = render(<FinishedBrewDetailsView {...base} load={load} loadBubbleActivity={loadBubbleActivity} loadGuidance={loadGuidance}/>);
+  const chart = screen.getByRole('img', {name: /Differenzdrucks in Pascal/});
+  const calls = [load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length];
+  act(() => jest.advanceTimersByTime(120_000));
+  expect([load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length]).toEqual(calls);
+  expect(screen.getByRole('img', {name: /Differenzdrucks in Pascal/})).toBe(chart);
+  unmount();
+  jest.useRealTimers();
+});
+
+it('adopts the initial history epoch after loading without extra reads, including repeated phase runs', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const load = jest.fn(); const loadGuidance = jest.fn(); const loadBubbleActivity = jest.fn();
+  const props = {...base, brew: {...brew, fermentationStartedAt: null}, load, loadGuidance, loadBubbleActivity};
+  const {rerender} = render(<FinishedBrewDetailsView {...props}/>);
+  expect(screen.getByText(/Gärbeginn nicht verfügbar/)).toBeInTheDocument();
+  const original = {id: 1, finishedBeerId: brew.id, state: 'FERMENTATION', startedAt: new Date(now - 30 * 60_000).toISOString(), endedAt: new Date(now - 10 * 60_000).toISOString(), temperatureChanges: []};
+  const current = {...original, id: 2, startedAt: new Date(now - 10 * 60_000).toISOString(), endedAt: null};
+  const calls = [load.mock.calls.length, loadGuidance.mock.calls.length, loadBubbleActivity.mock.calls.length];
+  rerender(<FinishedBrewDetailsView {...props} guidance={{...base.guidance, phases: {status: 'loaded', data: [current, original]}}}/>);
+  expect(screen.queryByText(/Gärbeginn nicht verfügbar/)).not.toBeInTheDocument();
+  fireEvent(window, new Event('resize'));
+  expect([load.mock.calls.length, loadGuidance.mock.calls.length, loadBubbleActivity.mock.calls.length]).toEqual(calls);
+  clock.mockRestore();
+});
+
+it('resizes both real chart containers after action changes without requesting data', () => {
+  jest.useFakeTimers();
+  const originalObserver = global.ResizeObserver;
+  const observers: {callback: ResizeObserverCallback; element?: Element}[] = [];
+  global.ResizeObserver = class {
+    record: {callback: ResizeObserverCallback; element?: Element};
+    constructor(callback: ResizeObserverCallback) { this.record = {callback}; observers.push(this.record); }
+    observe(element: Element) { this.record.element = element; }
+    unobserve() {} disconnect() {}
+  } as any;
+  const load = jest.fn(); const loadBubbleActivity = jest.fn(); const loadGuidance = jest.fn();
+  const props = {...base, load, loadBubbleActivity, loadGuidance};
+  const {container, rerender, unmount} = render(<FinishedBrewDetailsView {...props}/>);
+  const calls = [load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length];
+  const resize = (width: number, height: number) => {
+    act(() => observers.forEach(observer => observer.callback([{target: observer.element, contentRect: {width, height}}] as any, {} as ResizeObserver)));
+    act(() => jest.advanceTimersByTime(60));
+    const charts = container.querySelectorAll('svg.recharts-surface[role="application"]');
+    expect(charts).toHaveLength(2);
+    charts.forEach(chart => {expect(chart).toHaveAttribute('width', String(width)); expect(chart).toHaveAttribute('height', String(height));});
+  };
+  resize(1000, 400);
+  rerender(<FinishedBrewDetailsView {...props} details={{...base.details, actions: [{actionId: 'live', name: 'Citra', sourceType: 'DRY_HOP', status: 'PENDING'}]}}/>);
+  resize(1000, 300);
+  rerender(<FinishedBrewDetailsView {...props}/>);
+  resize(800, 176);
+  expect([load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length]).toEqual(calls);
+  unmount(); global.ResizeObserver = originalObserver; jest.useRealTimers();
 });

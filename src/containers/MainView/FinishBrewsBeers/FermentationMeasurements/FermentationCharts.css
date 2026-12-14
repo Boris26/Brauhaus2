@@ -1,35 +1,45 @@
-.fermentation-measurements-page {
-  --fermentation-temperature-chart-height: 230px;
-  --fermentation-activity-chart-height: 230px;
+/* The route supplies a definite height. Fixed content keeps its intrinsic height;
+   both chart cards share the remaining space and stop shrinking at usable minima. */
+.fermentation-measurements-route > .fermentation-measurements-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 0;
+  min-width: 0;
 }
 
-.fermentation-chart-card {
-  overflow: hidden;
+.fermentation-measurements-page > * {
+  flex: 0 0 auto;
+}
+
+.fermentation-measurements-page > .fermentation-chart-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 16rem;
+  overflow: visible;
 }
 
 .fermentation-history-chart,
 .fermentation-bubble-chart {
-  contain: layout size;
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
   width: 100%;
   min-width: 0;
-  overflow: hidden;
+  min-height: 11rem;
   margin-top: var(--spacing-xs);
 }
 
-.fermentation-history-chart {
-  height: var(--fermentation-temperature-chart-height, 200px);
-  min-height: var(--fermentation-temperature-chart-height, 200px);
-  max-height: var(--fermentation-temperature-chart-height, 200px);
-}
-
-.fermentation-bubble-chart {
-  height: var(--fermentation-activity-chart-height, 200px);
-  min-height: var(--fermentation-activity-chart-height, 200px);
-  max-height: var(--fermentation-activity-chart-height, 200px);
+.fermentation-chart-content.has-chart {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .fermentation-chart-heading {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

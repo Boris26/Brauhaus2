@@ -344,3 +344,15 @@ it('surfaces a structured lifecycle conflict for a journal write', async () => {
   const action: any = await firstValueFrom(createFermentationJournalEntryEpic(of(FermentationActions.createJournalEntry('brew-a', entry))));
   expect(action).toEqual(FermentationActions.createJournalEntryFailure('brew-a', 'Der Sud wurde zwischenzeitlich geändert.'));
 });
+
+it('reads the final selected interval for completed brews and preserves the REST cursor without an upper cutoff', async () => {
+  const now = new Date('2026-12-14T12:00:00Z');
+  const brew: any = {id: 'brew-a', state: 'FINISHED', fermentationStartedAt: '2026-09-01T10:00:00Z', endDate: '2026-09-11T12:00:00Z'};
+  expect(bubbleActivityBounds('6h', now, brew)).toEqual({from: '2026-09-11T06:00:00.000Z', to: '2026-09-11T12:00:00.000Z'});
+  expect(bubbleActivityBounds('6h', now, {...brew, fermentationStartedAt: '2026-09-11T11:50:00Z'}).from).toBe('2026-09-11T11:50:00.000Z');
+  const read = jest.spyOn(FermentationRepository, 'getBubbleActivity').mockResolvedValue([]);
+  const state$: any = {value: {beerDataReducer: {finishedBrews: [brew]}, fermentationReducer: {bubbleActivityByBrewId: {'brew-a': {loadedRange: '6h', cursor: '123'}}}}};
+  await new Promise<void>(resolve => loadBubbleActivityEpic(of(FermentationActions.loadBubbleActivity('brew-a', '6h', true)), state$).subscribe({complete: resolve}));
+  expect(read).toHaveBeenCalledWith('brew-a', '2026-09-11T06:00:00.000Z', undefined, '123');
+  read.mockRestore();
+});

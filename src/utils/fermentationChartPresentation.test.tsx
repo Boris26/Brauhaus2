@@ -1,9 +1,10 @@
 import React from 'react';
+import {LineChart, XAxis, YAxis} from 'recharts';
 import {render} from '@testing-library/react';
-import {isolatedDot, temperatureDomain, visualBridges} from './fermentationChartPresentation';
+import {isolatedDot, temperatureDomain, visualBridges, numericAxis, ClippedActiveDot} from './fermentationChartPresentation';
 import TemperatureChart, {buildFermentationChartData} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart';
 import BubbleChart, {buildBubbleActivityChartData, pressurePresentation} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/BubbleActivityChart/BubbleActivityChart';
-import {chartRowsWithGaps, fermentationChartWindow} from './fermentationCharts';
+import {chartRowsWithGaps, fermentationChartWindow, fermentationStartTime} from './fermentationCharts';
 
 jest.mock('recharts', () => {
   const React = require('react');
@@ -73,4 +74,90 @@ it('draws a single measured zero as a visible dot and leaves empty histories emp
   expect(container.querySelector('.recharts-line-dots circle[r="3"]')).toBeInTheDocument();
   rerender(<TemperatureChart measurements={[]} timeWindow={window}/>);
   expect(container.querySelectorAll('.recharts-line-curve[d], .recharts-line-dots circle')).toHaveLength(0);
+});
+
+it.each([[], [0], [1000, 4000], [-500, 300], [-200, -200], [20, 20]].map(values => [values]))('pads both ends of a pressure axis for %j', values => {
+  const axis = numericAxis(values);
+  expect(axis.ticks[0]).toBe(axis.domain[0]);
+  expect(axis.ticks[axis.ticks.length - 1]).toBe(axis.domain[1]);
+  expect(axis.domain[1]).toBeGreaterThan(axis.domain[0]);
+  values.forEach(value => {expect(value).toBeGreaterThan(axis.domain[0]); expect(value).toBeLessThan(axis.domain[1]);});
+});
+it('keeps bubble zero and a minimum upper bound of four with headroom for live peaks', () => {
+  [[], [0], [1], [4], [5000]].forEach(values => {
+    const axis = numericAxis(values, true);
+    expect(axis.domain[0]).toBe(0);
+    expect(axis.domain[1]).toBeGreaterThanOrEqual(4);
+    if (values.length) expect(axis.domain[1]).toBeGreaterThan(Math.max(...values));
+  });
+});
+it.each([false, true])('keeps high/negative live values and pause bridges inside the actual SVG plot (smooth=%s)', smooth => {
+  const window = fermentationChartWindow('6h', now);
+  const {container, rerender} = render(<BubbleChart activity={activity} timeWindow={window} smoothPressure={smooth}/>);
+  const high = activity.map((row, i) => ({...row, bubbleCount: i * 1000, averagePressureDeltaPa: i % 2 ? -500 : 1000, startsNewSegment: i === 2}));
+  rerender(<BubbleChart activity={high} timeWindow={window} smoothPressure={smooth}/>);
+  const curves = container.querySelectorAll('path.recharts-line-curve[d]');
+  expect(curves.length).toBeGreaterThan(2);
+  curves.forEach(curve => {
+    const group = curve.closest('[clip-path]')!;
+    expect(group).not.toBeNull();
+    const id = group.getAttribute('clip-path')!.slice(5, -1);
+    const rect = container.querySelector(`[id="${id}"] rect`)!;
+    const top = Number(rect.getAttribute('y'));
+    const bottom = top + Number(rect.getAttribute('height'));
+    const coordinates = curve.getAttribute('d')!.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g)!.map(Number);
+    for (let i = 1; i < coordinates.length; i += 2) {
+      expect(coordinates[i]).toBeGreaterThanOrEqual(top);
+      expect(coordinates[i]).toBeLessThanOrEqual(bottom);
+    }
+  });
+  container.querySelectorAll('.recharts-line-dots').forEach(group => expect(group).toHaveAttribute('clip-path'));
+});
+it('does not turn a first-window marker into a later known pause', () => {
+  const rows = chartRowsWithGaps([{timestamp: 1, segment: 0, value: 0, startsNewSegment: true}, {timestamp: 2, segment: 1, value: 0}]);
+  expect(visualBridges(rows, 'value')[0].bridgeDescription).toContain('Unbekannter');
+});
+
+it('clips hover dots to the exact plot rectangle', () => {
+  const {container} = render(<LineChart width={800} height={230}><XAxis type="number"/><YAxis/><ClippedActiveDot cx={5} cy={5} fill="blue"/></LineChart>);
+  const circle = container.querySelector('circle[clip-path]')!;
+  expect(circle).not.toBeNull();
+  const clip = circle.getAttribute('clip-path')!.slice(5, -1);
+  const rect = container.querySelector(`[id="${clip}"] rect`)!;
+  expect(rect).not.toBeNull();
+  expect(Number(rect.getAttribute('width'))).toBeLessThan(800);
+  expect(Number(rect.getAttribute('height'))).toBeLessThan(230);
+});
+it('pads and clips negative/constant temperatures and Plato independently', () => {
+  const measurements = readings.map((row, i) => ({...row, beerTemperatureC: -10, ambientTemperatureC: 40, plato: i * 50}));
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelectorAll('path.recharts-line-curve[d]')).toHaveLength(3);
+  container.querySelectorAll('path.recharts-line-curve[d]').forEach(curve => {
+    const group = curve.closest('[clip-path]')!;
+    const id = group.getAttribute('clip-path')!.slice(5, -1);
+    const rect = container.querySelector(`[id="${id}"] rect`)!;
+    const top = Number(rect.getAttribute('y'));
+    const bottom = top + Number(rect.getAttribute('height'));
+    const coordinates = curve.getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    for (let i = 1; i < coordinates.length; i += 2) {expect(coordinates[i]).toBeGreaterThan(top); expect(coordinates[i]).toBeLessThan(bottom);}
+  });
+});
+
+it('maps a thirty-minute fermentation to the complete real SVG plot width on both X axes', () => {
+  const start = now - 30 * 60_000;
+  const brew: any = {id: 'brew', fermentationStartedAt: null};
+  const guidance: any = {phases: {status: 'loaded', data: [{finishedBeerId: 'brew', state: 'FERMENTATION', startedAt: new Date(start).toISOString()}]}};
+  const window = fermentationChartWindow('6h', now, fermentationStartTime(brew, guidance, now));
+  const measurements = [start, now].map((time, i) => ({...readings[0], id: String(i), measuredAt: new Date(time).toISOString()}));
+  const bubbles = [start, now].map((time, i) => ({...activity[0], sequence: i, windowSeconds: 1800, windowEndedAt: new Date(time).toISOString()}));
+  const {container} = render(<><TemperatureChart measurements={measurements} timeWindow={window}/><BubbleChart activity={bubbles} timeWindow={window}/></>);
+  container.querySelectorAll('path.recharts-line-curve[d]').forEach(curve => {
+    const id = curve.closest('[clip-path]')!.getAttribute('clip-path')!.slice(5, -1);
+    const rect = container.querySelector(`[id="${id}"] rect`)!;
+    const left = Number(rect.getAttribute('x'));
+    const right = left + Number(rect.getAttribute('width'));
+    const numbers = curve.getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    expect(numbers[0]).toBeCloseTo(left, 1);
+    expect(numbers[numbers.length - 2]).toBeCloseTo(right, 1);
+  });
 });
