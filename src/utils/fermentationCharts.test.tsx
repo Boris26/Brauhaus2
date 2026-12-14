@@ -62,7 +62,7 @@ it('uses a bounded number of series and linear rendering rows for thousands of s
   const values = Array.from({length: 1000}, (_, index) => activity(index, true));
   const window = fermentationChartWindow('all', now + 60_000_000, values.map(value => Date.parse(value.windowEndedAt)));
   render(<BubbleChart activity={values} timeWindow={window}/>);
-  expect(screen.getAllByTestId('line')).toHaveLength(2);
+  expect(screen.getAllByTestId('line')).toHaveLength(4);
   expect(JSON.parse(screen.getByTestId('plot').getAttribute('data-rows')!)).toHaveLength(1999);
 });
 
@@ -72,4 +72,12 @@ it('uses the combined earliest real instant for all and never lets future data e
   expect(window.to).toBe(now);
   expect(window.ticks[0]).toBe(window.from);
   expect(window.ticks.at(-1)).toBe(now);
+});
+
+it('uses different current-time domains for different independent selections', () => {
+  render(<><TemperatureChart measurements={[]} timeWindow={fermentationChartWindow('6h', now)}/><BubbleChart activity={[]} timeWindow={fermentationChartWindow('24h', now)}/></>);
+  const axes = screen.getAllByTestId('x-axis');
+  expect(axes[0].getAttribute('data-domain')).not.toBe(axes[1].getAttribute('data-domain'));
+  expect(JSON.parse(axes[0].getAttribute('data-domain')!)[1]).toBe(now);
+  expect(JSON.parse(axes[1].getAttribute('data-domain')!)[1]).toBe(now);
 });

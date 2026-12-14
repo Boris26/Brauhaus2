@@ -74,9 +74,7 @@ const measurementAge = (value?: string): string => {
   const days = Math.max(1, Math.round(elapsedMs / 86_400_000));
   return formatter.format(-days, 'day');
 };
-export const initialFermentationChartRange = (state: eBrewState): FermentationChartRange => isActiveFermentation(state)
-  ? '6h'
-  : state === eBrewState.MATURATION || state === eBrewState.FINISHED ? 'all' : '24h';
+export const initialFermentationChartRange = (_state: eBrewState): FermentationChartRange => '6h';
 const emptyBubbleActivity: BubbleActivity[] = [];
 const emptySkipErrors: Record<string, string> = {};
 const emptyDetails: FermentationDetails = {measurements: [], actions: [], devices: []};
@@ -92,9 +90,11 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   useEffect(() => { if (!props.guidance) props.loadGuidance?.(props.brew.id); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLifecycleTarget(null); setPhaseTarget(null); phaseStart.current = undefined; }, [props.brew.id]);
   const initialChartRange = useMemo(() => initialFermentationChartRange(props.brew.state), [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [temperatureRange, setTemperatureRange] = useState(initialChartRange);
+  const [smoothPressure, setSmoothPressure] = useState(true);
   const [chartRange, setChartRange] = useState(initialChartRange);
   const [chartNow, setChartNow] = useState(Date.now);
-  useEffect(() => { setChartRange(initialChartRange); }, [props.brew.id, initialChartRange]);
+  useEffect(() => { setChartRange(initialChartRange); setTemperatureRange(initialChartRange); setSmoothPressure(true); }, [props.brew.id, initialChartRange]);
   useEffect(() => { const timer = window.setInterval(() => setChartNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   useEffect(() => { props.loadBubbleActivity(props.brew.id, initialChartRange); }, [props.brew.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadedDetails = props.details ?? emptyDetails;
@@ -105,6 +105,8 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   // canonical runtime actions (including due and completion projections).
   const actions = props.details?.actions ?? props.brew.fermentationActions ?? emptyDetails.actions;
   const {measurements} = loadedDetails;
+  const timestamps = useMemo(() => [...measurements.map(value => Date.parse(value.measuredAt)), ...props.bubbleActivity.map(value => Date.parse(value.windowEndedAt))], [measurements, props.bubbleActivity]);
+  const temperatureWindow = useMemo(() => fermentationChartWindow(temperatureRange, chartNow, timestamps), [temperatureRange, chartNow, timestamps]);
   const chartWindow = useMemo(() => fermentationChartWindow(chartRange, chartNow,
     [...measurements.map(value => Date.parse(value.measuredAt)), ...props.bubbleActivity.map(value => Date.parse(value.windowEndedAt))]), [chartRange, chartNow, measurements, props.bubbleActivity]);
   const visibleBubbleActivity = useMemo(() => props.bubbleActivity.filter(value => Date.parse(value.windowEndedAt) >= chartWindow.from && Date.parse(value.windowEndedAt) <= chartWindow.to), [props.bubbleActivity, chartWindow]);
@@ -203,13 +205,15 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
         historical={isFinished} completing={props.completing} skipping={props.skipping} skipErrors={props.skipActionErrors ?? emptySkipErrors}
         complete={props.complete} skip={props.skip} />
 
-      <div className="fermentation-range-selector" role="group" aria-label="Zeitraum beider Messdiagramme">{([['6h', '6 h'], ['24h', '24 h'], ['7d', '7 Tage'], ['all', 'Alles']] as [BubbleActivityRange, string][]).map(([range, label]) => <button key={range} className={chartRange === range ? 'is-selected' : ''} aria-pressed={chartRange === range} onClick={() => { setChartRange(range); setChartNow(Date.now()); props.loadBubbleActivity(props.brew.id, range); }}>{label}</button>)}</div>
-      <p>Zeiträume enden jetzt. Lücken werden nicht verbunden; bei älteren Messungen sind genaue Pausegrenzen unbekannt.</p>
-      <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} timeWindow={chartWindow} /></section>
-      <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4></div>
-        <p>Differenzdruck: gespeichertes Fenstermittel in Pa, ohne zusätzliche Glättung oder Nullsetzung kleiner Werte. Fensterdauer zählt aktive Messzeit; Fenster nach einer Unterbrechung werden als einzelne Punkte gezeigt.</p>
+      <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} timeWindow={temperatureWindow} range={temperatureRange} onRangeChange={setTemperatureRange} /></section>
+      <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4>
+        <div className="fermentation-chart-controls">
+          <span className="fermentation-chart-info" tabIndex={0} role="note" aria-label="Darstellung der Gäraktivität" title="Grau gestrichelt: Messunterbrechung bei Segmentmarker, sonst unbekannter Verlauf oder fehlender Wert. Nur visuelle Verbindung, keine interpolierten Messwerte. Geglättet: gleitendes Mittel über bis zu fünf Druckwerte und 0,1-Pa-Totband, nur für die Anzeige. Gespeicherte Messwerte bleiben unverändert.">ⓘ</span>
+          <div className="fermentation-range-selector" role="group" aria-label="Druckdarstellung">{[true, false].map(value => <button key={String(value)} type="button" className={smoothPressure === value ? 'is-selected' : ''} aria-pressed={smoothPressure === value} onClick={() => setSmoothPressure(value)}>{value ? 'Geglättet' : 'Ungeglättet'}</button>)}</div>
+          <div className="fermentation-range-selector" role="group" aria-label="Zeitraum der Gäraktivität">{([['6h', '6 h'], ['24h', '24 h'], ['7d', '7 Tage'], ['all', 'Alles']] as [BubbleActivityRange, string][]).map(([range, label]) => <button key={range} type="button" className={chartRange === range ? 'is-selected' : ''} aria-pressed={chartRange === range} onClick={() => { if (range !== chartRange) { setChartRange(range); props.loadBubbleActivity(props.brew.id, range); } }}>{label}</button>)}</div>
+        </div></div>
         <div className="fermentation-chart-content has-chart">
-          <MemoizedBubbleActivityChart activity={props.bubbleActivity} timeWindow={chartWindow} />
+          <MemoizedBubbleActivityChart activity={props.bubbleActivity} timeWindow={chartWindow} smoothPressure={smoothPressure} />
           {props.bubbleActivityLoading && (props.bubbleActivity.length > 0
             ? <span className="fermentation-chart-loading" role="status">Aktualisiere …</span>
             : <p role="status">Gäraktivität wird geladen …</p>)}

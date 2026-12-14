@@ -267,7 +267,7 @@ describe('fermentation measurement dashboard', () => {
 
     const actions = screen.getByRole('region', {name: 'Gärungsaktionen'});
     expect(screen.getByRole('region', {name: 'Gärführung'}).nextElementSibling).toBe(actions);
-    expect(actions.nextElementSibling).toBe(screen.getByRole('group', {name: 'Zeitraum beider Messdiagramme'}));
+    expect(actions.nextElementSibling).toContainElement(screen.getByRole('heading', {name: 'Messwertverlauf'}));
     expect(actions.compareDocumentPosition(screen.getByRole('heading', {name: 'Messwertverlauf'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(actions).queryByText('Auslöser')).not.toBeInTheDocument();
     expect(within(screen.getByRole('banner')).getByRole('button', {name: /Sensor Keller/})).toBeInTheDocument();
@@ -474,8 +474,8 @@ describe('fermentation measurement dashboard', () => {
     [eBrewState.FERMENTATION, '6h', '6 h'],
     [eBrewState.DIACETYL_REST, '6h', '6 h'],
     [eBrewState.COLD_CRASH, '6h', '6 h'],
-    [eBrewState.MATURATION, 'all', 'Alles'],
-    [eBrewState.FINISHED, 'all', 'Alles'],
+    [eBrewState.MATURATION, '6h', '6 h'],
+    [eBrewState.FINISHED, '6h', '6 h'],
   ])('initializes both chart ranges for %s', (state, range, label) => {
     const loadBubbleActivity = jest.fn();
     render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} loadBubbleActivity={loadBubbleActivity} bubbleActivityRange={range as any} />);
@@ -484,15 +484,34 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getAllByRole('button', {name: label}).every(button => button.getAttribute('aria-pressed') === 'true')).toBe(true);
   });
 
+  it('changes each range independently and filters pressure without any history request', () => {
+    const loadBubbleActivity = jest.fn();
+    const load = jest.fn();
+    render(<FinishedBrewDetailsView {...base} load={load} loadBubbleActivity={loadBubbleActivity}/>);
+    const temperature = screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'});
+    const activity = screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'});
+    const initialLoads = load.mock.calls.length;
+    fireEvent.click(within(temperature).getByText('7 Tage'));
+    expect(within(activity).getByText('6 h')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(activity).getByText('24 h'));
+    expect(within(temperature).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenLastCalledWith('brew-1', '24h');
+    fireEvent.click(screen.getByRole('button', {name: 'Ungeglättet'}));
+    expect(screen.getByRole('button', {name: 'Ungeglättet'})).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(initialLoads);
+  });
+
   it('preserves the mounted chart and selected range on phase changes', () => {
     const loadBubbleActivity = jest.fn();
     const details: any = {measurements: [{id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}], actions: [], devices: []};
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} loadBubbleActivity={loadBubbleActivity} />);
     const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
-    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum beider Messdiagramme'})).getByText('7 Tage'));
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('7 Tage'));
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} loadBubbleActivity={loadBubbleActivity} />);
     expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
-    expect(within(screen.getByRole('group', {name: 'Zeitraum beider Messdiagramme'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
     expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
   });
 
@@ -502,15 +521,15 @@ describe('fermentation measurement dashboard', () => {
     const {rerender} = render(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} />);
     const chart = screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/});
 
-    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum beider Messdiagramme'})).getByText('6 h'));
-    expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', '6h');
-    rerender(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} bubbleActivityRange="6h" bubbleActivityLoading />);
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('24 h'));
+    expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', '24h');
+    rerender(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} bubbleActivityRange="24h" bubbleActivityLoading />);
     expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/})).toBe(chart);
     expect(screen.getByRole('status')).toHaveTextContent('Aktualisiere …');
 
     for (const [label, range] of [['7 Tage', '7d'], ['Alles', 'all']]) {
-      fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum beider Messdiagramme'})).getByText(label)); expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
+      fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText(label)); expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
     }
   });
 

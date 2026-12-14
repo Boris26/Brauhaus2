@@ -116,3 +116,28 @@
     flex-wrap: wrap;
   }
 }
+
+.fermentation-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .4rem;
+  margin-left: auto;
+}
+
+.fermentation-chart-info {
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+.fermentation-chart-info:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.fermentation-history-chart .recharts-cartesian-axis-tick-value,
+.fermentation-bubble-chart .recharts-cartesian-axis-tick-value,
+.fermentation-bubble-chart .recharts-label {
+  fill: var(--text-primary);
+  font-size: .72rem;
+}

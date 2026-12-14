@@ -1,4 +1,5 @@
 import React from 'react';
+import {gapLine, isolatedDot} from '../../../../../utils/fermentationChartPresentation';
 import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {BubbleActivity} from '../../../../../model/Fermentation';
 import {COLOR_ACCENT, COLOR_INFO} from '../../../../../colors';
@@ -72,10 +73,24 @@ export const formatBubbleActivityTooltip = (value: unknown, name: unknown, item:
   ];
 };
 
-export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]; timeWindow?: FermentationChartWindow}> {
+/** Display-only trailing mean and deadband. Never mutates canonical activity rows. */
+export const pressurePresentation = (points: BubbleActivityChartPoint[], smooth: boolean): BubbleActivityChartPoint[] => {
+  if (!smooth) return points;
+  let recent: number[] = [];
+  return points.map((point, index) => {
+    if (point.segment !== points[index - 1]?.segment || point.averagePressureDeltaPa === null) recent = [];
+    if (point.averagePressureDeltaPa === null) return point;
+    recent.push(point.averagePressureDeltaPa);
+    if (recent.length > 5) recent.shift();
+    const mean = recent.reduce((sum, value) => sum + value, 0) / recent.length;
+    return {...point, averagePressureDeltaPa: Math.abs(mean) <= .1 ? 0 : mean};
+  });
+};
+
+export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]; timeWindow?: FermentationChartWindow; smoothPressure?: boolean}> {
   render() {
     const window = this.props.timeWindow ?? fermentationChartWindow('all', Date.now(), this.props.activity.map(value => Date.parse(value.windowEndedAt)));
-    const data = chartRowsWithGaps(buildBubbleActivityChartData(this.props.activity).filter(value => value.timestamp >= window.from && value.timestamp <= window.to), window);
+    const data = chartRowsWithGaps(pressurePresentation(buildBubbleActivityChartData(this.props.activity), this.props.smoothPressure ?? true).filter(value => value.timestamp >= window.from && value.timestamp <= window.to), window);
     return <div className="fermentation-bubble-chart" role="img" aria-label="Zeitlicher Verlauf der Gäraktivität in Blubbs pro Minute und des Differenzdrucks in Pascal">
       <ResponsiveContainer
         width="100%"
@@ -97,8 +112,10 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
           cursor={{stroke: 'var(--border-strong)', strokeDasharray: '3 3'}}
         />
         <Legend />
-        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2} dot={{r: 2}} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
-        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2} dot={{r: 2}} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
+        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2.5} dot={isolatedDot(data, "bubblesPerMinute")} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
+        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2.5} dot={isolatedDot(data, "averagePressureDeltaPa")} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
+        {gapLine(data, 'bubblesPerMinute', 'bubbles')}
+        {gapLine(data, 'averagePressureDeltaPa', 'pressure')}
       </LineChart></ResponsiveContainer>
     </div>;
   }

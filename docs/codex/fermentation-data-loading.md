@@ -26,11 +26,21 @@ Temperature cursor ordering is `(createdAt,id)`, both query components mandatory
 
 Deploy backend/gateway with additive migrations first, UI second, firmware last. Mixed versions retain canonical temperature events, legacy invalidation fallback, and selected-range recovery when activity IDs are absent. An unsupported optional cursor cannot silently disable recovery. Never rewrite historical windows or infer a precise historical pause from missing metadata.
 
-Both diagrams use one selection and exactly the same current-time domain/ticks, margins and axis widths. Pressure shows the persisted window mean without additional averaging/deadband; the UI explains this explicitly. `startsNewSegment` breaks temperature lines and isolates an activity aggregate that may span active observations on both sides of a pause. Active duration is labelled. Rendering-only gap/axis rows contain no numeric measurement values; they preserve constant line count and linear history processing. Historical unmarked gaps remain heuristic.
+Both diagrams have independent header ranges, each defaulting to 6 h. Only activity-range changes request activity history; temperature-range changes filter the canonical cached measurement history. Both use the same 30-second display clock and common earliest timestamp for “Alles”, with identical domain/ticks for identical ranges. Relative ranges end at browser now. No history polling was added.
+
+Temperature continuity uses explicit segment markers only: historical firmware sent change-driven values, so elapsed time alone cannot prove a pause. Activity keeps active-window gap detection and isolation on both sides of marked aggregates. Solid colored lines show consecutive values in a segment; gray dashed rendering-only bridges join existing endpoints across segment boundaries or missing values. Bridges are excluded from measurement tooltips/legends and have descriptions distinguishing marked interruptions from unknown/missing history. No synthetic numeric measurements are inserted. Isolated observations remain visible, regular dots appear on hover. Temperature has a minimum 2 °C span plus padding; Plato stays independent.
+
+Pressure offers “Geglättet” (default) and “Ungeglättet”. The former restores the previous trailing five-value mean and inclusive ±0.1 Pa deadband solely on display copies, resetting at segment boundaries and absent pressure. Canonical stored/Redux pressure stays unchanged, including zero/negative/null. Firmware parameters and contracts are unchanged. Exact action lines remain at completedAt; three horizontal label groups bound density, with full names/amounts/times in SVG title tooltips. Explanation text lives in header info tooltips.
 
 ## Verification
 
 Targeted UI tests cover canonical sender payload parsing, initial/reconnect races, empty histories, legacy fallback/coalescing, cursor precision, failed recovery/retry, guidance/capability updates, shared axes and segment isolation. Independent QA passes real gateway payloads through UI epics and Axios to Flask/PostgreSQL. Lead additionally checks actual Recharts SVG axes and paths with populated or empty opposite series. Hardware sensor changes, physical pressure/temperature acquisition and deployed browser clock skew require target-system validation.
+
+### Chart UX regression verification (2026-12-14)
+
+Started from a clean working directory at freshly fetched `origin/master` / remote HEAD `2c19d8f9864c9b38d811ab834c415d36b32d1130`, including pipeline merge #361 (`46205c0`). No old worktree was used. Recovery epics, reducers, DTOs and repositories remain unchanged.
+
+The 25 fermentation/detail regression suites pass (296 tests), followed by successful focused chart checks and an additional real-SVG singleton/empty-history check. Real Recharts rendering covers historical constant lines, dashed segment bridges, no permanent regular dots, dense action grouping and visible measured zero. Selection tests cover independent controls without extra requests, equal/different domains, smoothing toggles and retained mounts. `tsc --noEmit`, production build and `git diff --check` pass. Existing CSS theme tokens are used; manual browser theme review and deployed physical sensor/reconnect checks remain **Needs verification**.
 
 ## Vorwarnzustand von Gärungsaktionen
 

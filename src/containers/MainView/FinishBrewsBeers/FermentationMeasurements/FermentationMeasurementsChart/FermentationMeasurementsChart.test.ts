@@ -90,7 +90,7 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
 
     render(React.createElement(FermentationMeasurementsChart, {measurements, actions: []}));
     expect(screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'})).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: '24 h'})).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', {name: '6 h'})).toHaveAttribute('aria-pressed', 'true');
     expect(LineChart.mock.calls.at(-1)[0].data).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', {name: 'Alles'}));

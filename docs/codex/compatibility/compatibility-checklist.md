@@ -79,7 +79,7 @@ When a compatibility-relevant change is requested, Codex must:
 - [x] Deduplicates at-least-once socket delivery without replacing history arrays.
 - [x] Keeps pressure/bubble data separate from canonical temperature/Plato history.
 - [x] Coordinated current BeerDataStore cursor/order and canonical gateway events; REST-only watermark, snapshot subscription barrier, initial/reconnect races and legacy fallback covered by regression tests.
-- [x] Shared now-based chart range/domain/ticks; stored Pa mean unchanged, segment markers preserved and paused aggregate points isolated.
+- [x] Independent chart selections (default 6 h), shared now-based domain/ticks for equal ranges; canonical Pa mean unchanged, optional display smoothing/deadband, segment markers preserved and paused aggregate points isolated.
 - [ ] Verify deployed mixed-version recovery, clock skew and physical pause/resume behavior on hardware.
 
 

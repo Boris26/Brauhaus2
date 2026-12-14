@@ -59,7 +59,7 @@ describe('bubble activity chart', () => {
     const lines = screen.getAllByTestId('bubble-activity-line');
     expect(lines[0]).toHaveAttribute('data-key', 'bubblesPerMinute'); expect(lines[0]).toHaveAttribute('data-axis', 'bubbles');
     expect(lines[1]).toHaveAttribute('data-key', 'averagePressureDeltaPa'); expect(lines[1]).toHaveAttribute('data-axis', 'pressure');
-    lines.forEach(line => { expect(line).toHaveAttribute('data-type', 'linear'); expect(line).toHaveAttribute('data-dot', '{"r":2}'); expect(line).toHaveAttribute('data-connect-nulls', 'false'); expect(line).toHaveAttribute('data-animation', 'false'); });
+    lines.forEach(line => { expect(line).toHaveAttribute('data-type', 'linear');  expect(line).toHaveAttribute('data-connect-nulls', 'false'); expect(line).toHaveAttribute('data-animation', 'false'); });
     expect(screen.getAllByTestId('chart-y-axis')).toHaveLength(2);
     expect(screen.getAllByTestId('chart-y-axis')[1]).toHaveAttribute('data-orientation', 'right');
     expect(screen.getByTestId('chart-x-axis')).toHaveAttribute('data-key', 'timestamp');
