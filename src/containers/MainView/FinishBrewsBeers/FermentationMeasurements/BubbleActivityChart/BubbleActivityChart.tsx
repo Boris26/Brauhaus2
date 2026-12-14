@@ -2,6 +2,7 @@ import React from 'react';
 import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {BubbleActivity} from '../../../../../model/Fermentation';
 import {COLOR_ACCENT, COLOR_INFO} from '../../../../../colors';
+import {chartRowsWithTimeAxis, FermentationChartDomain, fermentationTimeAxis, isolatedMeasurementDot, withinFermentationDomain} from '../../../../../utils/fermentationChartTime';
 import '../FermentationCharts.css';
 
 export interface BubbleActivityChartPoint {
@@ -14,8 +15,6 @@ export interface BubbleActivityChartPoint {
 
 type BubbleActivityMeasurementPoint = BubbleActivityChartPoint & {bubbleCount: number; windowSeconds: number};
 
-const PRESSURE_SMOOTHING_WINDOW = 5;
-const PRESSURE_NOISE_DEADBAND_PA = 0.1;
 const ACTIVITY_GAP_TOLERANCE_FACTOR = 1.5;
 
 const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
@@ -38,8 +37,12 @@ const localDateTime = (value: number): string => new Intl.DateTimeFormat('de-DE'
   dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(value));
 
-const normalizedBubbleActivity = (activity: BubbleActivity[]): BubbleActivityMeasurementPoint[] => activity
-  .filter(value => Number.isFinite(Date.parse(value.windowEndedAt)) && Number.isFinite(value.bubbleCount) && Number.isFinite(value.windowSeconds) && value.windowSeconds > 0)
+export const isValidBubbleWindow = (activity: BubbleActivity, domain?: FermentationChartDomain): boolean =>
+  withinFermentationDomain(Date.parse(activity.windowEndedAt), domain)
+  && Number.isFinite(activity.bubbleCount) && Number.isFinite(activity.windowSeconds) && activity.windowSeconds > 0;
+
+const normalizedBubbleActivity = (activity: BubbleActivity[], domain?: FermentationChartDomain): BubbleActivityMeasurementPoint[] => activity
+  .filter(value => isValidBubbleWindow(value, domain))
   .map(value => ({
     timestamp: Date.parse(value.windowEndedAt),
     bubblesPerMinute: value.bubbleCount * 60 / value.windowSeconds,
@@ -52,31 +55,7 @@ const normalizedBubbleActivity = (activity: BubbleActivity[]): BubbleActivityMea
 const hasActivityGap = (previous: BubbleActivityMeasurementPoint, point: BubbleActivityMeasurementPoint): boolean =>
   point.timestamp - previous.timestamp > Math.max(previous.windowSeconds, point.windowSeconds) * 1000 * ACTIVITY_GAP_TOLERANCE_FACTOR;
 
-const smoothPressureDelta = (points: BubbleActivityMeasurementPoint[]): BubbleActivityMeasurementPoint[] => {
-  const recentPressureValues: number[] = [];
-
-  return points.map((point, index) => {
-    const previous = points[index - 1];
-    if (previous && hasActivityGap(previous, point)) recentPressureValues.length = 0;
-
-    if (point.averagePressureDeltaPa === null) {
-      recentPressureValues.length = 0;
-      return point;
-    }
-
-    recentPressureValues.push(point.averagePressureDeltaPa);
-    if (recentPressureValues.length > PRESSURE_SMOOTHING_WINDOW) recentPressureValues.shift();
-
-    const smoothedPressureDeltaPa = recentPressureValues.reduce((sum, value) => sum + value, 0) / recentPressureValues.length;
-
-    return {
-      ...point,
-      averagePressureDeltaPa: Math.abs(smoothedPressureDeltaPa) <= PRESSURE_NOISE_DEADBAND_PA ? 0 : smoothedPressureDeltaPa,
-    };
-  });
-};
-
-export const buildBubbleActivityChartData = (activity: BubbleActivity[]): BubbleActivityChartPoint[] => smoothPressureDelta(normalizedBubbleActivity(activity))
+export const buildBubbleActivityChartData = (activity: BubbleActivity[], domain?: FermentationChartDomain): BubbleActivityChartPoint[] => normalizedBubbleActivity(activity, domain)
   .flatMap((point, index, points) => {
     const previous = points[index - 1];
     if (!previous || !hasActivityGap(previous, point)) return [point];
@@ -92,9 +71,9 @@ export const formatBubbleActivityTooltip = (value: unknown, name: unknown, item:
   ];
 };
 
-export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]}> {
+export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]; domain?: FermentationChartDomain}> {
   render() {
-    const data = buildBubbleActivityChartData(this.props.activity);
+    const data = buildBubbleActivityChartData(this.props.activity, this.props.domain);
     return <div className="fermentation-bubble-chart" role="img" aria-label="Zeitlicher Verlauf der Gäraktivität in Blubbs pro Minute und des Differenzdrucks in Pascal">
       <ResponsiveContainer
         width="100%"
@@ -102,9 +81,9 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
         minWidth={0}
         minHeight={0}
         debounce={50}
-      ><LineChart data={data} margin={{top: 8, right: 12, bottom: 8, left: 4}}>
+      ><LineChart data={chartRowsWithTimeAxis(data, this.props.domain)} margin={{top: 8, right: 12, bottom: 8, left: 4}}>
         <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-        <XAxis dataKey="timestamp" type="number" scale="time" domain={['dataMin', 'dataMax']} minTickGap={30} tickFormatter={localDateTime} />
+        <XAxis dataKey="timestamp" type="number" scale="time" domain={this.props.domain ?? ['dataMin', 'dataMax']} allowDataOverflow minTickGap={30} {...fermentationTimeAxis(this.props.domain)} />
         <YAxis yAxisId="bubbles" width={72} label={{value: 'Blubbs/min', angle: -90, position: 'insideLeft'}} allowDecimals />
         <YAxis yAxisId="pressure" orientation="right" width={72} label={{value: 'Δp (Pa)', angle: 90, position: 'insideRight'}} allowDecimals />
         <Tooltip
@@ -116,8 +95,8 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
           cursor={{stroke: 'var(--border-strong)', strokeDasharray: '3 3'}}
         />
         <Legend />
-        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2} dot={false} activeDot={{r: 4}} connectNulls isAnimationActive={false} />
-        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2} dot={false} activeDot={{r: 4}} connectNulls isAnimationActive={false} />
+        <Line yAxisId="bubbles" dataKey="bubblesPerMinute" name="Blubbs/min" type="linear" stroke={COLOR_INFO} strokeWidth={2} dot={isolatedMeasurementDot(data, point => point?.bubblesPerMinute)} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
+        <Line yAxisId="pressure" dataKey="averagePressureDeltaPa" name="Differenzdruck" type="linear" stroke={COLOR_ACCENT} strokeWidth={2} dot={isolatedMeasurementDot(data, point => point?.averagePressureDeltaPa)} activeDot={{r: 4}} connectNulls={false} isAnimationActive={false} />
       </LineChart></ResponsiveContainer>
     </div>;
   }

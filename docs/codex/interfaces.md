@@ -207,18 +207,32 @@ On-demand temperature uses bodyless `POST fermentation/beers/{encodedBeerId}/tem
 
 The fermentation measurement UI keeps `deviceUid` as the internal identity for status lookup, assignment, unassignment, and alias updates, but does not display it as user-facing sensor information. The sensor-owned `deviceName` remains read-only. The optional nullable `displayName` is changed only through `PATCH fermentation/devices/{encodedDeviceUid}` with `{displayName}`, and the UI reloads canonical BeerDataStore data after success. It must never call `POST fermentation/devices/register` to rename a device. Deployment of the PATCH route, response, and exact error contract is **Needs verification** with BeerDataStore.
 
-The browser opens a native RFC WebSocket (not Socket.IO) at same-origin `/api/fermentation/ui`, using `ws://` for an HTTP page and `wss://` for an HTTPS page. Caddy owns production routing. The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; `FERMENTATION_SENSOR_STATUS_CHANGED` carries one `sensor`. A sensor is keyed by `deviceUid`, has optional `deviceName` and `beerId`, an ISO-8601 `updatedAt`, and one of `REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`. `FERMENTATION_DATA_CHANGED` carries a non-empty `beerId` plus `change: MEASUREMENT | BUBBLE_ACTIVITY | STATE`; it is an invalidation signal only, and the UI reloads canonical BeerDataStore REST data rather than adopting data from the socket. Unknown messages are ignored. For a sensor status carrying `beerId`, the UI uses that explicit ID to target a refresh and does not infer another assignment.
-
-This additive live-status contract does not change BeerDataStore REST DTOs or controller Socket.IO. Caddy routing and deployed gateway support are **Needs verification** outside this repository.
+The browser opens a native RFC WebSocket at same-origin `/api/fermentation/ui`
+(`ws://` over HTTP or `wss://` over HTTPS). Caddy routes it to the gateway.
+The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; the
+`FERMENTATION_SENSOR_STATUS_CHANGED` event carries one `sensor`. Status uses
+`REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`
+and is keyed by `deviceUid`. `deviceName` and `beerId` are optional and `updatedAt`
+is ISO-8601. Runtime status and assignment persistence are separate. See
+[Fermentation detail data loading](fermentation-data-loading.md).
 
 ## Incremental fermentation measurement contract
 
-`GET fermentation/beers/{finishedBeerId}/measurements?afterId={measurementId}` returns the chronologically ordered suffix strictly after the identified measurement. It has the same DTO as the initial unfiltered read. The fermentation gateway additively publishes `FERMENTATION_MEASUREMENT_RECORDED` with `{beerId, measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED` with `{beerId, activity}` after persistence. The UI deduplicates measurements by `measurement.id` and bubble windows by `(deviceId, sequence)`. Deployment and exact not-found behavior for an obsolete cursor are **Needs verification** in BeerDataStore/FermentationSensorGateway.
+`GET fermentation/beers/{finishedBeerId}/measurements` accepts the exclusive pair
+`afterTimestamp={createdAt}&afterId={id}`. Supply both or omit both. Use the exact
+`createdAt` returned by BeerDataStore and the numeric row ID. Response order is by
+`createdAt`, then ID. `measuredAt` remains the chart time and may predate the cursor
+for a backfilled measurement.
 
-The UI no longer calls `/sensor-measurements`. Temperature, ambient temperature, and Plato come exclusively from `/measurements`; pressure and bubble windows come from `/bubble-activity`.
-
-WaterStatus additionally supports fillId/mode/state/reason/error; see [water-filling-lifecycle.md](water-filling-lifecycle.md). The original three fields and both controller GET aliases remain valid.
-
+The post-persistence `FERMENTATION_MEASUREMENT_CREATED {beerId, measurement}`
+carries the canonical measurement DTO. The post-persistence
+`FERMENTATION_DATA_CHANGED {beerId, change: 'BUBBLE_ACTIVITY', activity}` carries
+one row of the bubble activity GET response. The optional activity payload also
+supports older gateways: an event without a row triggers a selected-range REST
+refresh. Readers also accept the legacy `*_RECORDED` alternatives and deduplicate
+repeated deliveries. The UI recovers both histories after reconnect. Temperature
+and Plato come from `/measurements`. Pressure averages and bubble windows come
+from `/bubble-activity`.
 
 ## Optimized process and water realtime contract
 

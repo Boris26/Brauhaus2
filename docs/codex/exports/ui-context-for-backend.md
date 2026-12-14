@@ -33,6 +33,14 @@ Dry-hop and fermentation-addition definitions use only `actionId`, `triggerType`
 
 Runtime routes are `GET /fermentation/beers/{finishedBeerId}/recipe-actions`, `POST .../{actionId}/complete`, `POST .../{actionId}/skip`, and `GET|POST /fermentation/beers/{finishedBeerId}/measurements`. Runtime status is `PENDING | COMPLETED | SKIPPED`; `due` and `contactEndsAt` are backend-owned projections. The UI reloads actions after commands and never persists a `DUE` state.
 
+Fermentation history recovery supplies the exact `createdAt` as `afterTimestamp`
+and the numeric row ID as `afterId`. The pair is exclusive and uses persistence
+order so an older `measuredAt` can still be recovered. The UI merges
+`FERMENTATION_MEASUREMENT_CREATED` with REST by row ID. For
+`FERMENTATION_DATA_CHANGED/BUBBLE_ACTIVITY`, the optional `activity` uses the
+same shape as the history endpoint. The UI merges by `(deviceId, sequence)`,
+and reloads only the selected activity range for legacy messages without a row.
+
 ## System service links
 
 Settings and Info use `GET/PUT /config/services` via existing DatabaseURL.

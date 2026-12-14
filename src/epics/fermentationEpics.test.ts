@@ -5,9 +5,10 @@ import {FermentationRepository} from '../repositorys/FermentationRepository';
 import {assignDeviceEpic, bubbleActivityBounds, completeFermentationActionEpic, createFermentationJournalEntryEpic, createMeasurementEpic, gatewayMessageAction, loadBubbleActivityEpic, loadFermentationGuidanceEpic, recoverMeasurementsAfterReconnectEpic, recoverMeasurementsEpic, refreshFermentationAfterGatewayDataEpic, refreshFermentationAfterGatewayStatusEpic, refreshFermentationActionsEpic, refreshFermentationDevicesEpic, requestTemperatureEpic, saveFermentationPlanEpic, skipFermentationActionEpic, unassignDeviceEpic, updateDeviceDisplayNameEpic} from './fermentationEpics';
 import {ApplicationActions, BeerActions} from '../actions/actions';
 import {beerDataReducer, initialBeerState} from '../reducers/beerReducer';
+import {initialFermentationState} from '../reducers/fermentationReducer';
 
 jest.mock('../repositorys/FermentationRepository', () => ({FermentationRepository: {
-  createMeasurement: jest.fn(), requestTemperature: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurementsAfter: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
+  createMeasurement: jest.fn(), requestTemperature: jest.fn(), completeAction: jest.fn(), skipAction: jest.fn(), assignDevice: jest.fn(), unassignDevice: jest.fn(), updateDeviceDisplayName: jest.fn(), getBubbleActivity: jest.fn(), getMeasurements: jest.fn(), getDevices: jest.fn(), getActions: jest.fn(),
   getRecipeGuidance: jest.fn(), getPlan: jest.fn(), getPhaseHistory: jest.fn(), getJournal: jest.fn(), replacePlan: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(), createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(),
 }}));
 const repository = FermentationRepository as jest.Mocked<typeof FermentationRepository>;
@@ -70,7 +71,7 @@ it('refreshes the affected brew actions and reports failures', done => {
 
 const gatewayState = (loadedIds: string[] = [], bubbleRange?: '6h' | '24h' | '7d' | 'all') => ({value: {
   fermentationReducer: {
-    loadingIds: [],
+    ...initialFermentationState,
     byBrewId: Object.fromEntries(loadedIds.map(id => [id, {measurements: [], actions: [], devices: []}])),
     bubbleActivityByBrewId: bubbleRange ? {'brew-a': {activity: [], loading: false, selectedRange: bubbleRange}} : {},
   },
@@ -101,7 +102,7 @@ it('loads all bubble activity without from/to', done => {
   repository.getBubbleActivity.mockResolvedValue([]);
   loadBubbleActivityEpic(of(FermentationActions.loadBubbleActivity('brew-a', 'all'))).subscribe((action: any) => {
     expect(repository.getBubbleActivity).toHaveBeenCalledWith('brew-a', undefined, undefined);
-    expect(action).toEqual(FermentationActions.loadBubbleActivitySuccess('brew-a', 'all', []));
+    expect(action).toMatchObject({type: FermentationActionTypes.LOAD_BUBBLE_ACTIVITY_SUCCESS, payload: {brewId: 'brew-a', range: 'all', activity: []}});
     done();
   });
 });
@@ -233,7 +234,7 @@ it('refreshes only the canonical actions of the brew named by a recipe-action in
     FermentationActions.gatewayDataChanged('unloaded', 'RECIPE_ACTIONS'),
   );
   repository.getActions.mockClear().mockResolvedValueOnce([]);
-  const refreshes = await firstValueFrom<ReturnType<typeof FermentationActions.refreshActions>[]>(
+  const refreshes = await firstValueFrom(
     refreshFermentationAfterGatewayDataEpic(events, state).pipe(toArray()),
   );
   expect(refreshes).toEqual([FermentationActions.refreshActions('brew-b', true)]);
@@ -264,14 +265,12 @@ it('waits for the aggregate snapshot before refreshing actions invalidated durin
   expect(repository.getActions.mock.calls).toEqual([['brew-a']]);
 });
 
-it('does not translate legacy data invalidations into full-history reads', done => {
-  const measurementActions: any[] = [];
-  refreshFermentationAfterGatewayDataEpic(of(FermentationActions.gatewayDataChanged('brew-a', 'MEASUREMENT')), gatewayState(['brew-a']))
-    .subscribe((action: any) => measurementActions.push(action));
-  refreshFermentationAfterGatewayDataEpic(of(FermentationActions.gatewayDataChanged('brew-a', 'BUBBLE_ACTIVITY')), gatewayState(['brew-a'], '6h'))
+it('coalesces legacy invalidations into a targeted recovery and selected-range refresh', done => {
+  const temperature = FermentationActions.gatewayDataChanged('brew-a', 'MEASUREMENT');
+  const bubble = FermentationActions.gatewayDataChanged('brew-a', 'BUBBLE_ACTIVITY');
+  refreshFermentationAfterGatewayDataEpic(of(temperature, bubble, bubble, FermentationActions.gatewayDataChanged('brew-unloaded', 'BUBBLE_ACTIVITY')), gatewayState(['brew-a'], '6h'))
     .pipe(toArray()).subscribe((actions: any[]) => {
-      expect(measurementActions).toEqual([]);
-      expect(actions).toEqual([]);
+      expect(actions).toEqual([FermentationActions.recoverMeasurements('brew-a'), FermentationActions.loadBubbleActivity('brew-a', '6h')]);
       done();
     });
 });
@@ -282,20 +281,33 @@ it('maps socket measurement payloads directly to incremental Redux updates', () 
     .toEqual(FermentationActions.measurementsReceived('brew-a', [{id: 'm2', finishedBeerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR', beerTemperatureC: 18.4}]));
 });
 
-it('recovers only measurements after the last id when the socket reconnects', done => {
-  const state = gatewayState(['brew-a']);
-  state.value.fermentationReducer.byBrewId['brew-a'].measurements = [{id: 'm1'}];
-  recoverMeasurementsAfterReconnectEpic(of(FermentationActions.gatewayConnectionChanged(true)), state).pipe(toArray()).subscribe((actions: any[]) => {
-    expect(actions).toEqual([FermentationActions.recoverMeasurements('brew-a', 'm1')]);
+it('recovers loaded and still loading histories and the selected bubble range when subscribed', done => {
+  const state = gatewayState(['brew-a'], '6h');
+  state.value.fermentationReducer.pendingMeasurements = {'brew-b': []};
+  recoverMeasurementsAfterReconnectEpic(of(FermentationActions.gatewayConnectionChanged(true), FermentationActions.gatewaySnapshotReceived([])), state).pipe(toArray()).subscribe((actions: any[]) => {
+    expect(actions).toEqual([FermentationActions.recoverMeasurements('brew-a'), FermentationActions.recoverMeasurements('brew-b'), FermentationActions.loadBubbleActivity('brew-a', '6h')]);
     done();
   });
 });
 
-it('uses the incremental endpoint for recovery instead of full history', done => {
-  repository.getMeasurementsAfter.mockResolvedValue([]);
-  recoverMeasurementsEpic(of(FermentationActions.recoverMeasurements('brew-a', 'm1'))).subscribe((action: any) => {
-    expect(repository.getMeasurementsAfter).toHaveBeenCalledWith('brew-a', 'm1');
-    expect(action).toEqual(FermentationActions.measurementsReceived('brew-a', []));
+it('uses the authoritative REST cursor rather than the newest point in the chart', done => {
+  const state = gatewayState(['brew-a']);
+  const cursor = {afterId: '41', afterTimestamp: '2026-09-17T10:00:00.123456Z'};
+  state.value.fermentationReducer.measurementCursors = {'brew-a': cursor};
+  state.value.fermentationReducer.byBrewId['brew-a'].measurements = [{id: '99', measuredAt: '2026-09-17T11:00:00Z'}];
+  repository.getMeasurements.mockResolvedValue([]);
+  recoverMeasurementsEpic(of(FermentationActions.recoverMeasurements('brew-a')), state).subscribe((action: any) => {
+    expect(repository.getMeasurements).toHaveBeenLastCalledWith('brew-a', cursor);
+    expect(action).toEqual(FermentationActions.recoverMeasurementsSuccess('brew-a', []));
+    done();
+  });
+});
+
+it('uses an unfiltered baseline for empty history and signals a failed recovery', done => {
+  repository.getMeasurements.mockRejectedValueOnce(new Error('HTTP 503'));
+  recoverMeasurementsEpic(of(FermentationActions.recoverMeasurements('brew-a')), gatewayState(['brew-a'])).subscribe((action: any) => {
+    expect(repository.getMeasurements).toHaveBeenLastCalledWith('brew-a', undefined);
+    expect(action).toEqual(FermentationActions.recoverMeasurementsFailure('brew-a', 'HTTP 503'));
     done();
   });
 });

@@ -2,7 +2,11 @@
 
 ## Finished-beer bubble activity
 
-The finished-beer measurement view dispatches a separate BubbleActivity load with a default range of 24 hours. The redux-observable flow cancels an older request for the same finished beer when its range changes and calls the BeerDataStore repository with inclusive ISO `from`/`to` filters. `Alles` calls the same endpoint without filters. Loading and failure state are isolated from the existing temperature/Plato aggregate so those measurements remain usable.
+The finished-beer measurement view shares one range for both charts and requests
+the selected activity history from BeerDataStore with inclusive UTC `from`/`to`
+filters. `Alles` omits both parameters. The per-beer epic keeps only the latest
+range response and merges any windows received during the load. A refresh error
+keeps the existing data visible.
 
 Each returned window supplies both the bubble count and its optional average differential pressure. The single chart maps the shared `windowEndedAt` to Blubbs/min on its left Y-axis and `averagePressureDeltaPa` in Pa on its right Y-axis. No second request, state collection, temporal merge, client-side averaging, or fermentation interpretation is introduced; missing legacy pressure remains a gap while measured zero and negative values remain numeric points.
 
@@ -184,7 +188,12 @@ Manual assignment flows from UI → Redux → fermentation epic → `POST fermen
 
 ## Incremental fermentation updates
 
-The detail mount owns one initial aggregate load. Persisted measurement and bubble-window socket payloads are appended to the existing Redux arrays with stable deduplication; legacy invalidations do not cause aggregate or history reloads. A reconnect requests only `/measurements?afterId=<last-known-id>`. Manual measurement POST responses follow the same append path. See `fermentation-data-loading.md` for the request-by-request analysis and cross-repository prerequisites.
+The detail mount owns the initial aggregate load. Canonical events merge by
+measurement ID or by device ID and sequence. A legacy invalidation refreshes
+only the affected measurement history. Once the gateway snapshot confirms
+subscription, Redux recovers temperature/Plato using the exact `createdAt` and
+numeric row ID of the last complete REST cursor and reloads the selected activity
+range. See [Fermentation detail data loading](fermentation-data-loading.md).
 
 On-demand temperature requests use the assigned capable device and a current registered gateway status; they do not depend on the sensor's measurement runtime state. One request per sensor is active at a time, and success appends the canonical measurement through the same ID-deduplicating reducer path as live data. The UI accepts both `FERMENTATION_MEASUREMENT_RECORDED` and the inspected gateway's `FERMENTATION_MEASUREMENT_CREATED`; no page reload, new polling, or lifecycle command is involved. Failures are displayed inline and a subsequent manual attempt is allowed.
 

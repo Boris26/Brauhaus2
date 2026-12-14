@@ -20,17 +20,17 @@ const activity: any[] = [
 ];
 
 describe('bubble activity chart', () => {
-  it('normalizes windows, smooths pressure, preserves zero and chronological gaps, and combines devices', () => {
+  it('normalizes windows, preserves measured pressure and chronological gaps, and combines devices', () => {
     const data = buildBubbleActivityChartData(activity);
     expect(data.filter(point => point.bubblesPerMinute !== null).map(point => [point.timestamp, point.bubblesPerMinute])).toEqual([
       [Date.parse('2026-09-11T10:00:00Z'), 8], [Date.parse('2026-09-11T10:01:00Z'), 0], [Date.parse('2026-09-11T10:04:00Z'), 7],
     ]);
-    expect(data.map(point => point.averagePressureDeltaPa)).toEqual([1.42, 0.71, null, -0.75]);
+    expect(data.map(point => point.averagePressureDeltaPa)).toEqual([1.42, 0, null, -0.75]);
     expect(data).toHaveLength(4);
     expect(data.filter(point => point.bubblesPerMinute !== null).every(point => point.bubbleCount !== undefined && point.windowSeconds !== undefined)).toBe(true);
     expect(data[0]).not.toHaveProperty('sequence'); expect(data[0]).not.toHaveProperty('deviceId');
   });
-  it('uses a trailing five point average for pressure values despite small window timing jitter', () => {
+  it('preserves window results despite small window timing jitter', () => {
     const pressureActivity = [1, 2, 3, 4, 5, 6].map((averagePressureDeltaPa, index) => ({
       deviceId: 'sensor',
       sequence: index + 1,
@@ -40,15 +40,15 @@ describe('bubble activity chart', () => {
       windowEndedAt: new Date(Date.parse('2026-09-11T10:00:00Z') + index * 60100).toISOString(),
     }));
 
-    expect(buildBubbleActivityChartData(pressureActivity).map(point => point.averagePressureDeltaPa)).toEqual([1, 1.5, 2, 2.5, 3, 4]);
+    expect(buildBubbleActivityChartData(pressureActivity).map(point => point.averagePressureDeltaPa)).toEqual([1, 2, 3, 4, 5, 6]);
   });
-  it('suppresses smoothed pressure within plus or minus 0.1 Pa as chart noise', () => {
+  it('does not turn a small measured pressure into zero', () => {
     const point = (averagePressureDeltaPa: number) => [{
       deviceId: 'sensor', sequence: 1, bubbleCount: 0, windowSeconds: 60, averagePressureDeltaPa, windowEndedAt: '2026-09-11T10:00:00Z',
     }];
 
-    expect(buildBubbleActivityChartData(point(0.1))[0].averagePressureDeltaPa).toBe(0);
-    expect(buildBubbleActivityChartData(point(-0.1))[0].averagePressureDeltaPa).toBe(0);
+    expect(buildBubbleActivityChartData(point(0.1))[0].averagePressureDeltaPa).toBe(0.1);
+    expect(buildBubbleActivityChartData(point(-0.1))[0].averagePressureDeltaPa).toBe(-0.1);
     expect(buildBubbleActivityChartData(point(0.11))[0].averagePressureDeltaPa).toBe(0.11);
   });
   it('normalizes a 30 second window and exposes only a technical label', () => {
@@ -58,7 +58,7 @@ describe('bubble activity chart', () => {
     const lines = screen.getAllByTestId('bubble-activity-line');
     expect(lines[0]).toHaveAttribute('data-key', 'bubblesPerMinute'); expect(lines[0]).toHaveAttribute('data-axis', 'bubbles');
     expect(lines[1]).toHaveAttribute('data-key', 'averagePressureDeltaPa'); expect(lines[1]).toHaveAttribute('data-axis', 'pressure');
-    lines.forEach(line => { expect(line).toHaveAttribute('data-type', 'linear'); expect(line).toHaveAttribute('data-dot', 'false'); expect(line).toHaveAttribute('data-connect-nulls', 'true'); expect(line).toHaveAttribute('data-animation', 'false'); });
+    lines.forEach(line => { expect(line).toHaveAttribute('data-type', 'linear'); expect(line).toHaveAttribute('data-connect-nulls', 'false'); expect(line).toHaveAttribute('data-animation', 'false'); });
     expect(screen.getAllByTestId('chart-y-axis')).toHaveLength(2);
     expect(screen.getAllByTestId('chart-y-axis')[1]).toHaveAttribute('data-orientation', 'right');
     expect(screen.getByTestId('chart-x-axis')).toHaveAttribute('data-key', 'timestamp');

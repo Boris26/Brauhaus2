@@ -1,25 +1,58 @@
 # Fermentation detail data loading
 
-## Root cause found in Brauhaus2
+BeerDataStore owns the persistent measurement history. The UI reads beer and ambient
+temperature and Plato from the canonical `/measurements` route. Bubble counts and the
+window pressure average come from `/bubble-activity`. The latter measures Pa relative
+to the sensor's calibrated baseline. It does not expose the instantaneous inlet
+difference carried as an optional `pressurePa` sensor diagnostic.
 
-There is no interval or timer in the fermentation detail component. Its mount effect requests the aggregate once, and measurement mode requests the default bubble range once. The repeated traffic came from WebSocket invalidations: every `FERMENTATION_DATA_CHANGED/MEASUREMENT` and selected gateway status transition dispatched `Fermentation.LOAD`. That aggregate read fanned out into `recipe-actions`, `measurements`, `devices`, and `sensor-measurements`. A bubble invalidation similarly re-read the complete selected bubble range. Manual measurement creation also reloaded the aggregate.
+## Requests and live updates
 
-`/measurements` is the canonical BeerDataStore history for beer/inside temperature, ambient/outside temperature, Plato, provenance (`MANUAL | SENSOR`), sensor/source IDs, timestamp and note. The UI chart and current values use it. The old `/sensor-measurements` consumer used only its timestamp for a “sensor last seen” label even though its DTO also contained duplicate beer and ambient temperatures plus bubble fields. Bubble count, window duration, and differential pressure are already consumed through the dedicated `/bubble-activity` API. The BeerDataStore repository/collection implementation is outside this repository, so the concrete database collection and service classes are **Needs verification** there; the cross-repository contract requires normal temperature persistence to be `FermentationMeasurements`, not a parallel sensor history.
+- Page open reads recipe actions, measurements, and devices in parallel for a beer
+  without an aggregate cache. The view requests the selected bubble history once.
+- After persistence, the gateway sends `FERMENTATION_MEASUREMENT_CREATED` with
+  `beerId` and the canonical `measurement`. For bubble windows it sends
+  `FERMENTATION_DATA_CHANGED` with `beerId`, `change: BUBBLE_ACTIVITY` and `activity`.
+  The latter has the same six fields as an item from the history endpoint.
+  The UI accepts earlier `FERMENTATION_MEASUREMENT_RECORDED` and
+  `FERMENTATION_BUBBLE_ACTIVITY_RECORDED` variants as well.
+- At-least-once delivery is safe. Redux deduplicates temperature and Plato by row ID
+  and activity by device ID plus sequence. A replay may reuse a persisted event's
+  identity. Loads merge with records that arrived while their requests were running.
+  The canonical manual measurement POST response follows the same merge path.
+- Legacy invalidations without a record coalesce briefly by beer and event type.
+  They refresh only the affected measurement history or selected bubble range.
+- The gateway snapshot confirms subscription and triggers recovery for previously
+  requested beers and bubble ranges. Temperature and Plato use the exclusive
+  `afterTimestamp` plus `afterId` cursor from the last successful REST response.
+  It uses server `createdAt` with its exact wire precision and the numeric row ID.
+  Live points and historical `measuredAt` never advance this cursor. An empty or
+  legacy cache without a usable cursor reads the measurement history as the baseline.
+  Bubble recovery reads the selected window again. Failures are shown alongside
+  retained data and can be retried.
+- Assignment, unassignment, alias changes, and lifecycle commands retain their
+  targeted canonical reload behavior. Completion and skip apply the canonical
+  response to the selected action. When skip returns an acknowledgement without
+  the action, the UI reads only that brew’s recipe actions to find the skipped record.
+- The action rail uses the batch snapshot’s definition order for matching action
+  IDs. Runtime rows absent from the snapshot retain the order returned by BeerDataStore.
 
-## Implemented request lifecycle
+## Chart semantics
 
-- Page open: one parallel read each for `recipe-actions`, canonical `measurements`, and `devices`; measurement mode additionally reads the selected `/bubble-activity` range once.
-- Live operation: persisted `FERMENTATION_MEASUREMENT_RECORDED` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED` WebSocket payloads append to Redux. IDs (or device ID plus sequence for bubble windows) deduplicate repeated messages. Legacy invalidations no longer trigger history reads.
-- Manual measurement creation: the canonical POST response is appended without a follow-up aggregate GET.
-- Reconnect: each loaded beer with a last measurement requests only `GET .../measurements?afterId=<last-id>` and merges the returned suffix. Reconnect does not start polling.
-- Assignment, unassignment, alias changes, and explicit lifecycle changes retain their command-specific canonical reload behavior because they are infrequent user commands, not telemetry.
+One selection controls both charts. The rolling windows end at the current browser
+time and advance even when new data stops. The display timer sends no HTTP requests.
+The `Alles` selection uses the extent of both histories. Empty and sparse series use
+those same axis limits. Each stored pressure average is shown at its window end
+without further filtering. Missing values and elapsed gaps break the lines and no
+missing readings become zeros.
 
-- Action completion and skip apply the canonical response to the selected action. When skip returns an acknowledgement without the action, the UI reads only that brew’s recipe actions to find the canonical skipped record.
-- The action rail uses the batch snapshot’s definition order for matching action IDs. Runtime rows absent from the snapshot retain the order returned by BeerDataStore. Runtime `due` and action status only affect presentation and permitted commands. Per-action advance warning in the runtime response is **Needs verification**. The notification setting alone is a duration.
-
-## Cross-repository requirements
-
-BeerDataStore must support ordered, exclusive `afterId` reads and return canonical `FermentationMeasurement` DTOs. The gateway path must publish the two persisted-record events only after BeerDataStore persistence succeeds. Event delivery and the endpoint deployment are **Needs verification** in BeerDataStore/FermentationSensorGateway. During a mixed-version rollout, old invalidations are safely ignored, but live points appear only after the new event contract is deployed; reconnect recovery likewise requires `afterId` support.
+Without persistent pause markers, historical gaps are deduced from observed timings.
+Temperature uses a threshold of 7.5 minutes for the five-minute firmware heartbeat.
+The activity chart allows a 1.5-window timing tolerance. Short pauses within those
+intervals may not appear as gaps. The activity chart combines windows from all
+devices with history for the selected beer. A change of device within that gap
+tolerance can connect pressure averages with different calibrated baselines.
+Deployed gateway/browser behavior is **Needs verification** at the installation.
 
 ## Vorwarnzustand von Gärungsaktionen
 

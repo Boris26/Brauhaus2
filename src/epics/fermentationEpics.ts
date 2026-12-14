@@ -1,6 +1,6 @@
 import {ofType} from 'redux-observable';
-import {EMPTY, from, Observable, of} from 'rxjs';
-import {catchError, exhaustMap, filter, groupBy, map, mergeMap, switchMap, take, takeUntil} from 'rxjs/operators';
+import {EMPTY, from, merge, Observable, of} from 'rxjs';
+import {auditTime, catchError, exhaustMap, filter, groupBy, map, mergeMap, switchMap, take, takeUntil} from 'rxjs/operators';
 import {FermentationActions, FermentationActionTypes} from '../actions/fermentation.actions';
 import {FermentationRepository} from '../repositorys/FermentationRepository';
 import {FermentationGatewayWebSocketController, FermentationGatewayMessage} from '../utils/FermentationGatewayWebSocketController';
@@ -8,6 +8,7 @@ import {RootState} from '../reducers/rootReducer';
 import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from '../model/Fermentation';
 import {ApplicationActions, BeerActions} from '../actions/actions';
 import axios from 'axios';
+import {relativeFermentationDomain} from '../utils/fermentationChartTime';
 
 let gatewayController: FermentationGatewayWebSocketController | null = null;
 
@@ -165,8 +166,13 @@ export const gatewayMessageAction = (message: FermentationGatewayMessage) => {
   if (message.type === 'FERMENTATION_GATEWAY_SNAPSHOT') return FermentationActions.gatewaySnapshotReceived(message.sensors);
   if (message.type === 'FERMENTATION_SENSOR_STATUS_CHANGED') return FermentationActions.gatewaySensorStatusChanged(message.sensor);
   if (message.type === 'FERMENTATION_SENSOR_RUNTIME_CHANGED') return FermentationActions.gatewaySensorRuntimeChanged(message.deviceUid, message.measurementState, message.updatedAt);
-  if (message.type === 'FERMENTATION_MEASUREMENT_RECORDED' || message.type === 'FERMENTATION_MEASUREMENT_CREATED') return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]);
+  if (message.type === 'FERMENTATION_MEASUREMENT_CREATED' || message.type === 'FERMENTATION_MEASUREMENT_RECORDED') {
+    return FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement({beerId: message.beerId, ...message.measurement})]);
+  }
   if (message.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED') return FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity));
+  if (message.type === 'FERMENTATION_DATA_CHANGED' && message.change === 'BUBBLE_ACTIVITY' && 'activity' in message) {
+    return FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity));
+  }
   return FermentationActions.gatewayDataChanged(message.beerId, message.change);
 };
 
@@ -199,8 +205,9 @@ export const refreshFermentationAfterGatewayStatusEpic = (action$: any, _state$:
 );
 
 /** Translate gateway invalidations into targeted REST reloads; socket payloads never replace canonical data. */
-export const refreshFermentationAfterGatewayDataEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
+const refreshFermentationActionsAfterGatewayDataEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.GATEWAY_DATA_CHANGED, FermentationActionTypes.GATEWAY_CONNECTION_CHANGED),
+  filter((action: any) => !['MEASUREMENT', 'BUBBLE_ACTIVITY'].includes(action.payload.change)),
   mergeMap((action: any) => {
     const {byBrewId, loadingIds} = state$.value.fermentationReducer;
     if (action.type === FermentationActionTypes.GATEWAY_CONNECTION_CHANGED) {
@@ -213,37 +220,61 @@ export const refreshFermentationAfterGatewayDataEpic = (action$: any, state$: {v
     if (change === 'RECIPE_ACTIONS' && (Object.prototype.hasOwnProperty.call(byBrewId, beerId) || loadingIds.includes(beerId))) {
       return of(FermentationActions.refreshActions(beerId, true));
     }
-    // Legacy measurement invalidations do not trigger full-history reads.
     return EMPTY;
   }),
 );
 
+/** Older gateways that only invalidate data still refresh the affected history. */
+const refreshLegacyMeasurementHistoryEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
+  ofType(FermentationActionTypes.GATEWAY_DATA_CHANGED),
+  filter((action: any) => action.payload.change === 'MEASUREMENT' || action.payload.change === 'BUBBLE_ACTIVITY'),
+  groupBy((action: any) => JSON.stringify([action.payload.beerId, action.payload.change])),
+  mergeMap((group$: any) => group$.pipe(auditTime(75), mergeMap((action: any) => {
+    const {beerId, change} = action.payload;
+    const state = state$.value.fermentationReducer;
+    if (change === 'BUBBLE_ACTIVITY') {
+      const bubble = state.bubbleActivityByBrewId[beerId];
+      return bubble ? of(FermentationActions.loadBubbleActivity(beerId, bubble.selectedRange)) : EMPTY;
+    }
+    return state.byBrewId[beerId] || state.pendingMeasurements[beerId] ? of(FermentationActions.recoverMeasurements(beerId)) : EMPTY;
+  }))),
+);
+
+export const refreshFermentationAfterGatewayDataEpic = (action$: any, state$: {value: RootState}) => merge(
+  refreshFermentationActionsAfterGatewayDataEpic(action$, state$),
+  refreshLegacyMeasurementHistoryEpic(action$, state$),
+);
+
 export const recoverMeasurementsAfterReconnectEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
-  ofType(FermentationActionTypes.GATEWAY_CONNECTION_CHANGED),
-  mergeMap((action: any) => {
-    if (!action.payload.connected) return EMPTY;
-    const requests = Object.entries(state$.value.fermentationReducer.byBrewId)
-      .map(([brewId, details]) => ({brewId, afterId: details.measurements.at(-1)?.id}))
-      .filter((request): request is {brewId: string; afterId: string} => Boolean(request.afterId));
-    return requests.length ? of(...requests.map(request => FermentationActions.recoverMeasurements(request.brewId, request.afterId))) : EMPTY;
+  // The snapshot confirms that the gateway has subscribed this socket to live events.
+  ofType(FermentationActionTypes.GATEWAY_SNAPSHOT_RECEIVED),
+  mergeMap(() => {
+    const {byBrewId, bubbleActivityByBrewId, pendingMeasurements} = state$.value.fermentationReducer;
+    const brewIds = Array.from(new Set([...Object.keys(byBrewId), ...Object.keys(pendingMeasurements)]));
+    return from([
+      ...brewIds.map(brewId => FermentationActions.recoverMeasurements(brewId)),
+      ...Object.entries(bubbleActivityByBrewId).map(([brewId, bubble]) => FermentationActions.loadBubbleActivity(brewId, bubble.selectedRange)),
+    ]);
   }),
 );
 
-export const recoverMeasurementsEpic = (action$: any) => action$.pipe(
+export const recoverMeasurementsEpic = (action$: any, state$: {value: RootState}) => action$.pipe(
   ofType(FermentationActionTypes.RECOVER_MEASUREMENTS),
   groupBy((action: any) => action.payload.brewId),
-  mergeMap((group$: any) => group$.pipe(switchMap((action: any) =>
-    from(FermentationRepository.getMeasurementsAfter(action.payload.brewId, action.payload.afterId)).pipe(
-      map(measurements => FermentationActions.measurementsReceived(action.payload.brewId, measurements)),
-      catchError(() => EMPTY),
-    )
-  ))),
+  mergeMap((group$: any) => group$.pipe(switchMap((action: any) => {
+    const {brewId} = action.payload;
+    const cursor = state$.value.fermentationReducer.measurementCursors[brewId];
+    return from(FermentationRepository.getMeasurements(brewId, cursor)).pipe(
+      map(measurements => FermentationActions.recoverMeasurementsSuccess(brewId, measurements)),
+      catchError(error => of(FermentationActions.recoverMeasurementsFailure(brewId, error.message))),
+    );
+  }))),
 );
 
 export const bubbleActivityBounds = (range: BubbleActivityRange, now = new Date()): {from?: string; to?: string} => {
-  if (range === 'all') return {};
-  const hours = range === '6h' ? 6 : range === '24h' ? 24 : 7 * 24;
-  return {from: new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString(), to: now.toISOString()};
+  const domain = relativeFermentationDomain(range, now.getTime());
+  if (!domain) return {};
+  return {from: new Date(domain[0]).toISOString(), to: new Date(domain[1]).toISOString()};
 };
 
 export const loadBubbleActivityEpic = (action$: any) => action$.pipe(

@@ -307,7 +307,15 @@ The gateway snapshot may additively include `measurementState: IDLE | RUNNING | 
 
 ## Incremental fermentation history (Brauhaus2)
 
-Brauhaus2 now requires the additive exclusive cursor read `GET fermentation/beers/{finishedBeerId}/measurements?afterId={measurementId}` and persisted-record gateway messages `FERMENTATION_MEASUREMENT_RECORDED {beerId, measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId, activity}`. Unfiltered `/measurements` remains the initial-load contract. `/sensor-measurements` is no longer consumed: normal temperatures and Plato belong to canonical `FermentationMeasurements`, while `/bubble-activity` retains sensor-specific count/window/pressure data. BeerDataStore and gateway deployment are **Needs verification**.
+The canonical post-persistence temperature event is
+`FERMENTATION_MEASUREMENT_CREATED {beerId, measurement}`. The existing bubble
+invalidation `FERMENTATION_DATA_CHANGED {beerId, change:'BUBBLE_ACTIVITY'}` may
+carry `activity` with the exact bubble history DTO. The UI supports the
+`*_RECORDED` aliases and invalidations without records and deduplicates
+at-least-once delivery by the persisted identity. Reconnect recovers through
+the exclusive pair `GET .../measurements?afterTimestamp={createdAt}&afterId={id}`
+and the selected activity history. See [Fermentation detail data loading](../fermentation-data-loading.md).
+Deployment of the corrected integration is **Needs verification**.
 
 ## Coordinated water lifecycle corrections
 
