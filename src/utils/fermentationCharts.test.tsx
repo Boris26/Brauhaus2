@@ -145,3 +145,14 @@ it('does not silently accept future epochs or future initial runs', () => {
   expect(fermentationStartTime(brew, undefined, now)).toBeUndefined();
   expect(fermentationStartTime(brew, {phases: {status: 'loaded', data: [{finishedBeerId: 'brew', state: 'FERMENTATION', startedAt: brew.fermentationStartedAt}]}} as any, now)).toBeUndefined();
 });
+
+it('anchors each independent range at its own latest measurement, including stale history', () => {
+  const {measurementChartWindow} = require('./fermentationCharts');
+  const start = now - 20 * 86_400_000;
+  const temperatureEnd = now - 3 * 86_400_000;
+  const activityEnd = now - 2 * 86_400_000;
+  expect(measurementChartWindow('6h', [NaN, start, temperatureEnd], start)).toMatchObject({from: temperatureEnd - 6 * 3_600_000, to: temperatureEnd});
+  expect(measurementChartWindow('all', [start, activityEnd], start)).toMatchObject({from: start, to: activityEnd});
+  expect(measurementChartWindow('6h', [], start)).toMatchObject({from: start, to: start});
+  expect(measurementChartWindow('6h', [])).toEqual({from: 0, to: 0, ticks: []});
+});

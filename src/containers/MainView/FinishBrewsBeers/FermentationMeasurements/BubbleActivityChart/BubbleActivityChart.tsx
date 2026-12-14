@@ -4,7 +4,7 @@ import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XA
 import {BubbleActivity} from '../../../../../model/Fermentation';
 import {COLOR_ACCENT, COLOR_INFO} from '../../../../../colors';
 import '../FermentationCharts.css';
-import {chartRowsWithGaps, FERMENTATION_CHART_MARGIN, FermentationChartWindow, fermentationChartWindow, formatFermentationTime} from '../../../../../utils/fermentationCharts';
+import {chartRowsWithGaps, FERMENTATION_CHART_MARGIN, FermentationChartWindow, measurementChartWindow, formatFermentationTime} from '../../../../../utils/fermentationCharts';
 
 export interface BubbleActivityChartPoint {
   timestamp: number;
@@ -17,8 +17,6 @@ export interface BubbleActivityChartPoint {
 }
 
 type BubbleActivityMeasurementPoint = BubbleActivityChartPoint & {bubbleCount: number; windowSeconds: number};
-
-const ACTIVITY_GAP_TOLERANCE_FACTOR = 1.5;
 
 const TOOLTIP_CONTENT_STYLE: React.CSSProperties = {
   background: 'var(--bg-input)',
@@ -52,15 +50,12 @@ const normalizedBubbleActivity = (activity: BubbleActivity[]): BubbleActivityMea
   }))
   .sort((left, right) => left.timestamp - right.timestamp);
 
-const hasActivityGap = (previous: BubbleActivityMeasurementPoint, point: BubbleActivityMeasurementPoint): boolean =>
-  point.timestamp - previous.timestamp > Math.max(previous.windowSeconds, point.windowSeconds) * 1000 * ACTIVITY_GAP_TOLERANCE_FACTOR;
-
 export const buildBubbleActivityChartData = (activity: BubbleActivity[]): BubbleActivityChartPoint[] => {
   let segment = 0;
   return normalizedBubbleActivity(activity).map((point, index, points) => {
     const previous = points[index - 1];
     // A resumed window may contain samples on both sides of the pause: isolate it.
-    if (previous && (point.startsNewSegment || (index > 1 && previous.startsNewSegment) || hasActivityGap(previous, point))) segment++;
+    if (previous && (point.startsNewSegment || (index > 1 && previous.startsNewSegment))) segment++;
     return {...point, segment};
   });
 };
@@ -89,7 +84,7 @@ export const pressurePresentation = (points: BubbleActivityChartPoint[], smooth:
 
 export class BubbleActivityChart extends React.PureComponent<{activity: BubbleActivity[]; timeWindow?: FermentationChartWindow; smoothPressure?: boolean}> {
   render() {
-    const window = this.props.timeWindow ?? fermentationChartWindow('all', Date.now());
+    const window = this.props.timeWindow ?? measurementChartWindow('all', this.props.activity.map(value => Date.parse(value.windowEndedAt)));
     const data = chartRowsWithGaps(pressurePresentation(buildBubbleActivityChartData(this.props.activity), this.props.smoothPressure ?? true).filter(value => value.timestamp >= window.from && value.timestamp <= window.to), window);
     const bubbles = numericAxis(data.map(row => row.bubblesPerMinute), true);
     const pressure = numericAxis(data.map(row => row.averagePressureDeltaPa));

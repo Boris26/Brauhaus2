@@ -38,9 +38,10 @@ it('renders marked interruptions as dashed bridges between real endpoints', () =
   expect(container.querySelector('path.recharts-line-curve[stroke-dasharray="5 4"]')).toBeInTheDocument();
 });
 
-it('labels missing values as unknown, preserves zero and shows isolated observations', () => {
+it('connects sparse series in color, preserves zero and shows isolated observations', () => {
   const rows = [{timestamp: 1, value: 0, segment: 0}, {timestamp: 2, segment: 0}, {timestamp: 3, value: 2, segment: 0}];
-  expect(visualBridges(rows, 'value')[0]).toMatchObject({value: 0, bridgeDescription: 'Unbekannter Verlauf / fehlender Messwert'});
+  expect(visualBridges(rows, 'value')).toEqual([]);
+  expect(visualBridges(rows, 'value', 'regular').slice(0, 2).map(row => row.value)).toEqual([0, 2]);
   expect(isolatedDot(rows, 'value')({index: 0, cx: 1, cy: 1, stroke: 'red'}).type).toBe('circle');
   expect(temperatureDomain([])).toEqual([0, 5]);
 });
@@ -256,4 +257,28 @@ it('decides each segment independently within a series that switches sources', (
     .filter(row => typeof row.value === 'number').map(row => row.timestamp);
   expect(endpoints('manual')).toEqual([0, 1, 3, 4]);
   expect(endpoints('gap')).toEqual([1, 2, 2, 3]);
+});
+
+it('connects irregular sensor temperatures across manual Plato rows without gray interruptions', () => {
+  const measurements: FermentationMeasurement[] = [
+    {...readings[0], ambientTemperatureC: 18},
+    {...readings[1], beerTemperatureC: undefined, source: 'MANUAL', plato: 12, startsNewSegment: true},
+    {...readings[2], ambientTemperatureC: 18},
+  ];
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelector('path.recharts-line-curve[stroke-dasharray]')).toBeNull();
+  for (const color of [COLOR_SUCCESS, COLOR_INFO]) {
+    expect(Array.from(container.querySelectorAll(`path.recharts-line-curve[stroke="${color}"][d]`)).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
+  }
+});
+
+it.each(['pause', 'failure'])('keeps a confirmed sensor %s separate from manual Plato observations', () => {
+  const measurements: FermentationMeasurement[] = [
+    {...readings[0], source: 'MANUAL', plato: 12},
+    {...readings[1], startsNewSegment: true},
+    {...readings[2], source: 'MANUAL', plato: 6},
+  ];
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelectorAll('path.recharts-line-curve[stroke-dasharray="5 4"]')).toHaveLength(1);
+  expect(Array.from(container.querySelectorAll(`path.recharts-line-curve[stroke="${COLOR_WARNING}"][d]`)).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
 });

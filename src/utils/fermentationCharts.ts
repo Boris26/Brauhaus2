@@ -41,6 +41,14 @@ export const fermentationChartWindow = (range: BubbleActivityRange, now: number,
   }
   return {from, to, ticks};
 };
+/** Each plot follows its own observations. Empty plots keep a deterministic window. */
+export const measurementChartWindow = (range: BubbleActivityRange, timestamps: number[], startedAt?: number): FermentationChartWindow => {
+  const latest = timestamps.filter(Number.isFinite).reduce((max, value) => Math.max(max, value), -Infinity);
+  if (!Number.isFinite(latest) && !Number.isFinite(startedAt)) return {from: 0, to: 0, ticks: []};
+  const end = Number.isFinite(latest) ? latest : startedAt!;
+  return fermentationChartWindow(range, end, startedAt);
+};
+
 export const formatFermentationTime = (value: number, window?: FermentationChartWindow): string => {
   const options: Intl.DateTimeFormatOptions = {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'};
   if (window && window.to - window.from >= 300 * 86_400_000) options.year = 'numeric';

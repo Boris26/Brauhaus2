@@ -5,7 +5,7 @@ interface Row {timestamp: number; segment?: number; startsNewSegment?: boolean |
 const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** Endpoints are existing observations. Separators have no numeric series values. */
-export const visualBridges = (rows: Row[], key: string, kind: 'gap' | 'manual' = 'gap'): Row[] => {
+export const visualBridges = (rows: Row[], key: string, kind: 'gap' | 'manual' | 'regular' = 'gap'): Row[] => {
   const bridges: Row[] = [];
   let previous: Row | undefined;
   let first: Row | undefined;
@@ -17,7 +17,9 @@ export const visualBridges = (rows: Row[], key: string, kind: 'gap' | 'manual' =
     if (previous && (interrupted || previous.segment !== row.segment)) {
       // Provenance belongs to this series' actual endpoints, not the combined row.
       const manual = previous.sources?.[key] === 'MANUAL' && row.sources?.[key] === 'MANUAL';
-      if (manual === (kind === 'manual')) {
+      const boundary = previous.segment !== row.segment;
+      const connectionKind = manual ? 'manual' : boundary ? 'gap' : 'regular';
+      if (kind === connectionKind) {
         const description = marked || (previous !== first && previous.startsNewSegment) ? 'Messunterbrechung' : 'Unbekannter Verlauf / fehlender Messwert';
         bridges.push({...previous, bridgeDescription: description}, {...row, bridgeDescription: description}, {timestamp: row.timestamp});
       }
@@ -52,10 +54,10 @@ export const gapLine = (rows: Row[], key: string, axis: string) => {
 };
 
 /** Straight visual connection between measured manual endpoints; never a tooltip series. */
-export const manualLine = (rows: Row[], key: string, axis: string, color: string) => {
-  const bridges = visualBridges(rows, key, 'manual');
+export const manualLine = (rows: Row[], key: string, axis: string, color: string, kind: 'manual' | 'regular' = 'manual') => {
+  const bridges = visualBridges(rows, key, kind);
   if (!bridges.length) return null;
-  return <Line key={`${key}-manual`} data={bridges} dataKey={key} yAxisId={axis}
+  return <Line key={`${key}-${kind}`} data={bridges} dataKey={key} yAxisId={axis}
     type="linear" stroke={color} strokeWidth={2.5} dot={false} activeDot={false}
     connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />;
 };

@@ -392,3 +392,14 @@ All Settings accordions (Rührwerk, Wasser, Audio, Temperaturregelung incl. adap
 - Controller values remain the only source; nothing is persisted in localStorage or BeerDataStore. Last successfully loaded values stay visible as `stale` after a failed refresh or a WebSocket loss, with all inputs, saves, learning reset, calibration and sensor assignment disabled. Only an HTTP success marks them current again, independent of the WebSocket state.
 - `socketConnected` false→true reloads `GET /Agitator/Defaults` and `GET /Settings` once (single in-flight request, one queued follow-up, responses that predate a local save are discarded); dirty drafts and dirty agitator inputs are kept. true→false probes HTTP once.
 - Calibration additionally requires the live WebSocket connection (its operator `socketId`). Sensor snapshots arrive only via WebSocket; without one the sensor accordion shows `loading` for `SENSOR_SNAPSHOT_TIMEOUT_MS` (10 s), then `unavailable` (not `unsupported`); a later valid snapshot is adopted automatically and a reconnect restarts the timeout. Debug sound tests use the same HTTP-based `audio` availability as regular ones and do not need the WebSocket.
+
+## Measurement-anchored fermentation charts (UI-only correction)
+
+The chart domains independently follow each loaded stream's latest observation;
+status time updates no longer advance them. Only explicit segment boundaries can
+produce gray interruption bridges. Manual Plato is independent of temperature
+markers, historical time gaps are regular, and the first calibration window does
+not imply a pause. Existing REST loading/recovery and WS contracts, marker fields,
+units and IDs are unchanged. No producer deployment change is required. Physical
+marker availability remains **Needs verification**. See
+[fermentation data loading](../fermentation-data-loading.md#measurement-anchored-chart-windows-2026-12-14-correction).

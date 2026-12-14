@@ -112,3 +112,14 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
     expect(screen.getByRole('button', {name: 'Alles'})).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+it('renders corrected measurements without advancing their timestamp or the data-bound window', () => {
+  const measuredAt = '2026-09-08T00:00:00Z';
+  const measurements: any[] = [{id: 'same', finishedBeerId: 'b', measuredAt, source: 'SENSOR', beerTemperatureC: 20}];
+  const LineChart = require('recharts').LineChart as jest.Mock;
+  LineChart.mockClear();
+  const {rerender} = render(React.createElement(FermentationMeasurementsChart, {measurements}));
+  rerender(React.createElement(FermentationMeasurementsChart, {measurements: [{...measurements[0], beerTemperatureC: 21}]}));
+  expect(LineChart).toHaveBeenCalledTimes(2);
+  expect(LineChart.mock.calls.at(-1)[0].data[0]).toMatchObject({timestamp: Date.parse(measuredAt), beerTemperature: 21});
+});
