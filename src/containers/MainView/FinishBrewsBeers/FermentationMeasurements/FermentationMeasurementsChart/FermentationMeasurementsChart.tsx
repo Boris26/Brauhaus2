@@ -124,6 +124,8 @@ const FermentationMeasurementsChart: React.FC<Props> = React.memo(props => {
           <YAxis allowDataOverflow yAxisId="temperature" unit=" °C" width={72} domain={domain} />
           <YAxis allowDataOverflow domain={platoAxis.domain} ticks={platoAxis.ticks} yAxisId="plato" orientation="right" unit=" °P" width={72} />
           <Tooltip
+            isAnimationActive={false}
+            allowEscapeViewBox={{x: false, y: false}}
             labelFormatter={value => formatDateTime(Number(value))}
             formatter={formatFermentationTooltip}
             contentStyle={TOOLTIP_CONTENT_STYLE}

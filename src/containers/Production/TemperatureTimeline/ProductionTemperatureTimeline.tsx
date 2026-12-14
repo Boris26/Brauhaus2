@@ -151,7 +151,7 @@ export class ProductionTemperatureTimeline extends React.Component<ProductionTem
                                 />
                                 <YAxis yAxisId="temperature" domain={[0, 110]} unit="°C" tickCount={6} stroke="var(--text-primary)" />
                                 <YAxis yAxisId="heater" hide={!showThermal} orientation="right" domain={[0, 5]} ticks={[0, 1]} tickFormatter={value => value ? 'Ein' : 'Aus'} />
-                                <Tooltip labelFormatter={(value, payload) => {
+                                <Tooltip isAnimationActive={false} allowEscapeViewBox={{x: false, y: false}} labelFormatter={(value, payload) => {
                                     const point = payload?.[0]?.payload;
                                     const thermal = point?.thermal;
                                     const context = thermal ? contextLabels[thermal.context] : undefined;

@@ -67,7 +67,7 @@ const CalibrationChart = React.memo(({samples, events}: {samples: CalibrationSam
                     <YAxis yAxisId="temperature" unit=" °C" width={70} domain={['auto', 'auto']}/>
                     <YAxis yAxisId="heater" orientation="right" width={36} domain={[-0.15, 3]} allowDataOverflow ticks={[0, 1]} tickFormatter={value => value ? 'Ein' : 'Aus'}/>
                     <YAxis yAxisId="gradient" hide width={0} domain={['auto', 'auto']}/>
-                    <Tooltip isAnimationActive={false} labelFormatter={value => formatTime(Number(value))} formatter={(value, name) =>
+                    <Tooltip isAnimationActive={false} allowEscapeViewBox={{x: false, y: false}} labelFormatter={value => formatTime(Number(value))} formatter={(value, name) =>
                         [String(name).startsWith('Heiz') ? (Number(value) ? 'Ein' : 'Aus') : Number(value).toFixed(2), name]}/>
                     {phaseEvents.map((event, index) =>
                         <ReferenceLine key={index} yAxisId="temperature" x={event.elapsedSeconds}

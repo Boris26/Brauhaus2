@@ -12,7 +12,7 @@ jest.mock('recharts', () => {
     Legend: () => null,
     Line: () => null,
     ReferenceLine: () => null,
-    Tooltip: () => null,
+    Tooltip: function Tooltip() { return null; },
     XAxis: () => null,
     YAxis: () => null,
   };
@@ -61,6 +61,15 @@ describe('FermentationMeasurementsChart refresh rendering', () => {
   beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-08T00:06:00Z')));
   afterEach(() => jest.restoreAllMocks());
   const firstMeasurement: any = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-08T00:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'};
+
+  it('renders the tooltip at its final in-bounds position without animation', () => {
+    const LineChart = require('recharts').LineChart as jest.Mock;
+    LineChart.mockClear();
+    render(React.createElement(FermentationMeasurementsChart, {measurements: [firstMeasurement], actions: []}));
+    const tooltip = React.Children.toArray(LineChart.mock.calls.at(-1)[0].children)
+      .find((child: any) => child.type?.name === 'Tooltip') as React.ReactElement;
+    expect(tooltip.props).toMatchObject({isAnimationActive: false, allowEscapeViewBox: {x: false, y: false}});
+  });
 
   it('skips an identical-props refresh and renders a newly supplied measurement', () => {
     const measurements = [firstMeasurement];

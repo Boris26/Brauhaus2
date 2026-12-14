@@ -5,7 +5,7 @@ jest.mock('recharts', () => {
   const React = require('react');
   const Container = ({children}: {children?: React.ReactNode}) => <div>{children}</div>;
   return {
-    ResponsiveContainer: Container, LineChart: Container, CartesianGrid: () => null, Legend: () => <div data-testid="chart-legend" />, Tooltip: () => null,
+    ResponsiveContainer: Container, LineChart: Container, CartesianGrid: () => null, Legend: () => <div data-testid="chart-legend" />, Tooltip: (props: Record<string, unknown>) => <div data-testid="bubble-tooltip" data-animation={String(props.isAnimationActive)} data-escape={JSON.stringify(props.allowEscapeViewBox)} />,
     XAxis: (props: Record<string, unknown>) => <div data-testid="chart-x-axis" data-key={String(props.dataKey)} />,
     YAxis: (props: Record<string, unknown>) => <div data-testid="chart-y-axis" data-id={String(props.yAxisId)} data-orientation={String(props.orientation)} />,
     Line: (props: Record<string, unknown>) => <div data-testid="bubble-activity-line" data-key={String(props.dataKey)} data-axis={String(props.yAxisId)} data-name={String(props.name)} data-type={String(props.type)} data-dot={JSON.stringify(props.dot)} data-connect-nulls={String(props.connectNulls)} data-animation={String(props.isAnimationActive)} />,
@@ -20,6 +20,12 @@ const activity: any[] = [
 ];
 
 describe('bubble activity chart', () => {
+  it('renders the tooltip at its final in-bounds position without animation', () => {
+    render(<BubbleActivityChart activity={activity} />);
+    expect(screen.getByTestId('bubble-tooltip')).toHaveAttribute('data-animation', 'false');
+    expect(screen.getByTestId('bubble-tooltip')).toHaveAttribute('data-escape', '{"x":false,"y":false}');
+  });
+
   it('preserves stored pressure and zero and connects irregular historical windows without invented measurements', () => {
     const data = buildBubbleActivityChartData(activity);
     expect(data.filter(point => point.bubblesPerMinute !== null).map(point => [point.timestamp, point.bubblesPerMinute])).toEqual([

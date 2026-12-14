@@ -101,6 +101,8 @@ export class BubbleActivityChart extends React.PureComponent<{activity: BubbleAc
         <YAxis domain={bubbles.domain} ticks={bubbles.ticks} allowDataOverflow yAxisId="bubbles" width={72} label={{value: 'Blubbs/min', angle: -90, position: 'insideLeft'}} allowDecimals />
         <YAxis domain={pressure.domain} ticks={pressure.ticks} allowDataOverflow yAxisId="pressure" orientation="right" width={72} label={{value: 'Δp (Pa)', angle: 90, position: 'insideRight'}} allowDecimals />
         <Tooltip
+          isAnimationActive={false}
+          allowEscapeViewBox={{x: false, y: false}}
           labelFormatter={value => localDateTime(Number(value))}
           formatter={formatBubbleActivityTooltip}
           contentStyle={TOOLTIP_CONTENT_STYLE}
