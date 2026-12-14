@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {ofType} from 'redux-observable';
 import {defer, EMPTY, from, Observable, of} from 'rxjs';
 import {coalesceLatestMap} from '../utils/coalesceLatestMap';
@@ -10,8 +11,6 @@ import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from
 import {ApplicationActions} from '../actions/actions';
 import {gatewayAssignmentMismatch, refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 import {debugMetrics} from '../utils/debugMetrics';
-
-import axios from 'axios';
 import {FinishedBrew} from '../model/FinishedBrew';
 import {eBrewState} from '../enums/eBrewState';
 import {fermentationChartWindow, fermentationStartTime} from '../utils/fermentationCharts';
