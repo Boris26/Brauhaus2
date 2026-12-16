@@ -37,6 +37,7 @@ interface Props {
   recoverMeasurements?: (id: string) => void;
   loading: boolean;
   saving: boolean;
+  measurementError?: string;
   savingLifecycle: boolean;
   lifecycleError?: string;
   completing: string[];
@@ -201,7 +202,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
       {props.recovery?.loading && <p role="status">Verpasste Messdaten werden abgeglichen …</p>}
       {props.recovery?.error && <p className="fermentation-error" role="alert">Messdaten konnten nach Verbindungsabbruch nicht abgeglichen werden: {props.recovery.error} <button onClick={() => props.recoverMeasurements?.(props.brew.id)}>Nachholung erneut versuchen</button></p>}
       {props.recovery?.warning && <p role="status">{props.recovery.warning}</p>}
-      {!isFinished && <ManualMeasurementDialogView open={formOpen} beerId={props.brew.id} onClose={() => setFormOpen(false)} brewState={props.brew.state} saving={props.saving} error={props.error} saveMeasurement={props.save} />}
+      {!isFinished && <ManualMeasurementDialogView open={formOpen} beerId={props.brew.id} onClose={() => setFormOpen(false)} brewState={props.brew.state} saving={props.saving} error={props.measurementError} saveMeasurement={props.save} />}
       {!isFinished && <ModalDialog type={DialogType.CONFIRM} open={lifecycleTarget !== null} header="Bier als fertig markieren?" content={lifecycleDialogContent} confirmLabel="Bier fertig" showCancelButton onConfirm={confirmLifecycleTransition} onCancel={() => setLifecycleTarget(null)} actionsDisabled={props.savingLifecycle} />}
       {!isFinished && <FermentationTransitionDialog open={phaseTarget !== null} target={phaseTarget} plan={props.guidance?.plan.data ?? []} pending={props.savingLifecycle} planPending={guidancePendingIds.includes(`${props.brew.id}/plan`)} error={props.lifecycleError} planError={guidanceWriteErrors[`${props.brew.id}/plan`]} onClose={() => setPhaseTarget(null)} onStart={parameters => { if (phaseTarget) startPhase(phaseTarget, parameters, () => setPhaseTarget(null)); }} onSavePlan={plan => props.savePlan(props.brew.id, plan)} />}
 
@@ -259,6 +260,7 @@ const mapState = (state: any, own: {brew: FinishedBrew}) => {
     recovery: state.fermentationReducer.recoveryByBrewId?.[own.brew.id],
     loading: state.fermentationReducer.loadingIds.includes(own.brew.id),
     saving: state.fermentationReducer.savingMeasurementIds.includes(own.brew.id),
+    measurementError: state.fermentationReducer.measurementErrors?.[own.brew.id],
     savingLifecycle: Boolean(state.beerDataReducer.savingFinishedBrewIds?.includes(own.brew.id)),
     lifecycleError: state.beerDataReducer.finishedBrewUpdateErrors?.[own.brew.id],
     completing: state.fermentationReducer.completingActionIds,

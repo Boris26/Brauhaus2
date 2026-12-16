@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {ofType} from 'redux-observable';
 import {defer, EMPTY, from, Observable, of} from 'rxjs';
 import {coalesceLatestMap} from '../utils/coalesceLatestMap';
@@ -10,8 +11,6 @@ import {BubbleActivityRange, mapBubbleActivity, mapFermentationMeasurement} from
 import {ApplicationActions} from '../actions/actions';
 import {gatewayAssignmentMismatch, refreshFermentationAfterGatewayDataEpic} from './fermentationGatewayRecoveryEpic';
 import {debugMetrics} from '../utils/debugMetrics';
-
-import axios from 'axios';
 import {FinishedBrew} from '../model/FinishedBrew';
 import {eBrewState} from '../enums/eBrewState';
 import {fermentationChartWindow, fermentationStartTime} from '../utils/fermentationCharts';
@@ -103,10 +102,25 @@ export const createMeasurementEpic = (action$: any) => action$.pipe(
     const brewId = action.payload.measurement.finishedBeerId;
     return from(FermentationRepository.createMeasurement(action.payload.measurement)).pipe(
       map(measurement => FermentationActions.createMeasurementSuccess(brewId, measurement)),
-      catchError(error => of(FermentationActions.createMeasurementFailure(brewId, error.message)))
+      catchError(error => of(FermentationActions.createMeasurementFailure(brewId, manualMeasurementError(error))))
     );
   })))
 );
+
+const manualMeasurementError = (error: unknown): string => {
+  if (!axios.isAxiosError(error) || !error.response) return guidanceErrorMessage(error);
+  const {response} = error;
+  if (response.status === 403) {
+    if (response.headers?.['x-braumeister-access-boundary'] === 'caddy-lan') {
+      return 'HTTP 403 · Caddy hat die Verbindung aufgrund der LAN-Zugriffsregel abgelehnt.';
+    }
+    if (response.data?.error === 'Origin is not allowed') {
+      return 'HTTP 403 · BeerDataStore hat die Browser-Origin abgelehnt.';
+    }
+  }
+  const detail = guidanceErrorMessage(error);
+  return detail === error.message ? `HTTP ${response.status}` : `HTTP ${response.status} · ${detail}`;
+};
 
 const temperatureRequestError = (error: unknown): string => {
   const code: unknown = axios.isAxiosError(error) ? error.response?.data?.error : undefined;

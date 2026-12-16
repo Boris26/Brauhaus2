@@ -8,6 +8,7 @@ export interface BubbleActivityState {activity: BubbleActivity[]; loading: boole
 export interface FermentationState {
   measurementCursors?: Record<string, FermentationMeasurementCursor | undefined>;
   bufferedMeasurements?: Record<string, FermentationMeasurement[]>;
+  measurementErrors?: Record<string, string>;
   recoveryByBrewId?: Record<string, {loading: boolean; error?: string; warning?: string}>;
   guidanceRevisions?: Record<string, Partial<Record<keyof FermentationGuidance, number>>>;
 }
@@ -80,12 +81,17 @@ export const fermentationReducer = (state = initialFermentationState, action: an
       const actions = reconcileActions(details.actions, p.actions);
       return actions === details.actions ? state : {...state, byBrewId: {...state.byBrewId, [p.brewId]: {...details, actions}}};
     }
-    case FermentationActionTypes.CREATE_MEASUREMENT: return {...state, savingMeasurementIds: add(state.savingMeasurementIds, p.measurement.finishedBeerId), errors: {...state.errors, [p.measurement.finishedBeerId]: ''}};
+    case FermentationActionTypes.CREATE_MEASUREMENT: return {...state, savingMeasurementIds: add(state.savingMeasurementIds, p.measurement.finishedBeerId), measurementErrors: {...state.measurementErrors, [p.measurement.finishedBeerId]: ''}};
     case FermentationActionTypes.CREATE_MEASUREMENT_SUCCESS: {
       const details = state.byBrewId[p.brewId];
-      return {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId), byBrewId: details ? {...state.byBrewId, [p.brewId]: {...details, measurements: appendMeasurements(details.measurements, [p.measurement])}} : state.byBrewId};
+      const saved = {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId)};
+      if (!details) {
+        const buffered = mergeMeasurements(state.bufferedMeasurements?.[p.brewId] ?? [], [p.measurement]);
+        return {...saved, bufferedMeasurements: {...state.bufferedMeasurements, [p.brewId]: buffered}};
+      }
+      return {...saved, byBrewId: {...state.byBrewId, [p.brewId]: {...details, measurements: appendMeasurements(details.measurements, [p.measurement])}}};
     }
-    case FermentationActionTypes.CREATE_MEASUREMENT_FAILURE: return {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId), errors: {...state.errors, [p.brewId]: p.error}};
+    case FermentationActionTypes.CREATE_MEASUREMENT_FAILURE: return {...state, savingMeasurementIds: remove(state.savingMeasurementIds, p.brewId), measurementErrors: {...state.measurementErrors, [p.brewId]: p.error}};
     case FermentationActionTypes.REQUEST_TEMPERATURE:
       if (state.temperatureRequests[p.brewId] || Object.values(state.temperatureRequests).includes(p.deviceUid)) return state;
       return {...state, temperatureRequests: {...state.temperatureRequests, [p.brewId]: p.deviceUid}, temperatureRequestErrors: {...state.temperatureRequestErrors, [p.brewId]: ''}};

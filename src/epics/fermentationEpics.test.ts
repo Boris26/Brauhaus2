@@ -116,6 +116,19 @@ it('appends the canonical manual measurement without reloading history', done =>
   });
 });
 
+it.each([
+  [403, {error: 'Origin is not allowed'}, {}, 'HTTP 403 · BeerDataStore hat die Browser-Origin abgelehnt.'],
+  [403, null, {'x-braumeister-access-boundary': 'caddy-lan'}, 'HTTP 403 · Caddy hat die Verbindung aufgrund der LAN-Zugriffsregel abgelehnt.'],
+  [409, {error: 'INVALID_TRANSITION', message: 'Measurement requires active fermentation'}, {}, 'HTTP 409 · Measurement requires active fermentation'],
+])('uses HTTP %s response details for a manual measurement failure', async (status, data, headers, message) => {
+  repository.createMeasurement.mockRejectedValueOnce({isAxiosError: true, response: {status, data, headers}, message: `Request failed with status code ${status}`});
+  const action = FermentationActions.createMeasurement({finishedBeerId: 'brew-a', measuredAt: '2026-09-05T10:00:00Z', plato: 4.9});
+
+  await expect(firstValueFrom(createMeasurementEpic(of(action)))).resolves.toEqual(
+    FermentationActions.createMeasurementFailure('brew-a', message),
+  );
+});
+
 it('adopts the canonical skipped action without reloading the aggregate', done => {
   repository.skipAction.mockResolvedValue({actionId: 'action-a', sourceType: 'DRY_HOP', status: 'SKIPPED'});
   skipFermentationActionEpic(of(FermentationActions.skipAction('brew-a', 'action-a'))).pipe(toArray()).subscribe((actions: any[]) => {

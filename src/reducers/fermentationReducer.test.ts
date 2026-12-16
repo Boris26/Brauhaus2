@@ -69,6 +69,19 @@ describe('fermentationReducer', () => {
     const state = fermentationReducer(initialFermentationState, FermentationActions.createMeasurement({finishedBeerId: 'b', measuredAt: '', plato: 4}));
     expect(state.savingMeasurementIds).toEqual(['b']); expect(state.byBrewId.b).toBeUndefined();
   });
+  it('keeps a saved manual measurement when an earlier read finishes later', () => {
+    const reading = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-17T10:00:00Z', plato: 4, source: 'MANUAL' as const};
+    const pending = fermentationReducer(initialFermentationState, FermentationActions.load('b'));
+    const saved = fermentationReducer(pending, FermentationActions.createMeasurementSuccess('b', reading));
+    const loaded = fermentationReducer(saved, FermentationActions.loadSuccess('b', {measurements: [], actions: [], devices: []}));
+    expect(loaded.byBrewId.b.measurements).toEqual([reading]);
+  });
+  it('keeps manual save and history read errors independent', () => {
+    const failed = fermentationReducer(initialFermentationState, FermentationActions.createMeasurementFailure('b', 'HTTP 403'));
+    const loaded = fermentationReducer(failed, FermentationActions.loadSuccess('b', {measurements: [], actions: [], devices: []}));
+    expect(loaded.measurementErrors?.b).toBe('HTTP 403');
+    expect(loaded.errors.b).toBeUndefined();
+  });
   it('appends canonical measurements once and preserves the existing array for duplicates', () => {
     const first = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-17T10:00:00Z', beerTemperatureC: 18, source: 'SENSOR' as const};
     const second = {...first, id: 'm2', measuredAt: '2026-09-17T10:01:00Z'};
