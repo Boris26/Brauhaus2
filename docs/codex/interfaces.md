@@ -221,6 +221,8 @@ barrier. See [Fermentation detail data loading](fermentation-data-loading.md)
 for the first-load and reconnect rules.
 
 
+Older gateways may carry a canonical activity row in `FERMENTATION_DATA_CHANGED` with `change: BUBBLE_ACTIVITY`. The UI handles that payload as a live `FERMENTATION_BUBBLE_ACTIVITY_RECORDED`; without a row, the event invalidates the activity range. Measurement events can supply the brew ID in the outer envelope. IDs included inside the measurement must agree with the envelope.
+
 ## Incremental fermentation measurement contract
 
 `GET fermentation/beers/{finishedBeerId}/measurements?afterTimestamp={createdAt}&afterId={id}` requires the complete exclusive persistence cursor, ordered by `(createdAt,id)`, not `measuredAt`. Preserve the exact canonical timestamp, including submillisecond precision. The canonical DTO additively exposes nullable `startsNewSegment`. The gateway publishes `FERMENTATION_MEASUREMENT_CREATED {beerId,measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId,activity}` after commit, including identical replays. The UI also accepts the older `FERMENTATION_MEASUREMENT_RECORDED` name. Deduplication is by measurement ID and bubble `(deviceId,sequence)`; only REST responses advance either recovery cursor. UI snapshot receipt is the subscription barrier for recovery. Missing/invalid cursors are not silent failures: the UI retries a complete read once and exposes a fallback/error with retry.

@@ -14,13 +14,24 @@ export type FermentationGatewayMessage = {recovery?: GatewayRecovery} & (
   | {type: 'FERMENTATION_SENSOR_STATUS_CHANGED'; sensor: FermentationGatewaySensorStatus}
   | {type: 'FERMENTATION_SENSOR_RUNTIME_CHANGED'; deviceUid: string; measurementState: FermentationMeasurementRuntimeState; updatedAt: string}
   | {type: 'FERMENTATION_SENSOR_CAPABILITIES_CHANGED'; deviceUid: string; capabilities: string[]; updatedAt: string}
-  | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'BUBBLE_ACTIVITY' | 'STATE' | 'RECIPE_ACTIONS'}
+  | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'MEASUREMENT' | 'STATE' | 'RECIPE_ACTIONS'}
+  | {type: 'FERMENTATION_DATA_CHANGED'; beerId: string; change: 'BUBBLE_ACTIVITY'; activity?: BubbleActivityDTO}
   | {type: 'FERMENTATION_MEASUREMENT_RECORDED'; beerId: string; measurement: FermentationMeasurementDTO}
   | {type: 'FERMENTATION_MEASUREMENT_CREATED'; beerId: string; measurement: FermentationMeasurementDTO}
   | {type: 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED'; beerId: string; activity: BubbleActivityDTO});
 
 export const buildFermentationGatewayWebSocketUrl = (location: Pick<Location, 'protocol' | 'host'> = window.location): string =>
   `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/fermentation/ui`;
+
+const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const finiteTimestamp = (value: unknown): boolean => nonEmptyString(value) && Number.isFinite(Date.parse(value));
+const validActivity = (activity: any): activity is BubbleActivityDTO => (
+  nonEmptyString(activity?.deviceId) && Number.isInteger(activity.sequence) && activity.sequence >= 0
+  && Number.isInteger(activity.bubbleCount) && activity.bubbleCount >= 0
+  && Number.isInteger(activity.windowSeconds) && activity.windowSeconds > 0
+  && finiteTimestamp(activity.windowEndedAt)
+  && (activity.averagePressureDeltaPa == null || Number.isFinite(activity.averagePressureDeltaPa))
+);
 
 export const parseFermentationGatewayMessage = (data: unknown): FermentationGatewayMessage | undefined => {
   try {
@@ -37,14 +48,17 @@ export const parseFermentationGatewayMessage = (data: unknown): FermentationGate
       && ['IDLE', 'RUNNING', 'PAUSED'].includes(value.measurementState)
       && typeof value.updatedAt === 'string'
       && value.updatedAt.trim().length > 0) return value;
-    if (value?.type === 'FERMENTATION_DATA_CHANGED'
-      && typeof value.beerId === 'string'
-      && value.beerId.length > 0
-      && ['MEASUREMENT', 'BUBBLE_ACTIVITY', 'STATE', 'RECIPE_ACTIONS'].includes(value.change)) return value;
-    if ((value?.type === 'FERMENTATION_MEASUREMENT_RECORDED' || value?.type === 'FERMENTATION_MEASUREMENT_CREATED')
-      && typeof value.beerId === 'string' && value.measurement?.id
-      && (value.measurement.finishedBeerId ?? value.measurement.beerId) === value.beerId) return value;
-    if (value?.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED' && typeof value.beerId === 'string' && value.activity?.deviceId && Number.isFinite(value.activity?.sequence)) return value;
+    if (!nonEmptyString(value?.beerId)) return undefined;
+    if (value.type === 'FERMENTATION_DATA_CHANGED') {
+      if (value.change === 'BUBBLE_ACTIVITY') return !('activity' in value) || validActivity(value.activity) ? value : undefined;
+      if (value.change === 'MEASUREMENT' || value.change === 'STATE' || value.change === 'RECIPE_ACTIONS') return value;
+    }
+    if (value.type === 'FERMENTATION_MEASUREMENT_CREATED' || value.type === 'FERMENTATION_MEASUREMENT_RECORDED') {
+      const {id, beerId, finishedBeerId, measuredAt} = value.measurement ?? {};
+      if ((nonEmptyString(id) || (Number.isSafeInteger(id) && id > 0)) && finiteTimestamp(measuredAt)
+        && (beerId ?? value.beerId) === value.beerId && (finishedBeerId ?? value.beerId) === value.beerId) return value;
+    }
+    if (value.type === 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED' && validActivity(value.activity)) return value;
   } catch (_) {
     // Malformed and unknown gateway messages are deliberately non-fatal.
   }

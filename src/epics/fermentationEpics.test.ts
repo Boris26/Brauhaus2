@@ -295,9 +295,16 @@ it('translates legacy data invalidations into targeted recovery and selected-ran
 });
 
 it('maps socket measurement payloads directly to incremental Redux updates', () => {
-  const measurement = {id: 'm2', finishedBeerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', temperatureC: 18.4, source: 'SENSOR' as const};
+  const measurement = {id: 'm2', measuredAt: '2026-09-17T10:00:00Z', temperatureC: 18.4, source: 'SENSOR' as const};
   expect(gatewayMessageAction({type: 'FERMENTATION_MEASUREMENT_RECORDED', beerId: 'brew-a', measurement}))
     .toEqual(FermentationActions.measurementsReceived('brew-a', [{id: 'm2', finishedBeerId: 'brew-a', measuredAt: '2026-09-17T10:00:00Z', source: 'SENSOR', beerTemperatureC: 18.4}]));
+});
+
+it('adopts a legacy activity payload directly and retains gateway recovery metadata', () => {
+  const activity = {deviceId: 'sensor-a', sequence: 4, bubbleCount: 1, windowSeconds: 60, windowEndedAt: '2026-09-17T10:00:00Z'};
+  const recovery = {generation: 'gateway', revisions: {measurements: 0, activity: 1, state: 0, actions: 0}};
+  expect(gatewayMessageAction({type: 'FERMENTATION_DATA_CHANGED', change: 'BUBBLE_ACTIVITY', beerId: 'brew-a', activity, recovery}))
+    .toEqual({...FermentationActions.bubbleActivityReceived('brew-a', activity), meta: {gatewayRecovery: recovery}});
 });
 
 it('uses the incremental endpoint for recovery instead of full history', done => {

@@ -45,6 +45,16 @@ describe('FermentationGatewayWebSocketController', () => {
     expect(parseFermentationGatewayMessage(JSON.stringify(created))).toEqual(created);
     expect(parseFermentationGatewayMessage(JSON.stringify({...measurement, measurement: {...measurement.measurement, finishedBeerId: 'other'}}))).toBeUndefined();
     expect(parseFermentationGatewayMessage(JSON.stringify(activity))).toEqual(activity);
+    const persistedMeasurement = {...created, measurement: {...created.measurement, createdAt: '2026-09-17T10:20:00.123456Z'}};
+    const changed = {...activity, type: 'FERMENTATION_DATA_CHANGED', change: 'BUBBLE_ACTIVITY'};
+    expect(parseFermentationGatewayMessage(JSON.stringify(persistedMeasurement))).toEqual(persistedMeasurement);
+    expect(parseFermentationGatewayMessage(JSON.stringify(changed))).toEqual(changed);
+    const envelopeMeasurement = {id: 42, measuredAt: measurement.measurement.measuredAt, source: 'SENSOR'};
+    const envelopeOnly = {...persistedMeasurement, measurement: envelopeMeasurement};
+    expect(parseFermentationGatewayMessage(envelopeOnly)).toEqual(envelopeOnly);
+    expect(parseFermentationGatewayMessage({...envelopeOnly, measurement: {...envelopeMeasurement, measuredAt: 'invalid'}})).toBeUndefined();
+    expect(parseFermentationGatewayMessage({...persistedMeasurement, beerId: 'other-brew'})).toBeUndefined();
+    expect(parseFermentationGatewayMessage({...changed, activity: {...changed.activity, windowSeconds: 0}})).toBeUndefined();
   });
 
   it.each(['RUNNING', 'PAUSED', 'IDLE'] as const)('parses the %s measurement runtime state', measurementState => {

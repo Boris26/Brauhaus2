@@ -222,10 +222,13 @@ export const gatewayMessageAction = (message: FermentationGatewayMessage) => {
       return FermentationActions.gatewayCapabilitiesChanged(message.deviceUid, message.capabilities);
     case 'FERMENTATION_MEASUREMENT_RECORDED':
     case 'FERMENTATION_MEASUREMENT_CREATED':
-      return withRecovery(FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement(message.measurement)]));
+      return withRecovery(FermentationActions.measurementsReceived(message.beerId, [mapFermentationMeasurement({...message.measurement, beerId: message.beerId})]));
     case 'FERMENTATION_BUBBLE_ACTIVITY_RECORDED':
       return withRecovery(FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity)));
     case 'FERMENTATION_DATA_CHANGED':
+      if (message.change === 'BUBBLE_ACTIVITY' && message.activity) {
+        return withRecovery(FermentationActions.bubbleActivityReceived(message.beerId, mapBubbleActivity(message.activity)));
+      }
       return withRecovery(FermentationActions.gatewayDataChanged(message.beerId, message.change));
   }
 };

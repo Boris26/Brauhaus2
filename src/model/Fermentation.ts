@@ -20,7 +20,7 @@ export interface FermentationMeasurement {
   note?: string;
 }
 
-export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'source' | 'sensorId' | 'sourceId'>;
+export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'createdAt' | 'source' | 'sensorId' | 'sourceId'>;
 
 /** Wire DTO. `temperatureC` is retained only as a read alias for older responses. */
 export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'id' | 'finishedBeerId' | 'sensorId' | 'beerTemperatureC' | 'note'> {
