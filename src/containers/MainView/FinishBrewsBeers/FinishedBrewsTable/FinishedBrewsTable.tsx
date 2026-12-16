@@ -19,6 +19,7 @@ import ManualMeasurementDialog from '../../../../components/ManualMeasurementDia
 import {PageLayout} from '../../../../components/PageLayout/PageLayout';
 import {estimateAlcoholByVolume, finishedBrewAlcohol} from '../../../../utils/fermentationPlato';
 import {localDateAndTimeToOffsetIso} from '../../../../utils/fermentationGuidance';
+import {Beer} from '../../../../model/Beer';
 
 interface FinishedBrewsTableProps {
     brews: FinishedBrew[];
@@ -27,7 +28,7 @@ interface FinishedBrewsTableProps {
     exportPdf: (params: FinishedBrewsReport) => void;
     finishedBrewsPdf?: PdfExportState;
     getFinishedBrews: (isFetching: boolean) => void;
-    beers: { id: string; name: string }[]; // id als string (UUID)
+    beers: Beer[];
     onDelete: (id: string) => void;
     savingFinishedBrewIds: string[];
     finishedBrewUpdateErrors: Record<string, string>;
@@ -184,7 +185,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         );
     }
 
-    renderNewBrewForm(beers: { id: string; name: string }[]) {
+    renderNewBrewForm(beers: Beer[]) {
         const {newRowActive, newRowData, newRowSubmitting, newRowValidation} = this.state;
         if (!newRowActive) return null;
         const state = newRowData?.state ?? eBrewState.FERMENTATION;
@@ -195,9 +196,17 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         return (
             <form className="finished-brews-create-form" aria-label="Neuen Eintrag anlegen" noValidate onSubmit={this.submitNewBrew}>
                 <label>Name
-                    <select value={newRowData?.beer_id ?? ''} onChange={event => {
+                    <select required value={newRowData?.beer_id ?? ''} onChange={event => {
                         const selectedBeer = beers.find(beer => beer.id === event.target.value);
-                        updateNewRow({name: selectedBeer?.name || '', beer_id: selectedBeer?.id});
+                        updateNewRow({
+                            name: selectedBeer?.name || '',
+                            beer_id: selectedBeer?.id,
+                            originalwort: selectedBeer?.originalwort,
+                            liters: selectedBeer?.plannedVolume ?? selectedBeer?.referenceVolume,
+                            primaryDuration: selectedBeer?.fermentationMaturation?.fermentationDurationDays == null
+                                ? ''
+                                : String(selectedBeer.fermentationMaturation.fermentationDurationDays),
+                        });
                     }} className="table-edit-field">
                         <option value="">Bier wählen</option>
                         {beers.map(beer => <option key={beer.id} value={beer.id}>{beer.name}</option>)}
@@ -278,7 +287,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         this.setState({newRowSubmitting: true, newRowValidation: undefined}, () => this.props.onCreate(brew));
     };
 
-    renderBrewRow(brew: FinishedBrew, _beers: { id: string; name: string }[]) {
+    renderBrewRow(brew: FinishedBrew, _beers: Beer[]) {
         const brewId = brew.id;
         const isActive = brew.active;
         return (
@@ -315,7 +324,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
         );
     }
 
-    renderTable(filteredBrews: FinishedBrew[], beers: { id: string; name: string }[]) {
+    renderTable(filteredBrews: FinishedBrew[], beers: Beer[]) {
         return (
             <SimpleBar className="finished-brews-table-scroll">
                 <TableContainer component={Paper} className="finished-brews-table-container app-table-container">
