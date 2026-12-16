@@ -237,3 +237,30 @@ describe('measurement dashboard brew lifecycle controls', () => {
     expect(transition).toHaveBeenCalledWith(expect.objectContaining({state: to}), expect.objectContaining({targetTemperature: expect.any(Number)}));
   });
 });
+
+
+it('captures measured original wort while waiting for the sensor without starting fermentation or inserting a measurement', () => {
+  const transition = jest.fn();
+  const save = jest.fn();
+  const waiting = {...brew, state: eBrewState.WAITING_FOR_FERMENTATION, originalwort: 0, fermentationStartedAt: null};
+  const {rerender} = render(<FinishedBrewDetailsView {...base} brew={waiting} transition={transition} save={save} sensorControl={null}/>);
+  fireEvent.click(screen.getByRole('button', {name: 'Stammwürze erfassen'}));
+  const dialog = screen.getByRole('dialog');
+  const submit = within(dialog).getByRole('button', {name: 'Speichern'});
+  expect(submit).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText('Gemessene Stammwürze °P'), {target: {value: '13.4'}});
+  fireEvent.click(submit);
+  expect(transition).toHaveBeenCalledWith({id: waiting.id, originalwort: 13.4});
+  expect(save).not.toHaveBeenCalled();
+  rerender(<FinishedBrewDetailsView {...base} brew={{...waiting, originalwort: 13.4}} transition={transition} save={save} sensorControl={null}/>);
+  expect(screen.queryByRole('button', {name: 'Stammwürze erfassen'})).not.toBeInTheDocument();
+});
+
+it('shows a finished brew estimate and its actual input values', () => {
+  const finished = {...brew, state: eBrewState.FINISHED, originalwort: 13, residual_extract: 3};
+  const {rerender} = render(<FinishedBrewDetailsView {...base} brew={finished} sensorControl={null}/>);
+  expect(screen.getByText('Geschätzt ≈ 5 % vol')).toBeInTheDocument();
+  expect(screen.getByText('Stammwürze 13 °P · Scheinbarer Restextrakt 3 °P')).toBeInTheDocument();
+  rerender(<FinishedBrewDetailsView {...base} brew={{...finished, residual_extract: null}} sensorControl={null}/>);
+  expect(screen.getByText(/Für die Schätzung fehlen/)).toBeInTheDocument();
+});

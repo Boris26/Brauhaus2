@@ -85,7 +85,7 @@ describe('FinishedBrewsTable navigation and row actions', () => {
     expect(screen.getByRole('row', {name: /Test IPA/})).toHaveTextContent(/01\.09\.2026\s*–\s*–/);
     expect(screen.getByText('20 l')).toBeInTheDocument();
     expect(screen.getByText('13 °P')).toBeInTheDocument();
-    expect(screen.getByText('4.50 %')).toBeInTheDocument();
+    expect(screen.getByText('≈ 4,5 % vol')).toBeInTheDocument();
     expect(screen.getByText('Gärung')).toHaveClass('brew-status-badge', 'is-active');
     expect(screen.getByLabelText('Aktives Bier')).toHaveClass('active-brew-dot');
     expect(container.querySelector('.active-row')).toHaveClass('active-row');

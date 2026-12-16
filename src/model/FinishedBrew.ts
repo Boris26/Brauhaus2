@@ -34,6 +34,8 @@ export interface FinishedBrew {
     brewValues?: string;
 }
 
+export type FinishedBrewUpdate = FinishedBrew | Pick<FinishedBrew, 'id' | 'originalwort'>;
+
 /**
  * Create payload for a finished-brew record.
  *

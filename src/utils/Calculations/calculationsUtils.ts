@@ -158,6 +158,10 @@ export interface RefractometerResult {
     alcoholContentVolPct: number;      // Alkoholgehalt (%vol)
 }
 
+export function realExtractFromApparentPlato(originalWort: number, apparentExtract: number): number {
+    return 0.1808 * originalWort + 0.8192 * apparentExtract;
+}
+
 export function calculateFromRefractometer(
     ogBrix: number,
     fgBrix: number,
@@ -184,9 +188,7 @@ export function calculateFromRefractometer(
     const apparentPlato = sgToPlato(sg);
 
     // Real Extract (tatsächlicher Restextrakt, °Plato, Berechnungsformel)
-    const realPlato =
-        0.1808 * stammwuerzePlato +
-        0.8192 * apparentPlato;
+    const realPlato = realExtractFromApparentPlato(stammwuerzePlato, apparentPlato);
 
     // EVG
     const evgApparent = (1 - apparentPlato / stammwuerzePlato) * 100;

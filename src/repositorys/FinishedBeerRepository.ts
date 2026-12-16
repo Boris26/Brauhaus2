@@ -1,5 +1,5 @@
 import {BaseRepository} from "./BaseRepository";
-import {FinishedBrew, FinishedBrewCreatePayload} from "../model/FinishedBrew";
+import {FinishedBrew, FinishedBrewCreatePayload, FinishedBrewUpdate} from "../model/FinishedBrew";
 import {enforceFinishedBrewStateInvariant} from '../utils/finishedBrewChanges';
 import {PhaseParameters} from '../model/Fermentation';
 
@@ -13,8 +13,8 @@ export class FinishedBeerRepository extends BaseRepository {
         return this.post<FinishedBrew>("finishedbeer", enforceFinishedBrewStateInvariant(aBeer));
     }
 
-    static updateFinishedBeer(aBeer: FinishedBrew, phaseParameters?: PhaseParameters): Promise<FinishedBrew> {
-        const beer = enforceFinishedBrewStateInvariant(aBeer);
+    static updateFinishedBeer(aBeer: FinishedBrewUpdate, phaseParameters?: PhaseParameters): Promise<FinishedBrew> {
+        const beer = 'state' in aBeer ? enforceFinishedBrewStateInvariant(aBeer) : aBeer;
         return this.put<FinishedBrew>("finishedbeer", phaseParameters === undefined ? beer : {...beer, phaseParameters});
     }
 

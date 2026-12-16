@@ -7,13 +7,16 @@ import {ApplicationActions, BeerActions, ProductionActions} from '../actions/act
 import { BeerRepository } from '../repositorys/BeerRepository';
 import {Beer} from "../model/Beer";
 import { extractBeerErrorMessage, resolveSubmittedBeer } from "../utils/beerSubmission";
-import {FinishedBrew} from "../model/FinishedBrew";
+import {FinishedBrew, FinishedBrewUpdate} from "../model/FinishedBrew";
 import {FinishedBeerRepository} from "../repositorys/FinishedBeerRepository";
 import {getRecipeImportErrorMessage} from '../utils/recipeImport';
 import {lifecycleErrorMessage} from '../utils/brewLifecycle';
-import {eBrewState, isActiveFermentation} from '../enums/eBrewState';
+import {eBrewState, FermentationPhases, isActiveFermentation} from '../enums/eBrewState';
 import {FermentationActions} from '../actions/fermentation.actions';
 import {RootState} from '../reducers/rootReducer';
+import {FermentationRepository} from '../repositorys/FermentationRepository';
+import {fermentationStartTime} from '../utils/fermentationCharts';
+import {withMeasuredResidualExtract} from '../utils/fermentationPlato';
 
 /**
  * Epic to handle the GET_BEERS action.
@@ -103,11 +106,26 @@ export const updateFinishedBeerEpic = (action$: any, state$?: {value: RootState}
     groupBy((action: any) => action.payload.beer.id),
     mergeMap((actionsForBrew$: any) => actionsForBrew$.pipe(
       exhaustMap((action: any) => {
-        const previous = state$?.value.beerDataReducer.finishedBrews?.find(brew => brew.id === action.payload.beer.id);
-        const updateRequest = action.payload.phaseParameters === undefined
-          ? FinishedBeerRepository.updateFinishedBeer(action.payload.beer)
-          : FinishedBeerRepository.updateFinishedBeer(action.payload.beer, action.payload.phaseParameters);
-        return from(updateRequest).pipe(
+        const submitted: FinishedBrewUpdate = action.payload.beer;
+        const previous = state$?.value.beerDataReducer.finishedBrews?.find(brew => brew.id === submitted.id);
+        const save = async (): Promise<FinishedBrew> => {
+          let beer = submitted;
+          if (previous && FermentationPhases.includes(previous.state) && 'state' in submitted && submitted.state === eBrewState.FINISHED) {
+            if (state$?.value.fermentationReducer?.savingMeasurementIds?.includes(beer.id)) {
+              throw new Error('Eine Messung wird gerade gespeichert. Bitte versuche den Abschluss danach erneut.');
+            }
+            const measurements = await FermentationRepository.getMeasurementsAfter(beer.id).catch(() => {
+              throw new Error('Die Gärungsmessungen konnten für den Abschluss nicht geladen werden. Bitte versuche es erneut.');
+            });
+            const endedAt = new Date(submitted.endDate ?? Date.now()).getTime();
+            const guidance = state$?.value.fermentationReducer?.guidanceByBrewId?.[beer.id];
+            beer = withMeasuredResidualExtract(submitted, measurements, Number.isFinite(endedAt) ? endedAt : Date.now(), fermentationStartTime(previous, guidance));
+          }
+          return action.payload.phaseParameters === undefined
+            ? FinishedBeerRepository.updateFinishedBeer(beer)
+            : FinishedBeerRepository.updateFinishedBeer(beer, action.payload.phaseParameters);
+        };
+        return from(save()).pipe(
           mergeMap((beer) => {
             if (!beer || beer.id !== action.payload.beer.id || !Object.values(eBrewState).includes(beer.state)) {
               throw new Error('Die Update-Antwort enthält keinen gültigen Sudstatus.');
