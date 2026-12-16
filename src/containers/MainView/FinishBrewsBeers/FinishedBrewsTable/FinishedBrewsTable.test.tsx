@@ -26,6 +26,99 @@ const FinishedBrewsTable = (tableProps: typeof props) => {
   return <TableView {...tableProps} filters={filters} setFilters={setFilters} />;
 };
 
+describe('manual brew creation', () => {
+  const durationLabel = 'Geplante Hauptgärdauer (Tage)';
+  const statusLabel = 'Administrativer Status';
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 16, 14, 22));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  function openForm(onCreate: jest.Mock, beers: {id: string; name: string}[] = []) {
+    render(<FinishedBrewsTable {...props} onCreate={onCreate} beers={beers} />);
+    fireEvent.click(screen.getByRole('button', {name: 'Neuer Eintrag'}));
+    return within(screen.getByRole('form', {name: 'Neuen Eintrag anlegen'}));
+  }
+
+  it('creates a recipe-free active brew with a primary phase plan and without an actual end', () => {
+    const onCreate = jest.fn();
+    const form = openForm(onCreate);
+    expect(form.getByLabelText('Startdatum')).toHaveValue('2026-12-16');
+    expect(form.queryByLabelText('Enddatum')).not.toBeInTheDocument();
+    fireEvent.change(form.getByLabelText(durationLabel), {target: {value: '14'}});
+    fireEvent.change(form.getByLabelText('Stammwürze (°P)'), {target: {value: '12.3'}});
+    fireEvent.change(form.getByLabelText('Restextrakt (°P)'), {target: {value: '3.2'}});
+    fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    const payload = onCreate.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      state: eBrewState.FERMENTATION, active: true, startDate: '2026-12-16',
+      fermentationStartedAt: expect.stringMatching(/^2026-12-16T00:00:00[+-]/),
+      phaseParameters: {plannedDurationDays: 14}, originalwort: 12.3, residual_extract: 3.2,
+    });
+    expect(payload.beer_id).toBeUndefined();
+    expect(payload).not.toHaveProperty('endDate');
+  });
+
+  it('retains both drafts through status switches and submits only the completed brew dates', () => {
+    const onCreate = jest.fn();
+    const form = openForm(onCreate, [{id: 'recipe-1', name: 'Lager'}, {id: 'recipe-2', name: 'Lager'}]);
+    fireEvent.change(form.getByLabelText('Name'), {target: {value: 'recipe-2'}});
+    fireEvent.change(form.getByLabelText('Startdatum'), {target: {value: '2026-11-30'}});
+    fireEvent.change(form.getByLabelText(durationLabel), {target: {value: '14'}});
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FINISHED}});
+    expect(form.queryByLabelText(durationLabel)).not.toBeInTheDocument();
+    fireEvent.change(form.getByLabelText('Enddatum'), {target: {value: '2026-12-14'}});
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FERMENTATION}});
+    expect(form.getByLabelText(durationLabel)).toHaveValue(14);
+    expect(form.queryByLabelText('Enddatum')).not.toBeInTheDocument();
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FINISHED}});
+    expect(form.getByLabelText('Enddatum')).toHaveValue('2026-12-14');
+    fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+    expect(onCreate.mock.calls[0][0]).toMatchObject({
+      state: eBrewState.FINISHED, active: false, beer_id: 'recipe-2', startDate: '2026-11-30',
+      endDate: expect.stringMatching(/^2026-12-14T00:00:00[+-]/),
+    });
+    expect(onCreate.mock.calls[0][0]).not.toHaveProperty('phaseParameters');
+    expect(onCreate.mock.calls[0][0]).not.toHaveProperty('fermentationStartedAt');
+  });
+
+  it('omits a previously entered end date when submitting as fermenting', () => {
+    const onCreate = jest.fn();
+    const form = openForm(onCreate);
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FINISHED}});
+    fireEvent.change(form.getByLabelText('Enddatum'), {target: {value: '2026-12-17'}});
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FERMENTATION}});
+    fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(onCreate.mock.calls[0][0]).not.toHaveProperty('endDate');
+    expect(onCreate.mock.calls[0][0]).not.toHaveProperty('phaseParameters');
+  });
+
+  it('rejects invalid duration and missing or reversed dates before creating a record', () => {
+    const onCreate = jest.fn();
+    const form = openForm(onCreate);
+    for (const value of ['0', '-1', '1.5']) {
+      fireEvent.change(form.getByLabelText(durationLabel), {target: {value}});
+      fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+      expect(form.getByRole('alert')).toHaveTextContent('positiven ganzen Tagen');
+    }
+    fireEvent.change(form.getByLabelText('Startdatum'), {target: {value: ''}});
+    fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+    expect(form.getByRole('alert')).toHaveTextContent('gültiges Startdatum');
+    fireEvent.change(form.getByLabelText('Startdatum'), {target: {value: '2026-12-16'}});
+    fireEvent.change(form.getByLabelText(statusLabel), {target: {value: eBrewState.FINISHED}});
+    for (const value of ['', '2026-12-15']) {
+      fireEvent.change(form.getByLabelText('Enddatum'), {target: {value}});
+      fireEvent.click(form.getByRole('button', {name: 'Speichern'}));
+      expect(form.getByRole('alert')).toHaveTextContent('Enddatum ab dem Startdatum');
+    }
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
 describe('FinishedBrewsTable navigation and row actions', () => {
   it('opens the clicked brew from its row and removes the eye action', () => {
     const openMeasurements = jest.fn();

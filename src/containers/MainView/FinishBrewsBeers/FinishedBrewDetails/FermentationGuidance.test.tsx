@@ -38,6 +38,17 @@ const callbacks = () => ({
   createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(),
 });
 
+it('can plan a primary phase with a duration and no target temperature', () => {
+  const onSavePlan = jest.fn();
+  render(<FermentationTransitionDialog open target="FERMENTATION" plan={[]} pending={false} planPending={false}
+    onClose={jest.fn()} onStart={jest.fn()} onSavePlan={onSavePlan}/>);
+  fireEvent.change(screen.getByLabelText('Geplante Dauer (Tage, optional)'), {target: {value: '14'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Nur einplanen'}));
+  expect(onSavePlan).toHaveBeenCalledWith([
+    {state: 'FERMENTATION', targetTemperature: null, plannedDurationDays: 14, note: null},
+  ]);
+});
+
 it('opens phase details from the rail without causing a status transition', () => {
   const actions = callbacks();
   render(<FermentationPhaseGuidance brew={brew} guidance={guidance()} pendingIds={[]} writeErrors={{}} {...actions}/>);
@@ -56,6 +67,40 @@ it('opens phase details from the rail without causing a status transition', () =
   expect(screen.queryByRole('button', {name: 'Plan bearbeiten'})).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name: 'Aus Planung entfernen'})).not.toBeInTheDocument();
   expect(actions.startPhase).not.toHaveBeenCalled();
+});
+
+it('shows the active run duration, then the new phase plan after a phase change', () => {
+  const primary = run({startedAt: '2025-12-16T14:22:00Z', endedAt: null, actualDurationSeconds: null, plannedDurationDays: 14});
+  const secondary = run({id: 2, state: 'DIACETYL_REST', endedAt: null, actualDurationSeconds: null, plannedDurationDays: null});
+  const values = guidance({plan: {status: 'loaded', data: [
+    {state: 'FERMENTATION', targetTemperature: 12, plannedDurationDays: 12},
+    {state: 'DIACETYL_REST', targetTemperature: 18, plannedDurationDays: 2},
+  ]}, phases: {status: 'loaded', data: [primary]}});
+  const base = {pendingIds: [], writeErrors: {}, ...callbacks()};
+  const {rerender} = render(<FermentationPhaseGuidance {...base} brew={{...brew, state: eBrewState.FERMENTATION}} guidance={values}/>);
+  const rail = screen.getByLabelText('Gärphasen');
+  fireEvent.click(within(rail).getByRole('button', {name: /Hauptgärung/}));
+  expect(screen.getByText('Geplante Dauer').nextElementSibling).toHaveTextContent('14 Tage');
+  fireEvent.click(screen.getByRole('button', {name: 'Schließen'}));
+
+  rerender(<FermentationPhaseGuidance {...base} brew={brew} guidance={{
+    ...values, phases: {status: 'loaded', data: [{...primary, endedAt: secondary.startedAt}, secondary]},
+  }}/>);
+  fireEvent.click(within(rail).getByRole('button', {name: /Diacetylrast/}));
+  expect(screen.getByText('Geplante Dauer').nextElementSibling).toHaveTextContent('2 Tage');
+});
+
+it.each([[9, '9 Tage'], [null, 'Unbekannt']])('shows the recipe fallback in a legacy active phase without an inferred runtime (%s)', (days, expected) => {
+  const values = guidance({
+    recipe: {status: 'loaded', data: {phases: [{state: 'FERMENTATION', targetTemperature: null, plannedDurationDays: days}]}},
+    plan: {status: 'loaded', data: []},
+    phases: {status: 'loaded', data: []},
+  });
+  render(<FermentationPhaseGuidance {...callbacks()} brew={{...brew, state: eBrewState.FERMENTATION}} guidance={values} pendingIds={[]} writeErrors={{}}/>);
+  fireEvent.click(within(screen.getByLabelText('Gärphasen')).getByRole('button', {name: /Hauptgärung/}));
+  expect(screen.getByText('Geplante Dauer').nextElementSibling).toHaveTextContent(expected);
+  expect(screen.getByText('Beginn').nextElementSibling).toHaveTextContent('Unbekannt');
+  expect(screen.getByText('Bisherige Dauer').nextElementSibling).toHaveTextContent('Unbekannt');
 });
 
 it('sizes the rail from its visible phase count and renders every phase status', () => {

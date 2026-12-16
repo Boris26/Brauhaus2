@@ -17,8 +17,8 @@ import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalD
 import {eBrewState} from '../../../../enums/eBrewState';
 import {FinishedBrew} from '../../../../model/FinishedBrew';
 import {canTransitionBrew} from '../../../../utils/brewLifecycle';
-import {FermentationGuidance, FermentationJournalEntry, FermentationJournalWrite, FermentationPhaseHistory, FermentationPhaseState, FermentationPlanEntry, PhaseParameters} from '../../../../model/Fermentation';
-import {deriveFermentationPhaseCards, durationDaysLabel, durationSecondsLabel, FermentationPhaseCardStatus, fermentationPhaseLabel, localDateAndTimeToOffsetIso} from '../../../../utils/fermentationGuidance';
+import {allowsDurationOnlyPlan, FermentationGuidance, FermentationJournalEntry, FermentationJournalWrite, FermentationPhaseHistory, FermentationPhaseState, FermentationPlanEntry, PhaseParameters} from '../../../../model/Fermentation';
+import {deriveFermentationPhaseCards, durationDaysLabel, durationSecondsLabel, effectivePhaseDurationDays, elapsedPhaseSeconds, FermentationPhaseCardStatus, fermentationPhaseLabel, localDateAndTimeToOffsetIso} from '../../../../utils/fermentationGuidance';
 import './FermentationGuidance.css';
 
 interface GuidanceProps {
@@ -48,6 +48,27 @@ const statusText: Record<FermentationPhaseCardStatus, string> = {
 const statusIcon = (status: FermentationPhaseCardStatus) => status === 'completed' ? <CheckCircleOutlineIcon/> : status === 'active'
   ? <RadioButtonCheckedIcon/> : status === 'skipped' ? <SkipNextIcon/> : <EventNoteIcon/>;
 
+// Keep clock updates within the phase rail and the open run, outside the chart tree.
+const usePhaseClock = (startedAt?: string) => {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const start = startedAt ? Date.parse(startedAt) : NaN;
+    if (!Number.isFinite(start)) return;
+    let timer: number;
+    const schedule = () => {
+      const elapsed = Date.now() - start;
+      const nextMinute = elapsed >= 0 ? 60_000 - (elapsed % 60_000) : 60_000;
+      timer = window.setTimeout(() => {
+        refresh(value => value + 1);
+        schedule();
+      }, nextMinute);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [startedAt]);
+  return Date.now();
+};
+
 const FermentationPhaseRail = React.memo((props: {
   brew: FinishedBrew; guidance?: FermentationGuidance; onSelect: (state: FermentationPhaseState) => void;
 }) => {
@@ -55,7 +76,9 @@ const FermentationPhaseRail = React.memo((props: {
   const recipe = guidance?.recipe.data;
   const plan = guidance?.plan.data;
   const phases = guidance?.phases.data;
-  const cards = useMemo(() => deriveFermentationPhaseCards(brew.state, recipe, plan, phases), [brew.state, recipe, plan, phases]);
+  const currentRun = phases?.find(run => run.state === brew.state && run.endedAt === null);
+  const now = usePhaseClock(currentRun?.startedAt);
+  const cards = useMemo(() => deriveFermentationPhaseCards(brew.state, recipe, plan, phases, now), [brew.state, recipe, plan, phases, now]);
   const loading = !guidance || [guidance.recipe, guidance.plan, guidance.phases].some(resource => resource.status === 'loading' && resource.data === undefined);
   const unavailable = guidance && [guidance.recipe, guidance.plan, guidance.phases].every(resource => resource.status === 'error');
   const partiallyUnavailable = guidance && !unavailable && [guidance.recipe, guidance.plan, guidance.phases].some(resource => resource.status === 'error');
@@ -88,7 +111,7 @@ const usePhaseRunParameters = (target: FermentationPhaseState | null, planned: F
   }, [target]);
 
   const values = draft ?? {
-    temperature: planned ? String(planned.targetTemperature) : '',
+    temperature: planned?.targetTemperature == null ? '' : String(planned.targetTemperature),
     duration: planned?.plannedDurationDays == null ? '' : String(planned.plannedDurationDays),
     note: planned?.note ?? '',
   };
@@ -129,7 +152,16 @@ export const FermentationTransitionDialog: React.FC<{open: boolean; target: Ferm
   const planWasPending = useRef(false);
   useEffect(() => { if (planPending) planWasPending.current = true; else if (open && planWasPending.current) { planWasPending.current = false; if (!planError) onClose(); } }, [planPending, planError, onClose, open]);
   if (!target) return null;
-  const saveOnly = () => { const values = parameters(); if (!values || values.targetTemperature == null) { if (values) setValidation('Eine geplante Phase benötigt eine Solltemperatur.'); return; } onSavePlan([...plan, {state: target, targetTemperature: values.targetTemperature, plannedDurationDays: values.plannedDurationDays, note: values.note}]); };
+  const saveOnly = () => {
+    const values = parameters();
+    if (!values) return;
+    const targetTemperature = values.targetTemperature ?? null;
+    if (targetTemperature === null && !allowsDurationOnlyPlan(target, values.plannedDurationDays)) {
+      setValidation('Eine geplante Phase benötigt eine Solltemperatur.');
+      return;
+    }
+    onSavePlan([...plan, {...values, state: target, targetTemperature}]);
+  };
   const start = () => { const values = parameters(); if (values) onStart(values); };
   return <AppDialog open={open} onClose={onClose} disableClose={busy} title={fermentationPhaseLabel(target)} icon={<PlayArrowIcon/>}
     actions={<><DialogCancelButton onClick={onClose} disabled={busy}/>{!planned && <Button className="brauhaus-button brauhaus-button-secondary" onClick={saveOnly} disabled={busy}>Nur einplanen</Button>}<PhaseStartButton busy={busy} pending={pending} onClick={start}>{planned ? 'Phase starten' : 'Hinzufügen und starten'}</PhaseStartButton></>}>
@@ -142,13 +174,15 @@ interface PhaseRunProps {
   brewId: string;
   run: FermentationPhaseHistory;
   current?: boolean;
+  effectiveDurationDays?: number | null;
   pendingIds: string[];
   errors: Record<string, string>;
   onTemperature: GuidanceProps['addTemperatureChange'];
   onNote: GuidanceProps['updatePhaseNote'];
 }
 
-const PhaseRun: React.FC<PhaseRunProps> = ({brewId, run, current = false, pendingIds, errors, onTemperature, onNote}) => {
+const PhaseRun: React.FC<PhaseRunProps> = ({brewId, run, current = false, effectiveDurationDays, pendingIds, errors, onTemperature, onNote}) => {
+  const now = usePhaseClock(current ? run.startedAt : undefined);
   const latestTarget = run.temperatureChanges.at(-1)?.targetTemperature ?? run.targetTemperature;
   const [temperature, setTemperature] = useState(latestTarget == null ? '' : String(latestTarget));
   const [note, setNote] = useState(run.note ?? '');
@@ -168,12 +202,12 @@ const PhaseRun: React.FC<PhaseRunProps> = ({brewId, run, current = false, pendin
     <dl className="fermentation-run-fields">
       {current ? <>
         <div><dt>Beginn</dt><dd>{timestamp(run.startedAt)}</dd></div>
-        <div><dt>Bisherige Dauer</dt><dd>{durationSecondsLabel(Math.max(0, (Date.now() - Date.parse(run.startedAt)) / 1000))}</dd></div>
+        <div><dt>Bisherige Dauer</dt><dd>{durationSecondsLabel(elapsedPhaseSeconds(run.startedAt, now))}</dd></div>
       </> : <>
         <div><dt>Zeitraum</dt><dd>{timestamp(run.startedAt)} – {timestamp(run.endedAt)}</dd></div>
         <div><dt>Tatsächliche Dauer</dt><dd>{durationSecondsLabel(run.actualDurationSeconds)}</dd></div>
       </>}
-      <div><dt>Geplante Dauer</dt><dd>{durationDaysLabel(run.plannedDurationDays)}</dd></div>
+      <div><dt>Geplante Dauer</dt><dd>{durationDaysLabel(current ? effectiveDurationDays : run.plannedDurationDays)}</dd></div>
     </dl>
     <div className="fermentation-run-section">
       <h5>Solltemperatur</h5>
@@ -243,16 +277,17 @@ const FermentationPhaseDetailsDialog: React.FC<{
     if (values) onStart(values);
   };
   const beginPlanEdit = () => {
-    setTemperature(plan ? String(plan.targetTemperature) : '');
+    setTemperature(plan?.targetTemperature == null ? '' : String(plan.targetTemperature));
     setDuration(plan?.plannedDurationDays == null ? '' : String(plan.plannedDurationDays));
     setNote(plan?.note ?? '');
     setValidation('');
     setEditingPlan(true);
   };
   const savePlan = () => {
-    const targetTemperature = Number(temperature);
+    const targetTemperature = temperature.trim() === '' ? null : Number(temperature);
     const plannedDurationDays = duration === '' ? null : Number(duration);
-    if (temperature.trim() === '' || !Number.isFinite(targetTemperature) || targetTemperature < -273.15) {
+    const durationOnly = allowsDurationOnlyPlan(state, plannedDurationDays);
+    if (targetTemperature === null ? !durationOnly : !Number.isFinite(targetTemperature) || targetTemperature < -273.15) {
       setValidation('Bitte eine gültige Solltemperatur eingeben.');
       return;
     }
@@ -271,6 +306,7 @@ const FermentationPhaseDetailsDialog: React.FC<{
     if (plan && guidance.plan.data) onSavePlan(brewId, guidance.plan.data.filter(entry => entry.state !== state));
   };
   const currentRun = active ? runs.filter(run => run.endedAt === null).at(-1) : undefined;
+  const effectiveDurationDays = effectivePhaseDurationDays(plan, recipe, currentRun);
   const pastRuns = runs.filter(run => run !== currentRun);
   const runProps = {brewId, pendingIds, errors, onTemperature, onNote};
   const canEditPlan = allowPlanEditing && (!active || !plan) && guidance.plan.status === 'loaded';
@@ -302,9 +338,14 @@ const FermentationPhaseDetailsDialog: React.FC<{
       {runForm.fields}
     </section>}
     {guidance.phases.status === 'error' && <Alert severity="warning">Die tatsächlichen Durchläufe sind nicht verfügbar.</Alert>}
-    {currentRun && <section className="fermentation-run-section">
+    {active && <section className="fermentation-run-section">
       <h4>Aktueller Durchlauf</h4>
-      <PhaseRun key={currentRun.id} run={currentRun} current {...runProps} />
+      {currentRun ? <PhaseRun key={currentRun.id} run={currentRun} current effectiveDurationDays={effectiveDurationDays} {...runProps} />
+        : <dl className="fermentation-run-fields">
+          <div><dt>Beginn</dt><dd>Unbekannt</dd></div>
+          <div><dt>Bisherige Dauer</dt><dd>Unbekannt</dd></div>
+          <div><dt>Geplante Dauer</dt><dd>{durationDaysLabel(effectiveDurationDays)}</dd></div>
+        </dl>}
     </section>}
     {pastRuns.length > 0 && <section className="fermentation-run-section">
       <h4>Frühere Durchläufe</h4>

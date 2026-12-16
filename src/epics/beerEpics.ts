@@ -175,16 +175,13 @@ export const startFermentationEpic = (action$: any, state$?: {value: RootState})
 export const sendNewFinishedBeerEpic = (action$: any) =>
     action$.pipe(
         ofType(BeerActions.ActionTypes.ADD_FINISHED_BREW),
-        exhaustMap((action: any) =>
-            from(
-                FinishedBeerRepository.sendNewFinishedBeer(
-                    action.payload.finishedBrew
-                )
-            ).pipe(
+        exhaustMap(({payload}: BeerActions.AddFinishedBrew) => {
+            const {phaseParameters, fermentationActions, ...brewFields} = payload.finishedBrew;
+            return from(FinishedBeerRepository.sendNewFinishedBeer(payload.finishedBrew)).pipe(
                 concatMap((beer) =>
                     from([
                         BeerActions.addFinishedBrewSuccess({
-                            ...action.payload.finishedBrew,
+                            ...brewFields,
                             ...beer
                         }),
                         ProductionActions.setBrewingStatus(undefined),
@@ -202,8 +199,8 @@ export const sendNewFinishedBeerEpic = (action$: any) =>
                         )
                     ])
                 )
-            )
-        )
+            );
+        })
     );
 
 const pdfErrorMessage = (error: unknown) =>

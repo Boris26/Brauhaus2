@@ -147,14 +147,15 @@ describe('FermentationRepository BeerDataStore routes', () => {
     expect(assigned.activeAssignment).toEqual({beerId: 'brew-1', assignmentType: 'manual'});
   });
   it('uses the finished-beer fermentation guidance read contracts with encoded ids', async () => {
+    const primary = {state: 'FERMENTATION', targetTemperature: null, plannedDurationDays: 14, note: null};
     mocked.get
       .mockResolvedValueOnce({data: {phases: null}})
-      .mockResolvedValueOnce({data: []})
+      .mockResolvedValueOnce({data: [primary]})
       .mockResolvedValueOnce({data: []})
       .mockResolvedValueOnce({data: []});
 
     await expect(FermentationRepository.getRecipeGuidance('brew/a')).resolves.toEqual({phases: null});
-    await FermentationRepository.getPlan('brew/a');
+    await expect(FermentationRepository.getPlan('brew/a')).resolves.toEqual([primary]);
     await FermentationRepository.getPhaseHistory('brew/a');
     await FermentationRepository.getJournal('brew/a');
 
@@ -166,8 +167,10 @@ describe('FermentationRepository BeerDataStore routes', () => {
     ]);
   });
   it('replaces the complete fermentation plan and adopts the canonical response', async () => {
-    const requested = [{state: 'DIACETYL_REST' as const, targetTemperature: 18, plannedDurationDays: null, note: null}];
-    const canonical = [{...requested[0], plannedDurationDays: 3}];
+    const primary = {state: 'FERMENTATION' as const, targetTemperature: null, plannedDurationDays: 14, note: null};
+    const rest = {state: 'DIACETYL_REST' as const, targetTemperature: 18, plannedDurationDays: null, note: null};
+    const requested = [primary, rest];
+    const canonical = [primary, {...rest, plannedDurationDays: 3}];
     mocked.put.mockResolvedValue({data: canonical});
 
     await expect(FermentationRepository.replacePlan('brew/a', requested)).resolves.toEqual(canonical);

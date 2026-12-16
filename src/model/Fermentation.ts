@@ -222,8 +222,11 @@ export interface FermentationRecipe {
 
 export interface FermentationPlanEntry extends PhaseParameters {
   state: FermentationPhaseState;
-  targetTemperature: number;
+  targetTemperature: number | null;
 }
+
+export const allowsDurationOnlyPlan = (state: FermentationPhaseState, days?: number | null): boolean =>
+  state === 'FERMENTATION' && typeof days === 'number' && days > 0;
 
 export interface FermentationTemperatureChange {
   targetTemperature: number;

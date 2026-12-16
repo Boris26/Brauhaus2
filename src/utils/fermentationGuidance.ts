@@ -28,6 +28,15 @@ export interface FermentationPhaseCardModel {
 const lastTarget = (run: FermentationPhaseHistory): number | null =>
   run.temperatureChanges.length > 0 ? run.temperatureChanges[run.temperatureChanges.length - 1].targetTemperature : run.targetTemperature;
 
+export const effectivePhaseDurationDays = (
+  plan?: FermentationPlanEntry, recipe?: FermentationRecipePhase, currentRun?: FermentationPhaseHistory,
+): number | null | undefined => currentRun?.plannedDurationDays ?? plan?.plannedDurationDays ?? recipe?.plannedDurationDays;
+
+export const elapsedPhaseSeconds = (startedAt: string, now: number): number | undefined => {
+  const start = Date.parse(startedAt);
+  return Number.isFinite(start) ? Math.max(0, (now - start) / 1000) : undefined;
+};
+
 export const deriveFermentationPhaseCards = (
   brewState: eBrewState,
   recipe: FermentationRecipe | undefined,
@@ -55,13 +64,16 @@ export const deriveFermentationPhaseCards = (
     let hasActualDuration = false;
     let actualDurationComplete = true;
     runs.forEach(run => {
-      if (typeof run.actualDurationSeconds === 'number' && Number.isFinite(run.actualDurationSeconds)) {
+      if (run.endedAt === null) {
+        const elapsed = isActive ? elapsedPhaseSeconds(run.startedAt, now) : undefined;
+        if (elapsed !== undefined) {
+          actualDurationSeconds += elapsed;
+          hasActualDuration = true;
+        }
+        actualDurationComplete = false;
+      } else if (typeof run.actualDurationSeconds === 'number' && Number.isFinite(run.actualDurationSeconds) && run.actualDurationSeconds >= 0) {
         actualDurationSeconds += run.actualDurationSeconds;
         hasActualDuration = true;
-      } else if (run.endedAt === null && Number.isFinite(Date.parse(run.startedAt))) {
-        actualDurationSeconds += Math.max(0, (now - Date.parse(run.startedAt)) / 1000);
-        hasActualDuration = true;
-        actualDurationComplete = false;
       } else {
         actualDurationComplete = false;
       }
@@ -74,7 +86,7 @@ export const deriveFermentationPhaseCards = (
       plan: planPhase,
       runs,
       targetTemperature: latestRun ? lastTarget(latestRun) : planPhase?.targetTemperature ?? recipePhase?.targetTemperature,
-      plannedDurationDays: planPhase?.plannedDurationDays ?? recipePhase?.plannedDurationDays,
+      plannedDurationDays: effectivePhaseDurationDays(planPhase, recipePhase, isActive && latestRun?.endedAt === null ? latestRun : undefined),
       actualDurationSeconds: hasActualDuration ? actualDurationSeconds : undefined,
       actualDurationComplete,
     }];
@@ -87,23 +99,20 @@ export const durationDaysLabel = (days?: number | null): string => {
 };
 
 export const durationSecondsLabel = (seconds?: number | null): string => {
-  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return 'Unbekannt';
-  const absoluteSeconds = Math.abs(seconds);
-  const unit = absoluteSeconds >= 86_400
-    ? {seconds: 86_400, singular: 'Tag', plural: 'Tage'}
-    : absoluteSeconds >= 3_600
-      ? {seconds: 3_600, singular: 'Stunde', plural: 'Stunden'}
-      : absoluteSeconds >= 60
-        ? {seconds: 60, singular: 'Minute', plural: 'Minuten'}
-        : {seconds: 1, singular: 'Sekunde', plural: 'Sekunden'};
-  const value = seconds / unit.seconds;
-  const label = value.toLocaleString('de-DE', {maximumFractionDigits: 1});
-  return `${label} ${label === '1' || label === '-1' ? unit.singular : unit.plural}`;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return 'Unbekannt';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'Minute' : 'Minuten'}`;
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const time = `${String(hours).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')} h`;
+  return days === 0 ? time : `${days} ${days === 1 ? 'Tag' : 'Tage'}, ${time}`;
 };
 
 /** Preserve the browser's UTC offset for the selected local wall-clock value. */
 export const localDateAndTimeToOffsetIso = (date: string, time: string): string | undefined => {
   if (!date || !time) return undefined;
+  const calendarDate = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== date || date.startsWith('0000-')) return undefined;
   const local = new Date(`${date}T${time}:00`);
   if (!Number.isFinite(local.getTime())) return undefined;
   const offsetMinutes = -local.getTimezoneOffset();

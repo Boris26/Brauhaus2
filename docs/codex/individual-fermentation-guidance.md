@@ -22,7 +22,11 @@ Successful writes adopt canonical backend responses. A lifecycle change refreshe
 
 One rail card is derived for each visible canonical phase in the order Hauptgärung, Diacetylrast, Cold Crash, Reifung. Visibility comes from recipe, plan, history, or active state. Repeated runs remain separate in details but appear once in the rail with count and aggregate known duration. The latest recorded target is displayed.
 
-Completed, active, planned, and demonstrably skipped states use both color and text/icon. A skip is never inferred from incomplete history or an unknown recipe basis. Running elapsed time is information derived from `startedAt` at render time and creates no timer or control decision. Completed duration comes only from `actualDurationSeconds`.
+Completed, active, planned, and demonstrably skipped states use both color and text/icon. A skip is never inferred from incomplete history or an unknown recipe basis. The phase rail and open dialog update locally at elapsed minute boundaries using the active run's `startedAt`. Completed duration comes from `actualDurationSeconds`. The two displays use the same formatter, and the clock does not affect the charts or send network requests. The current-run planned duration prefers a known run value, then the batch plan, then the captured recipe. Completed runs retain their recorded values.
+
+## Manual creation from the brew history
+
+The form starts with the local calendar date. For `FERMENTATION`, the chosen date at local midnight becomes the explicitly supplied `fermentationStartedAt`. An optional positive whole number of days sets the primary batch-plan duration. Leaving the field blank keeps the recipe defaults. For `FINISHED`, the selected actual end date is required and must be at or after the start date. Changing status retains the draft fields and the submit handler includes only the applicable values.
 
 ## Mutation boundaries
 
