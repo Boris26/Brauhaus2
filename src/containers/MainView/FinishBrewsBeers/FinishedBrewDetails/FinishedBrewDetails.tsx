@@ -19,7 +19,7 @@ import '../FermentationMeasurements/FermentationDetails.css';
 import FermentationActionSection from './FermentationActionSection';
 import FermentationSensorControl from './FermentationSensorControl';
 import {FermentationJournalSection, FermentationPhaseGuidance, FermentationTransitionDialog} from './FermentationGuidance';
-import {fermentationChartWindow, fermentationStartTime} from '../../../../utils/fermentationCharts';
+import {measurementChartWindow, fermentationStartTime} from '../../../../utils/fermentationCharts';
 
 interface Props {
   brew: FinishedBrew;
@@ -97,10 +97,10 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const [temperatureRange, setTemperatureRange] = useState(initialChartRange);
   const [smoothPressure, setSmoothPressure] = useState(true);
   const [chartRange, setChartRange] = useState(initialChartRange);
-  const [chartNow, setChartNow] = useState(Date.now);
-  const displayNow = Math.max(chartNow, Date.now());
+  // Refresh age/day/status labels independently of the memoized chart windows.
+  const [, refreshStatusTime] = useState(0);
   useEffect(() => { setChartRange(initialChartRange); setTemperatureRange(initialChartRange); setSmoothPressure(true); }, [props.brew.id, initialChartRange]);
-  useEffect(() => { const timer = window.setInterval(() => setChartNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => { const timer = window.setInterval(() => refreshStatusTime(value => value + 1), 30_000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (props.bubbleActivityLoadedRange !== initialChartRange || props.bubbleActivityRange !== initialChartRange) {
       props.loadBubbleActivity(props.brew.id, initialChartRange);
@@ -121,9 +121,8 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
   const actions = props.details?.actions ?? props.brew.fermentationActions ?? emptyDetails.actions;
   const {measurements} = loadedDetails;
   const fermentationStart = fermentationStartTime(props.brew, props.guidance);
-  const fermentationEnd = props.brew.state === eBrewState.FINISHED && props.brew.endDate ? new Date(props.brew.endDate).getTime() : undefined;
-  const temperatureWindow = useMemo(() => fermentationChartWindow(temperatureRange, displayNow, fermentationStart, fermentationEnd), [temperatureRange, displayNow, fermentationStart, fermentationEnd]);
-  const chartWindow = useMemo(() => fermentationChartWindow(chartRange, displayNow, fermentationStart, fermentationEnd), [chartRange, displayNow, fermentationStart, fermentationEnd]);
+  const temperatureWindow = useMemo(() => measurementChartWindow(temperatureRange, measurements.map(value => Date.parse(value.measuredAt)), fermentationStart), [temperatureRange, measurements, fermentationStart]);
+  const chartWindow = useMemo(() => measurementChartWindow(chartRange, props.bubbleActivity.map(value => Date.parse(value.windowEndedAt)), fermentationStart), [chartRange, props.bubbleActivity, fermentationStart]);
   const visibleBubbleActivity = useMemo(() => props.bubbleActivity.filter(value => Date.parse(value.windowEndedAt) >= chartWindow.from && Date.parse(value.windowEndedAt) <= chartWindow.to), [props.bubbleActivity, chartWindow]);
   const latestMeasurement = useMemo(() => latestByDate(measurements.filter(value => Number.isFinite(Date.parse(value.measuredAt))), value => value.measuredAt), [measurements]);
   const readings = useMemo(() => latestFermentationReadings(measurements), [measurements]);
@@ -224,7 +223,7 @@ export const FinishedBrewDetailsView: React.FC<Props> = props => {
       <section className="fermentation-card fermentation-chart-card" aria-labelledby="fermentation-history-title"><FermentationMeasurementsChart key={props.brew.id} measurements={measurements} actions={actions} timeWindow={temperatureWindow} range={temperatureRange} onRangeChange={setTemperatureRange} /></section>
       <section className="fermentation-card fermentation-chart-card" aria-labelledby="bubble-activity-title"><div className="fermentation-chart-heading"><h4 id="bubble-activity-title">Gäraktivität</h4>
         <div className="fermentation-chart-controls">
-          <span className="fermentation-chart-info" tabIndex={0} role="note" aria-label="Darstellung der Gäraktivität" title="Grau gestrichelt: Messunterbrechung bei Segmentmarker, sonst unbekannter Verlauf oder fehlender Wert. Nur visuelle Verbindung, keine interpolierten Messwerte. Geglättet: gleitendes Mittel über bis zu fünf Druckwerte und 0,1-Pa-Totband, nur für die Anzeige. Gespeicherte Messwerte bleiben unverändert.">ⓘ</span>
+          <span className="fermentation-chart-info" tabIndex={0} role="note" aria-label="Darstellung der Gäraktivität" title="Grau gestrichelt: nachgewiesene Messunterbrechung durch Segmentmarker. Zeitabstände allein sind keine Messpause. Nur visuelle Verbindung, keine interpolierten Messwerte. Geglättet: gleitendes Mittel über bis zu fünf Druckwerte und 0,1-Pa-Totband, nur für die Anzeige. Gespeicherte Messwerte bleiben unverändert.">ⓘ</span>
           <div className="fermentation-range-selector" role="group" aria-label="Druckdarstellung">{[true, false].map(value => <button key={String(value)} type="button" className={smoothPressure === value ? 'is-selected' : ''} aria-pressed={smoothPressure === value} onClick={() => setSmoothPressure(value)}>{value ? 'Geglättet' : 'Ungeglättet'}</button>)}</div>
           <div className="fermentation-range-selector" role="group" aria-label="Zeitraum der Gäraktivität">{([['6h', '6 h'], ['24h', '24 h'], ['7d', '7 Tage'], ['all', 'Alles']] as [BubbleActivityRange, string][]).map(([range, label]) => <button key={range} type="button" className={chartRange === range ? 'is-selected' : ''} aria-pressed={chartRange === range} onClick={() => { if (range !== chartRange) { setChartRange(range); props.loadBubbleActivity(props.brew.id, range); } }}>{label}</button>)}</div>
         </div></div>

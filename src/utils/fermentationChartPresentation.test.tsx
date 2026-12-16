@@ -1,9 +1,11 @@
 import React from 'react';
 import {LineChart, XAxis, YAxis} from 'recharts';
 import {render} from '@testing-library/react';
-import {isolatedDot, temperatureDomain, visualBridges, numericAxis, ClippedActiveDot} from './fermentationChartPresentation';
+import {isolatedDot, temperatureDomain, visualBridges, numericAxis, ClippedActiveDot, manualLine} from './fermentationChartPresentation';
 import TemperatureChart, {buildFermentationChartData} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart';
 import BubbleChart, {buildBubbleActivityChartData, pressurePresentation} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/BubbleActivityChart/BubbleActivityChart';
+import {FermentationMeasurement} from '../model/Fermentation';
+import {COLOR_SUCCESS, COLOR_INFO, COLOR_WARNING} from '../colors';
 import {chartRowsWithGaps, fermentationChartWindow, fermentationStartTime} from './fermentationCharts';
 
 jest.mock('recharts', () => {
@@ -36,9 +38,10 @@ it('renders marked interruptions as dashed bridges between real endpoints', () =
   expect(container.querySelector('path.recharts-line-curve[stroke-dasharray="5 4"]')).toBeInTheDocument();
 });
 
-it('labels missing values as unknown, preserves zero and shows isolated observations', () => {
+it('connects sparse series in color, preserves zero and shows isolated observations', () => {
   const rows = [{timestamp: 1, value: 0, segment: 0}, {timestamp: 2, segment: 0}, {timestamp: 3, value: 2, segment: 0}];
-  expect(visualBridges(rows, 'value')[0]).toMatchObject({value: 0, bridgeDescription: 'Unbekannter Verlauf / fehlender Messwert'});
+  expect(visualBridges(rows, 'value')).toEqual([]);
+  expect(visualBridges(rows, 'value', 'regular').slice(0, 2).map(row => row.value)).toEqual([0, 2]);
   expect(isolatedDot(rows, 'value')({index: 0, cx: 1, cy: 1, stroke: 'red'}).type).toBe('circle');
   expect(temperatureDomain([])).toEqual([0, 5]);
 });
@@ -160,4 +163,122 @@ it('maps a thirty-minute fermentation to the complete real SVG plot width on bot
     expect(numbers[0]).toBeCloseTo(left, 1);
     expect(numbers[numbers.length - 2]).toBeCloseTo(right, 1);
   });
+});
+
+it.each([
+  ['6h', 5], ['24h', 23], ['7d', 6 * 24], ['all', 30 * 24],
+] as const)('connects sparse manual observations linearly in series colors for %s', (range, hours) => {
+  for (const boundary of ['marker', 'missing', 'regular']) {
+    const start = now - hours * 3_600_000;
+    const measurements: FermentationMeasurement[] = [start, now].map((timestamp, index) => ({
+      ...readings[0], id: String(index), measuredAt: new Date(timestamp).toISOString(), source: 'MANUAL' as const,
+      beerTemperatureC: 20 - index, ambientTemperatureC: 18 - index, plato: 12 - index * 6,
+      startsNewSegment: boundary === 'marker' && index === 1,
+    }));
+    if (boundary === 'missing') measurements.splice(1, 0, {
+      ...measurements[0], id: 'empty', source: 'SENSOR', measuredAt: new Date((start + now) / 2).toISOString(),
+      beerTemperatureC: undefined, ambientTemperatureC: undefined, plato: undefined,
+    });
+    const snapshot = JSON.stringify(measurements);
+    const {container, unmount} = render(<TemperatureChart measurements={measurements} range={range} timeWindow={fermentationChartWindow(range, now, start)}/>);
+    const paths = Array.from(container.querySelectorAll('path.recharts-line-curve[d]')).filter(path => path.getAttribute('d')!.includes('L'));
+    expect(paths).toHaveLength(3);
+    expect(container.querySelector('path.recharts-line-curve[stroke-dasharray]')).toBeNull();
+    expect(Array.from(paths).map(path => path.getAttribute('stroke'))).toEqual([COLOR_SUCCESS, COLOR_INFO, COLOR_WARNING]);
+    paths.forEach(path => {
+      expect(path).not.toHaveAttribute('stroke-dasharray');
+      expect(path.getAttribute('d')).toMatch(/^M[-\d.,]+L[-\d.,]+$/);
+    });
+    expect(container.querySelectorAll('.recharts-line-dots circle[r="3"]')).toHaveLength(6);
+    expect(JSON.stringify(measurements)).toBe(snapshot);
+    unmount();
+  }
+});
+
+it('keeps connected manual points visible without markers or a time-gap threshold', () => {
+  const measurements = readings.map(row => ({...row, source: 'MANUAL' as const}));
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelectorAll('path.recharts-line-curve[d]')).toHaveLength(1);
+  expect(container.querySelectorAll('.recharts-line-dots circle[r="3"]')).toHaveLength(3);
+});
+
+it('classifies consecutive endpoints per series across unrelated observations and segment markers', () => {
+  const measurements: any[] = [
+    {...readings[0], source: 'MANUAL', plato: 12},
+    {...readings[1], startsNewSegment: true},
+    {...readings[2], source: 'MANUAL', plato: 0},
+    {...readings[2], source: 'SENSOR', beerTemperatureC: 19, startsNewSegment: true},
+  ];
+  const points = buildFermentationChartData(measurements);
+  expect(points[2].sources).toEqual({beerTemperature: 'SENSOR', plato: 'MANUAL'});
+  const rows = chartRowsWithGaps(points);
+  expect(visualBridges(rows, 'plato')).toEqual([]);
+  expect(visualBridges(rows, 'plato', 'manual').slice(0, 2).map(row => row.plato)).toEqual([12, 0]);
+  expect(visualBridges(rows, 'beerTemperature', 'manual')).toEqual([]);
+  expect(visualBridges(rows, 'beerTemperature').filter(row => row.bridgeDescription)).toHaveLength(4);
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelectorAll('path.recharts-line-curve[stroke-dasharray="5 4"]')).toHaveLength(1);
+  expect(Array.from(container.querySelectorAll('path.recharts-line-curve[d]:not([stroke-dasharray])')).filter(path => path.getAttribute('d')!.includes('L'))).toHaveLength(1);
+});
+
+it.each([
+  ['MANUAL', 'SENSOR'], ['SENSOR', 'MANUAL'], ['SENSOR', 'SENSOR'], [undefined, undefined],
+])('preserves interruption rendering for %s → %s', (from, to) => {
+  const rows = [
+    {timestamp: 1, value: 1, segment: 0, sources: {value: from}},
+    {timestamp: 2, value: 2, segment: 1, sources: {value: to}, startsNewSegment: true},
+  ] as any;
+  expect(visualBridges(rows, 'value', 'manual')).toEqual([]);
+  expect(visualBridges(rows, 'value')).toHaveLength(3);
+});
+
+it('keeps manual connections out of tooltips and adds no numeric values between observations', () => {
+  const points = buildFermentationChartData([
+    {...readings[0], source: 'MANUAL', plato: 12},
+    {...readings[1], beerTemperatureC: 19},
+    {...readings[2], source: 'MANUAL', plato: 6, startsNewSegment: true},
+  ]);
+  const rows = chartRowsWithGaps(points);
+  const line = manualLine(rows, 'plato', 'plato', 'orange')!;
+  expect(line.props).toMatchObject({tooltipType: 'none', legendType: 'none', activeDot: false, dot: false, type: 'linear', connectNulls: false});
+  expect(line.props.data.filter((row: any) => typeof row.plato === 'number').map((row: any) => [row.timestamp, row.plato])).toEqual([[points[0].timestamp, 12], [points[2].timestamp, 6]]);
+  expect(rows.find(row => row.timestamp === points[1].timestamp)).not.toHaveProperty('plato');
+  rows.filter(row => row.chartGap).forEach(row => {
+    expect(row).not.toHaveProperty('plato');
+    expect(row).not.toHaveProperty('beerTemperature');
+  });
+});
+
+it('decides each segment independently within a series that switches sources', () => {
+  const rows = (['MANUAL', 'MANUAL', 'SENSOR', 'MANUAL', 'MANUAL'] as const).map((source, index) => ({
+    timestamp: index, value: index, segment: index, startsNewSegment: index > 0, sources: {value: source},
+  }));
+  const endpoints = (kind: 'gap' | 'manual') => visualBridges(rows, 'value', kind)
+    .filter(row => typeof row.value === 'number').map(row => row.timestamp);
+  expect(endpoints('manual')).toEqual([0, 1, 3, 4]);
+  expect(endpoints('gap')).toEqual([1, 2, 2, 3]);
+});
+
+it('connects irregular sensor temperatures across manual Plato rows without gray interruptions', () => {
+  const measurements: FermentationMeasurement[] = [
+    {...readings[0], ambientTemperatureC: 18},
+    {...readings[1], beerTemperatureC: undefined, source: 'MANUAL', plato: 12, startsNewSegment: true},
+    {...readings[2], ambientTemperatureC: 18},
+  ];
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelector('path.recharts-line-curve[stroke-dasharray]')).toBeNull();
+  for (const color of [COLOR_SUCCESS, COLOR_INFO]) {
+    expect(Array.from(container.querySelectorAll(`path.recharts-line-curve[stroke="${color}"][d]`)).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
+  }
+});
+
+it.each(['pause', 'failure'])('keeps a confirmed sensor %s separate from manual Plato observations', () => {
+  const measurements: FermentationMeasurement[] = [
+    {...readings[0], source: 'MANUAL', plato: 12},
+    {...readings[1], startsNewSegment: true},
+    {...readings[2], source: 'MANUAL', plato: 6},
+  ];
+  const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
+  expect(container.querySelectorAll('path.recharts-line-curve[stroke-dasharray="5 4"]')).toHaveLength(1);
+  expect(Array.from(container.querySelectorAll(`path.recharts-line-curve[stroke="${COLOR_WARNING}"][d]`)).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
 });

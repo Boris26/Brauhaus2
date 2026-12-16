@@ -29,7 +29,7 @@ The earlier F01–F15 rollout required additive database migrations. The communi
 
 Both diagrams have independent header ranges, each defaulting to 6 h. Only activity-range changes request activity history; temperature-range changes filter the canonical cached measurement history. Both use the same 30-second display clock and canonical FinishedBrew.fermentationStartedAt, with identical domain/ticks for identical ranges. The range is a maximum duration: start=max(fermentationStartedAt, end−range); “Alles” starts at fermentationStartedAt. End is browser now or a valid endDate for FINISHED. When the optional batch epoch is missing/invalid, the original main-fermentation run from the already loaded complete phase history supplies the start, provided it is the earliest run and belongs to this brew. A current/repeated phase alone, another brew, loading/error histories, startDate and measurement timestamps never supply the epoch. If no start is established, a visible note explains the bounded selected-range fallback (7 days for “Alles”). Invalid/future/reversed completion dates fall back to now. Rounded ticks adapt to duration, include seconds for short histories and distinguish DST duplicate local times. No history polling was added.
 
-Temperature continuity uses explicit segment markers only: historical firmware sent change-driven values, so elapsed time alone cannot prove a pause. Activity keeps active-window gap detection and isolation on both sides of later marked aggregates. The first valid aggregate starts a regular series even when marked (initial calibration); it does not isolate its unmarked successor. No calibration intervals are inferred from timestamps. Solid colored lines show consecutive values in a segment; gray dashed rendering-only bridges join existing endpoints across segment boundaries or missing values. Bridges are excluded from measurement tooltips/legends and have descriptions distinguishing marked interruptions from unknown/missing history. No synthetic numeric measurements are inserted. Isolated observations remain visible, regular dots appear on hover. Temperature has a minimum 2 °C span plus padding; Plato stays independent.
+Temperature continuity uses explicit segment markers only: historical firmware sent change-driven values, so elapsed time alone cannot prove a pause. Activity keeps active-window gap detection and isolation on both sides of later marked aggregates. The first valid aggregate starts a regular series even when marked (initial calibration); it does not isolate its unmarked successor. No calibration intervals are inferred from timestamps. Solid colored lines show consecutive values in a segment; gray dashed rendering-only bridges join existing endpoints across segment boundaries or missing values. Bridges are excluded from measurement tooltips/legends and have descriptions distinguishing marked interruptions from unknown/missing history. No synthetic numeric measurements are inserted. Manual-to-manual endpoints are connected linearly in the series color across separators/missing rows as well; the decision uses per-series `MANUAL | SENSOR` provenance preserved when timestamps are merged. Manual dots remain visible, including in otherwise continuous segments. Sensor gaps and mixed-source transitions retain their previous bridge logic. Isolated observations remain visible, regular sensor dots appear on hover. Temperature has a minimum 2 °C span plus padding; Plato stays independent.
 
 Pressure offers “Geglättet” (default) and “Ungeglättet”. The former restores the previous trailing five-value mean and inclusive ±0.1 Pa deadband solely on display copies, resetting at segment boundaries and absent pressure. Canonical stored/Redux pressure stays unchanged, including zero/negative/null. Firmware parameters and contracts are unchanged. Exact action lines remain at completedAt; three horizontal label groups bound density, with full names/amounts/times in SVG title tooltips. Explanation text lives in header info tooltips.
 
@@ -100,4 +100,52 @@ Measured CSS layout: at 1440×1080 both cards were 366.14/366.16px high, dynamic
 
 The nine initial database REST reads remained nine across resizing, dynamic action insertion/removal, independent temperature selection and lifecycle fixture updates. Test fixtures/actions were confined to the browser's local Redux store. No application-code change was needed during this browser verification. Existing TypeScript, 329 regression tests and production-build results remain valid.
 
-The phase and action rails share `ProcessArrowBar`. A width change can alter the number of grid rows and the height of the observed element. The observer now applies width changes in the next animation frame. A stable scrollbar gutter on the measurement route keeps the rails' available width steady when content starts or stops overflowing.
+## Manual measurement line segments
+
+The measurement chart preserves provenance per numeric series (beer temperature, ambient temperature, Plato), rather than assigning one source to a timestamp containing multiple records. Between consecutive finite endpoints, two explicitly manual values always connect with a straight colored line, independent of elapsed time or intervening rows from other series. Existing timestamp collision/value precedence is preserved; provenance follows the selected numeric value. Unknown provenance retains the existing logic. Manual points stay visible. Sensor interruption markers and missing values still produce gray dashed bridges; mixed manual/sensor transitions keep their previous behavior.
+
+Connections reuse only measured endpoints and are excluded from tooltips and legends. Separator rows contain no numeric readings. No measurements, REST/WS DTOs, persistence, units, IDs, polling, or backend/control contracts change. Regression coverage uses real SVG paths for 6 h, 24 h, 7 days and All, with marker, missing-value and regular segments, plus mixed sources and timestamp collisions.
+
+## Measurement-anchored chart windows (2026-12-14 correction)
+
+Verified remote HEAD is `master`, fetched with `git fetch --prune`, at
+`dfe1d50c30a1643fa0df63c1b9d156aadf4e3ae3`; the working tree was clean and is the
+current repository checkout (no older worktree was used).
+
+This supersedes the shared display-clock domains described above. Each chart now
+ends at the greatest valid timestamp in its own loaded measurement stream. Its
+selected lookback starts at `max(fermentationStart, latestTimestamp - rangeMs)`;
+“All” starts at the canonical epoch (including the existing original-phase
+fallback). Completion time no longer extends a curve beyond the last observation.
+Empty streams use a deterministic start/empty fallback, never the moving clock.
+The existing 30-second refresh now serves only age/day/status displays. Memoized
+window references and chart props remain stable on those ticks and unrelated
+status changes. Temperature filtering is memoized as well.
+
+Missing values in a combined temperature/Plato row were wrongly treated as
+interruptions in another series. Such consecutive real endpoints now receive
+solid colored connections. Manual Plato ignores temperature segment markers and
+has no assumed cadence. A manual Plato-only marker cannot split temperature.
+The activity chart no longer infers a pause from elapsed time versus windowSeconds.
+Explicit sensor markers still split temperature; a resumed activity aggregate
+remains isolated on both sides, and the initial calibration marker remains in the
+first regular segment. Gray bridges require a segment boundary. No numeric
+intermediate readings are created. Missing pressure remains missing.
+
+Compatibility: UI presentation only. REST paths, query/cursor/recovery logic,
+request counts, WS DTOs, IDs, units, enums and stored data are unchanged. Existing
+REST range loading is retained; domains describe observations already loaded into
+the respective stream. No backend, firmware, PI, smoothing algorithm, dynamic Y
+axis or flex-layout changes. Deployed marker availability/physical fault labeling
+remains **Needs verification**; no pause/failure distinction is invented from the
+single existing startsNewSegment flag.
+
+Validation: 25 relevant Jest suites / 336 tests pass, covering the five-minute
+render-count regression with advancing age labels and no added load dispatches,
+new/corrected temperature and manual Plato, independent activity/range updates,
+pressure mode selection, constant/sparse histories, explicit interruption markers,
+initial calibration, actual SVG connections/clips, ResizeObserver resizing, and
+existing incremental/reconnect recovery. The final unknown-start/empty-stream
+axis case was additionally checked in the window and dashboard suites (21 tests).
+`tsc --noEmit` and production build pass; existing CRA/Babel dependency warnings
+and test-environment React/zero-size warnings remain outside this correction.

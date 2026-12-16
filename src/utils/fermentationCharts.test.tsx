@@ -8,9 +8,9 @@ jest.mock('recharts', () => {
   const React = require('react');
   const Container = ({children}: any) => <div>{children}</div>;
   return {ResponsiveContainer: Container, LineChart: ({children, margin, data}: any) => <div data-testid="plot" data-margin={JSON.stringify(margin)} data-rows={JSON.stringify(data)}>{children}</div>,
-    XAxis: ({domain, ticks, interval}: any) => <div data-testid="x-axis" data-domain={JSON.stringify(domain)} data-ticks={JSON.stringify(ticks)} data-interval={interval}/>,
+    XAxis: ({domain, ticks, interval, hide}: any) => hide ? null : <div data-testid="x-axis" data-domain={JSON.stringify(domain)} data-ticks={JSON.stringify(ticks)} data-interval={interval}/>,
     YAxis: ({width, orientation}: any) => <div data-testid="y-axis" data-width={width} data-orientation={orientation ?? 'left'}/>,
-    Line: ({dataKey, connectNulls}: any) => <div data-testid="line" data-key={dataKey} data-connect={String(connectNulls)}/>,
+    Line: ({dataKey, connectNulls, data, xAxisId}: any) => <div data-testid="line" data-key={dataKey} data-connect={String(connectNulls)} data-x-axis={String(xAxisId)} data-rows={JSON.stringify(data)}/>,
     CartesianGrid: () => null, Legend: () => null, Tooltip: () => null, ReferenceLine: () => null};
 });
 
@@ -27,7 +27,7 @@ it('gives both diagrams identical domains, ticks and plot margins even when one 
   const plots = screen.getAllByTestId('plot');
   expect(plots[0].getAttribute('data-margin')).toBe(plots[1].getAttribute('data-margin'));
   screen.getAllByTestId('y-axis').forEach(axis => expect(axis).toHaveAttribute('data-width', '72'));
-  expect(JSON.parse(plots[0].getAttribute('data-rows')!)).toEqual([{timestamp: window.from, chartGap: true}, {timestamp: window.to, chartGap: true}]);
+  expect(JSON.parse(plots[0].getAttribute('data-rows')!)).toEqual([]);
 });
 
 it('isolates a marked paused activity aggregate without changing count, pressure or active duration', () => {
@@ -63,7 +63,8 @@ it('uses a bounded number of series and linear rendering rows for thousands of s
   const window = fermentationChartWindow('all', now + 60_000_000, Date.parse(values[0].windowEndedAt));
   render(<BubbleChart activity={values} timeWindow={window}/>);
   expect(screen.getAllByTestId('line')).toHaveLength(4);
-  expect(JSON.parse(screen.getByTestId('plot').getAttribute('data-rows')!)).toHaveLength(1999);
+  expect(JSON.parse(screen.getByTestId('plot').getAttribute('data-rows')!)).toHaveLength(1000);
+  expect(screen.getAllByTestId('line').some(line => JSON.parse(line.getAttribute('data-rows')!).length === 1999)).toBe(true);
 });
 
 it('uses the canonical fermentation start for all', () => {
@@ -144,4 +145,15 @@ it('does not silently accept future epochs or future initial runs', () => {
   const brew: any = {id: 'brew', fermentationStartedAt: new Date(now + 3_600_000).toISOString()};
   expect(fermentationStartTime(brew, undefined, now)).toBeUndefined();
   expect(fermentationStartTime(brew, {phases: {status: 'loaded', data: [{finishedBeerId: 'brew', state: 'FERMENTATION', startedAt: brew.fermentationStartedAt}]}} as any, now)).toBeUndefined();
+});
+
+it('anchors each independent range at its own latest measurement, including stale history', () => {
+  const {measurementChartWindow} = require('./fermentationCharts');
+  const start = now - 20 * 86_400_000;
+  const temperatureEnd = now - 3 * 86_400_000;
+  const activityEnd = now - 2 * 86_400_000;
+  expect(measurementChartWindow('6h', [NaN, start, temperatureEnd], start)).toMatchObject({from: temperatureEnd - 6 * 3_600_000, to: temperatureEnd});
+  expect(measurementChartWindow('all', [start, activityEnd], start)).toMatchObject({from: start, to: activityEnd});
+  expect(measurementChartWindow('6h', [], start)).toMatchObject({from: start, to: start});
+  expect(measurementChartWindow('6h', [])).toEqual({from: 0, to: 0, ticks: []});
 });

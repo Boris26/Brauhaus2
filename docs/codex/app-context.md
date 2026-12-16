@@ -142,3 +142,10 @@ The temperature card enables the SVG target bands and uses the shared
 at target − 1 °C, green spans target ± 1 °C, and red begins at target + 1 °C.
 Stale status suppresses the card's target and bands. The water arc represents
 measured liters, so a zero-liter measurement draws no filled arc.
+
+Fermentation charts now anchor their independent windows at each loaded stream's
+latest measurement, with the canonical fermentation start as the lower bound.
+The status timer updates age/day labels without invalidating the memoized plots.
+Time gaps and absent values in another series do not imply an interruption;
+manual Plato is independent of sensor temperature markers. Details and regression
+coverage are in [fermentation data loading](fermentation-data-loading.md).
