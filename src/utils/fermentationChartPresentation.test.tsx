@@ -1,6 +1,6 @@
 import React from 'react';
 import {LineChart, XAxis, YAxis} from 'recharts';
-import {render} from '@testing-library/react';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {isolatedDot, temperatureDomain, visualBridges, numericAxis, ClippedActiveDot, manualLine} from './fermentationChartPresentation';
 import TemperatureChart, {buildFermentationChartData} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart';
 import BubbleChart, {buildBubbleActivityChartData, pressurePresentation} from '../containers/MainView/FinishBrewsBeers/FermentationMeasurements/BubbleActivityChart/BubbleActivityChart';
@@ -281,4 +281,33 @@ it.each(['pause', 'failure'])('keeps a confirmed sensor %s separate from manual 
   const {container} = render(<TemperatureChart measurements={measurements} timeWindow={fermentationChartWindow('6h', now)}/>);
   expect(container.querySelectorAll('path.recharts-line-curve[stroke-dasharray="5 4"]')).toHaveLength(1);
   expect(Array.from(container.querySelectorAll(`path.recharts-line-curve[stroke="${COLOR_WARNING}"][d]`)).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
+});
+
+
+it('renders one labelled original wort marker in Alles and solid Plato between separated manual points', () => {
+  const originalWort = {timestamp: now - 50 * 3_600_000, plato: 13};
+  const measurements: FermentationMeasurement[] = [
+    {...readings[0], measuredAt: new Date(originalWort.timestamp).toISOString(), source: 'MANUAL', plato: 12.9},
+    {...readings[0], id: '3', measuredAt: new Date(now - 3_600_000).toISOString(), source: 'MANUAL', plato: 5},
+    {...readings[0], id: '4', measuredAt: new Date(now - 60_000).toISOString(), startsNewSegment: true},
+    {...readings[0], id: '5', measuredAt: new Date(now).toISOString(), source: 'MANUAL', plato: 2},
+  ];
+  const original = JSON.stringify(measurements);
+  const {container} = render(<TemperatureChart measurements={measurements} originalWort={originalWort}/>);
+  expect(screen.queryByText('Stammwürze')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: 'Alles'}));
+  expect(screen.getByText('Stammwürze')).toBeVisible();
+  expect(container.querySelectorAll('.recharts-reference-dot')).toHaveLength(1);
+  const points = buildFermentationChartData(measurements, originalWort);
+  expect(points.filter(point => point.timestamp === originalWort.timestamp)).toEqual([expect.objectContaining({plato: 13, beerTemperature: 20, originalWort: true})]);
+  const platoPaths = container.querySelectorAll(`path.recharts-line-curve[stroke="${COLOR_WARNING}"][d]`);
+  expect(Array.from(platoPaths).some(path => path.getAttribute('d')?.includes('L'))).toBe(true);
+  platoPaths.forEach(path => expect(path).not.toHaveAttribute('stroke-dasharray'));
+  expect(JSON.stringify(measurements)).toBe(original);
+});
+
+it('plots an original wort anchor without requiring a measurement history', () => {
+  render(<TemperatureChart measurements={[]} originalWort={{timestamp: now, plato: 13}} initialRange="all"/>);
+  expect(screen.getByText('Stammwürze')).toBeVisible();
+  expect(screen.queryByText(/Keine Diagrammdaten/)).not.toBeInTheDocument();
 });

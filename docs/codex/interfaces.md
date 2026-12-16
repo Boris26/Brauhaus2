@@ -275,3 +275,7 @@ input. No localStorage. See `../SYSTEM_SERVICES.md`.
 fehlen. Der Gateway invalidiert diese Liste per `FERMENTATION_DATA_CHANGED` mit
 `beerId` und `change: "RECIPE_ACTIONS"`, wenn sich die Warnmenge ändert.
 REST bleibt maßgeblich. Siehe [Vorwarnzustand](fermentation-data-loading.md#vorwarnzustand-von-gärungsaktionen).
+
+### Finished-brew alcohol estimate
+
+Existing `PUT finishedbeer` and `GET finishedbeers` carry the measured `originalwort` and the selected `residual_extract` in °P. Brauhaus2 optionally stores `fermentationResult` inside the existing opaque `brewValues` string when closing a brew with a usable JSON archive and valid inputs. It contains numeric `originalWort`, `residualExtract`, and `alcoholByVolume`, plus `measurementId` and `measuredAt`. BeerDataStore persists those values via its existing fields. The recipe's `alcohol` remains independent.

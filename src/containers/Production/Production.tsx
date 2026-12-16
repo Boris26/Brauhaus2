@@ -985,7 +985,7 @@ export class Production extends React.Component<ProductionProps, ProductionState
                 name: selectedBeer.name || 'Unknown Beer',
                 liters: selectedBeer.plannedVolume ?? 0,
                 originalwort:  0,
-                residual_extract:  0, // Default value added
+                residual_extract: null,
                 note: '', // Default value added
                 startDate: createdAt.slice(0, 10),
                 fermentationStartedAt: null,

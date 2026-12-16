@@ -17,7 +17,7 @@ import {createFinishedBrewId} from '../../../../utils/finishedBrewCreateId';
 import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalDialog';
 import ManualMeasurementDialog from '../../../../components/ManualMeasurementDialog/ManualMeasurementDialog';
 import {PageLayout} from '../../../../components/PageLayout/PageLayout';
-
+import {estimateAlcoholByVolume, finishedBrewAlcohol} from '../../../../utils/fermentationPlato';
 
 interface FinishedBrewsTableProps {
     brews: FinishedBrew[];
@@ -46,10 +46,11 @@ interface FinishedBrewsTableState {
     measurementBeerId?: string;
 }
 
-const calcAlcohol = (w1: number | null | undefined, w2: number | null | undefined) => {
-    if (isNil(w2)) return '-';
-    if (isNil(w1) || isNaN(w1) || isNaN(w2)) return '-';
-    return (((w1 - w2) * 0.5).toFixed(2) + ' %');
+const renderAlcohol = (brew: FinishedBrew) => {
+    const alcohol = brew.state === eBrewState.FINISHED
+        ? finishedBrewAlcohol(brew)?.alcoholByVolume
+        : estimateAlcoholByVolume(brew.originalwort, brew.residual_extract === 0 ? null : brew.residual_extract);
+    return alcohol === undefined ? '–' : `≈ ${alcohol.toLocaleString('de-DE', {maximumFractionDigits: 2})} % vol`;
 };
 
 const formatDate = (value?: Date | string) => {
@@ -249,7 +250,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                 <TableCell className="table-cell brew-period">{formatDate(brew.startDate)} <span aria-hidden="true">–</span> {formatDate(brew.endDate)}</TableCell>
                 <TableCell className="table-cell">{formatValue(brew.liters, 'l')}</TableCell>
                 <TableCell className="table-cell">{formatValue(brew.originalwort, '°P')}</TableCell>
-                <TableCell className="table-cell alcohol">{calcAlcohol(brew.originalwort, brew.residual_extract)}</TableCell>
+                <TableCell className="table-cell alcohol">{renderAlcohol(brew)}</TableCell>
                 <TableCell className="table-cell">
                     <span className={`brew-status-badge${isActive ? ' is-active' : ''}`}>{brewStateLabel(brew.state)}</span>
                 </TableCell>

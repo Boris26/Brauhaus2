@@ -9,7 +9,7 @@ import {BrewingData} from "../model/BrewingData";
 import {BrewingStatus} from "../model/BrewingStatus";
 import {ConfirmStates} from "../enums/eConfirmStates";
 import {WaterStatus} from "../components/Controlls/WaterControll/WaterControl";
-import {FinishedBrew, FinishedBrewCreatePayload} from "../model/FinishedBrew";
+import {FinishedBrew, FinishedBrewCreatePayload, FinishedBrewUpdate} from "../model/FinishedBrew";
 import {BackendAvailable} from "../reducers/productionReducer";
 import {scalingValues} from "../utils/BeerScaler/ScalingBeerRecipe";
 import {RecipeImportRequest, RecipeImportResult} from '../model/RecipeImport';
@@ -121,7 +121,7 @@ export namespace BeerActions {
     export interface UpdateActiveBeer {
         readonly type: ActionTypes.UPDATE_ACTIVE_BEER
         payload: {
-            beer: FinishedBrew;
+            beer: FinishedBrewUpdate;
             phaseParameters?: PhaseParameters;
         }
     }
@@ -409,7 +409,7 @@ export namespace BeerActions {
         };
     }
 
-    export function updateActiveBeer(aFinishedBrew: FinishedBrew, phaseParameters?: PhaseParameters): UpdateActiveBeer {
+    export function updateActiveBeer(aFinishedBrew: FinishedBrewUpdate, phaseParameters?: PhaseParameters): UpdateActiveBeer {
         return {
             type: BeerActions.ActionTypes.UPDATE_ACTIVE_BEER,
             payload: {beer: aFinishedBrew, phaseParameters}
