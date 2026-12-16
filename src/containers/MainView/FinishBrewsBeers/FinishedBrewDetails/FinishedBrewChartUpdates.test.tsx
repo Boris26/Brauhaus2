@@ -23,7 +23,10 @@ it('keeps charts stable through minutes, heartbeats and unrelated status updates
   const props: any = {
     brew: {id: 'brew', name: 'Test', state: eBrewState.FERMENTATION, fermentationStartedAt: '2026-12-01T10:00:00Z'},
     details: {measurements: [{id: '1', source: 'SENSOR', measuredAt: '2026-12-14T10:00:00Z', beerTemperatureC: 20}], actions: [], devices: []},
-    guidance: {recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: []}, journal: {status: 'loaded', data: []}},
+    guidance: {recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: [{
+      id: 1, finishedBeerId: 'brew', state: 'FERMENTATION', startedAt: '2026-12-14T11:45:12Z', endedAt: null,
+      actualDurationSeconds: null, plannedDurationDays: 14, targetTemperature: null, note: null, temperatureChanges: [],
+    }]}, journal: {status: 'loaded', data: []}},
     bubbleActivity: [{deviceId: 'sensor', sequence: 1, bubbleCount: 0, windowSeconds: 60, windowEndedAt: '2026-12-14T09:00:00Z'}],
     bubbleActivityRange: '6h', bubbleActivityLoadedRange: '6h', sensorControl: null,
     completing: [], skipping: [], load, loadGuidance, loadBubbleActivity,
@@ -34,7 +37,16 @@ it('keeps charts stable through minutes, heartbeats and unrelated status updates
   expect(original.to).toBe(Date.parse('2026-12-14T10:00:00Z'));
   expect(originalActivity.to).toBe(Date.parse('2026-12-14T09:00:00Z'));
   expect(screen.getByText('vor 2 Stunden')).toBeInTheDocument();
-  act(() => jest.advanceTimersByTime(5 * 60_000));
+  const phaseButton = screen.getByRole('button', {name: /Hauptgärung.*Ist 42 Minuten/});
+  fireEvent.click(phaseButton);
+  const dialog = within(screen.getByRole('dialog', {name: 'Hauptgärung'}));
+  expect(dialog.getByText('Bisherige Dauer').nextElementSibling).toHaveTextContent('42 Minuten');
+  act(() => jest.advanceTimersByTime(12_000));
+  expect(phaseButton).toHaveTextContent('Ist 43 Minuten');
+  expect(dialog.getByText('Bisherige Dauer').nextElementSibling).toHaveTextContent('43 Minuten');
+  expect(temperature).toHaveBeenCalledTimes(1); expect(activity).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog.getByRole('button', {name: 'Schließen'}));
+  act(() => jest.advanceTimersByTime(5 * 60_000 - 12_000));
   rerender(<FinishedBrewDetailsView {...props} recovery={{loading: true}}/>);
   expect(temperature).toHaveBeenCalledTimes(1); expect(activity).toHaveBeenCalledTimes(1);
   expect(windowOf('temperature')).toEqual(original); expect(windowOf('activity')).toEqual(originalActivity);

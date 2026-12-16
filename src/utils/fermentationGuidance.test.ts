@@ -61,13 +61,18 @@ describe('phase duration formatting', () => {
   });
 
   it.each([
-    [86_400, '1 Tag'],
-    [86_401, '1 Tag'],
-    [172_800, '2 Tage'],
-    [3_600, '1 Stunde'],
-    [5_400, '1,5 Stunden'],
+    [42.9 * 60, '42 Minuten'],
+    [3_599, '59 Minuten'],
+    [3_600, '01:00 h'],
+    [4_500, '01:15 h'],
+    [86_400, '1 Tag, 00:00 h'],
+    [90_000, '1 Tag, 01:00 h'],
+    [180_000, '2 Tage, 02:00 h'],
     [60, '1 Minute'],
-    [30, '30 Sekunden'],
+    [30, '0 Minuten'],
+    [NaN, 'Unbekannt'],
+    [-1, 'Unbekannt'],
+    [null, 'Unbekannt'],
   ])('formats %s seconds as %s', (seconds, expected) => {
     expect(durationSecondsLabel(seconds)).toBe(expected);
   });

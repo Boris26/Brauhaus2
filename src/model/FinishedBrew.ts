@@ -1,5 +1,5 @@
 import { eBrewState } from '../enums/eBrewState';
-import type {FermentationAction} from './Fermentation';
+import type {FermentationAction, PhaseParameters} from './Fermentation';
 import type {TimeUnit, TriggerType, TriggerUnit} from './FermentationRecipeAction';
 
 export interface FinishedBeerFermentationActionCreate {
@@ -45,4 +45,6 @@ export type FinishedBrewUpdate = FinishedBrew | Pick<FinishedBrew, 'id' | 'origi
 export type FinishedBrewCreatePayload = Omit<FinishedBrew, 'id' | 'fermentationActions'> & {
     id?: string;
     fermentationActions?: FinishedBeerFermentationActionCreate[];
+    /** Optional override of the primary phase plan on manual creation. */
+    phaseParameters?: {plannedDurationDays: NonNullable<PhaseParameters['plannedDurationDays']>};
 };

@@ -1,6 +1,6 @@
 import {BaseRepository} from './BaseRepository';
 import {FermentationMeasurementCursor} from '../model/Fermentation';
-import {BubbleActivity, BubbleActivityDTO, CreateFermentationMeasurement, FermentationAction, FermentationActionDTO, FermentationDetails, FermentationDevice, FermentationDeviceDTO, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementDTO, FermentationPhaseHistory, FermentationPlanEntry, FermentationRecipe, FermentationTemperatureChange, PhaseParameters, TemperatureRequestResultDTO, mapBubbleActivity, mapFermentationAction, mapFermentationDevice, mapFermentationMeasurement} from '../model/Fermentation';
+import {allowsDurationOnlyPlan, BubbleActivity, BubbleActivityDTO, CreateFermentationMeasurement, FermentationAction, FermentationActionDTO, FermentationDetails, FermentationDevice, FermentationDeviceDTO, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementDTO, FermentationPhaseHistory, FermentationPlanEntry, FermentationRecipe, FermentationTemperatureChange, PhaseParameters, TemperatureRequestResultDTO, mapBubbleActivity, mapFermentationAction, mapFermentationDevice, mapFermentationMeasurement} from '../model/Fermentation';
 
 const fermentationStates = new Set(['FERMENTATION', 'DIACETYL_REST', 'COLD_CRASH', 'MATURATION']);
 const finiteAtLeastOrNull = (value: unknown, minimum: number) => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= minimum);
@@ -9,8 +9,9 @@ const optionalStringOrNull = (value: unknown) => value === undefined || value ==
 const instantOrNull = (value: unknown) => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 const guidanceObject = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const validPlanEntry = (entry: unknown): entry is FermentationPlanEntry => guidanceObject(entry)
-  && fermentationStates.has(entry.state) && typeof entry.targetTemperature === 'number' && Number.isFinite(entry.targetTemperature) && entry.targetTemperature >= -273.15
-  && optionalFiniteAtLeastOrNull(entry.plannedDurationDays, 0) && optionalStringOrNull(entry.note);
+  && fermentationStates.has(entry.state) && finiteAtLeastOrNull(entry.targetTemperature, -273.15)
+  && optionalFiniteAtLeastOrNull(entry.plannedDurationDays, 0) && optionalStringOrNull(entry.note)
+  && (entry.targetTemperature !== null || allowsDurationOnlyPlan(entry.state, entry.plannedDurationDays));
 const validatePlan = (value: unknown): FermentationPlanEntry[] => {
   if (!Array.isArray(value) || !value.every(validPlanEntry) || new Set(value.map(entry => entry.state)).size !== value.length) throw new Error('Ungültige Antwort für die individuelle Gärplanung.');
   return value;

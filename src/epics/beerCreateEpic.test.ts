@@ -69,4 +69,19 @@ describe('sendNewFinishedBeerEpic', () => {
         expect(emitted).toContainEqual(BeerActions.addFinishedBrewSuccess(createdBrew('brew-1')));
         subscription.unsubscribe();
     });
+
+    it('sends the phase plan override on create and adopts a canonical brew without it', async () => {
+        const manual = {...payload, phaseParameters: {plannedDurationDays: 14}};
+        const canonical = createdBrew('manual');
+        repository.sendNewFinishedBeer.mockResolvedValue(canonical);
+        const action$ = new Subject<BeerActions.AddFinishedBrew>();
+        const emitted = jest.fn();
+        const subscription = sendNewFinishedBeerEpic(action$).subscribe(emitted);
+
+        action$.next(BeerActions.addFinishedBrew(manual));
+        await flush();
+        expect(repository.sendNewFinishedBeer).toHaveBeenCalledWith(manual);
+        expect(emitted).toHaveBeenCalledWith(BeerActions.addFinishedBrewSuccess(canonical));
+        subscription.unsubscribe();
+    });
 });

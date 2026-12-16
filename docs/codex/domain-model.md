@@ -90,7 +90,7 @@ Recipe actions have identity independent of ingredient master data: `actionId` i
 Four backend-owned concepts remain distinct:
 
 - `FermentationRecipe` is the immutable recipe snapshot for the batch; `phases: null` means the basis is unknown, while `[]` means it is known to contain no phases.
-- `FermentationPlanEntry[]` is the replace-all plan for one finished brew. A plan entry has `state`, required `targetTemperature`, nullable/optional `plannedDurationDays`, and nullable/optional `note`.
+- `FermentationPlanEntry[]` is the replace-all plan for one finished brew. A plan entry has `state`, required `targetTemperature`, nullable/optional `plannedDurationDays`, and nullable/optional `note`. `targetTemperature: null` is valid for a primary fermentation entry with a positive duration.
 - `FermentationPhaseHistory[]` is actual execution. Each run has its own numeric ID, lifecycle state, start/end timestamps, original nullable target and planned duration, nullable note, nullable backend duration, and chronological target-temperature changes. Repeated states are separate runs.
 - `FermentationJournalEntry[]` is personal observation data with an observation instant and optional concrete phase-run relation. It is not phase history and never drives lifecycle state.
 

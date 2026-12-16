@@ -18,6 +18,7 @@ import ModalDialog, {DialogType} from '../../../../components/ModalDialog/ModalD
 import ManualMeasurementDialog from '../../../../components/ManualMeasurementDialog/ManualMeasurementDialog';
 import {PageLayout} from '../../../../components/PageLayout/PageLayout';
 import {estimateAlcoholByVolume, finishedBrewAlcohol} from '../../../../utils/fermentationPlato';
+import {localDateAndTimeToOffsetIso} from '../../../../utils/fermentationGuidance';
 
 interface FinishedBrewsTableProps {
     brews: FinishedBrew[];
@@ -38,10 +39,17 @@ interface FinishedBrewsTableProps {
     openMeasurements: (id: string) => void;
 }
 
+type ManualBrewDraft = Omit<Partial<FinishedBrew>, 'startDate' | 'endDate'> & {
+    startDate?: string;
+    endDate?: string;
+    primaryDuration?: string;
+};
+
 interface FinishedBrewsTableState {
     newRowActive?: boolean;
-    newRowData?: Partial<FinishedBrew>;
+    newRowData?: ManualBrewDraft;
     newRowSubmitting: boolean;
+    newRowValidation?: string;
     brewPendingDelete?: FinishedBrew;
     measurementBeerId?: string;
 }
@@ -57,7 +65,10 @@ const formatDate = (value?: Date | string) => {
     if (!value) return '–';
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? '–' : value.toLocaleDateString('de-DE');
     const dateOnly = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (dateOnly) return `${dateOnly[3]}.${dateOnly[2]}.${dateOnly[1]}`;
+    if (dateOnly && localDateAndTimeToOffsetIso(dateOnly[0], '00:00') && Number.isFinite(Date.parse(value))) {
+        return `${dateOnly[3]}.${dateOnly[2]}.${dateOnly[1]}`;
+    }
+    if (dateOnly) return '–';
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime()) ? '–' : parsed.toLocaleDateString('de-DE');
 };
@@ -174,26 +185,33 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
     }
 
     renderNewBrewForm(beers: { id: string; name: string }[]) {
-        const {newRowActive, newRowData, newRowSubmitting} = this.state;
+        const {newRowActive, newRowData, newRowSubmitting, newRowValidation} = this.state;
         if (!newRowActive) return null;
-        const updateNewRow = (changes: Partial<FinishedBrew>) => this.setState(prev => ({newRowData: {...prev.newRowData, ...changes}}));
+        const state = newRowData?.state ?? eBrewState.FERMENTATION;
+        const updateNewRow = (changes: ManualBrewDraft) => this.setState(prev => ({
+            newRowData: {...prev.newRowData, ...changes},
+            newRowValidation: undefined,
+        }));
         return (
-            <section className="finished-brews-create-form" aria-label="Neuen Eintrag anlegen">
+            <form className="finished-brews-create-form" aria-label="Neuen Eintrag anlegen" noValidate onSubmit={this.submitNewBrew}>
                 <label>Name
-                    <select value={newRowData?.name || ''} onChange={event => {
-                        const selectedBeer = beers.find(beer => beer.name === event.target.value);
+                    <select value={newRowData?.beer_id ?? ''} onChange={event => {
+                        const selectedBeer = beers.find(beer => beer.id === event.target.value);
                         updateNewRow({name: selectedBeer?.name || '', beer_id: selectedBeer?.id});
                     }} className="table-edit-field">
                         <option value="">Bier wählen</option>
-                        {beers.map(beer => <option key={beer.id} value={beer.name}>{beer.name}</option>)}
+                        {beers.map(beer => <option key={beer.id} value={beer.id}>{beer.name}</option>)}
                     </select>
                 </label>
                 <label>Startdatum
-                    <input type="date" value={newRowData?.startDate ? (newRowData.startDate instanceof Date ? newRowData.startDate.toISOString().slice(0, 10) : newRowData.startDate) : ''} onChange={event => updateNewRow({startDate: event.target.value})} className="table-edit-field" />
+                    <input type="date" required value={newRowData?.startDate ?? ''} onChange={event => updateNewRow({startDate: event.target.value})} className="table-edit-field" />
                 </label>
-                <label>Enddatum
-                    <input type="date" value={newRowData?.endDate ? (newRowData.endDate instanceof Date ? newRowData.endDate.toISOString().slice(0, 10) : newRowData.endDate) : ''} onChange={event => updateNewRow({endDate: event.target.value})} className="table-edit-field" />
-                </label>
+                {state === eBrewState.FINISHED && <label>Enddatum
+                    <input type="date" required min={newRowData?.startDate} value={newRowData?.endDate ?? ''} onChange={event => updateNewRow({endDate: event.target.value})} className="table-edit-field" />
+                </label>}
+                {state === eBrewState.FERMENTATION && <label>Geplante Hauptgärdauer (Tage)
+                    <input type="number" name="primaryDuration" min={1} step={1} value={newRowData?.primaryDuration ?? ''} onChange={event => updateNewRow({primaryDuration: event.target.value})} className="table-edit-field" />
+                </label>}
                 <label>Volumen (l)
                     <input type="number" value={newRowData?.liters ?? ''} onChange={event => updateNewRow({liters: Number(event.target.value)})} className="table-edit-field" />
                 </label>
@@ -204,7 +222,7 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                     <input type="number" value={newRowData?.residual_extract ?? ''} onChange={event => updateNewRow({residual_extract: Number(event.target.value)})} className="table-edit-field" />
                 </label>
                 <label>Administrativer Status
-                    <select value={newRowData?.state || eBrewState.FERMENTATION} onChange={event => updateNewRow({state: event.target.value as eBrewState})} className="table-edit-field">
+                    <select value={state} onChange={event => updateNewRow({state: event.target.value as eBrewState})} className="table-edit-field">
                         {Object.values(eBrewState).map(state => <option key={state} value={state}>{BrewStateGerman[state]}</option>)}
                     </select>
                 </label>
@@ -212,21 +230,53 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                     <input type="text" value={newRowData?.note || ''} onChange={event => updateNewRow({note: event.target.value})} className="table-edit-field" />
                 </label>
                 <div className="finished-brews-create-actions">
-                    <button className="finished-brews-create-button app-table-action" onClick={() => {
-                        if (newRowSubmitting || this.props.isAddingFinishedBrew) return;
-                        const newBrew = {...newRowData, beer_id: newRowData?.beer_id, state: newRowData?.state || eBrewState.FERMENTATION, note: newRowData?.note || '', active: true} as FinishedBrewCreatePayload;
-                        this.setState({newRowSubmitting: true}, () => this.props.onCreate(newBrew));
-                    }} disabled={newRowSubmitting || this.props.isAddingFinishedBrew} title="Speichern" aria-label="Speichern">
+                    <button type="submit" className="finished-brews-create-button app-table-action" disabled={newRowSubmitting || this.props.isAddingFinishedBrew} title="Speichern" aria-label="Speichern">
                         <SaveIcon sx={{fontSize: 22}} />
                     </button>
-                    <button className="app-table-action app-table-action--danger" onClick={() => this.setState({newRowActive: false, newRowData: {}})} disabled={newRowSubmitting || this.props.isAddingFinishedBrew} title="Abbrechen" aria-label="Abbrechen">
+                    <button type="button" className="app-table-action app-table-action--danger" onClick={() => this.setState({newRowActive: false, newRowData: {}})} disabled={newRowSubmitting || this.props.isAddingFinishedBrew} title="Abbrechen" aria-label="Abbrechen">
                         <CloseIcon sx={{fontSize: 22}} />
                     </button>
+                    {newRowValidation && <p role="alert">{newRowValidation}</p>}
                     {this.props.addFinishedBrewError && <p role="alert">Speichern fehlgeschlagen: {this.props.addFinishedBrewError}</p>}
                 </div>
-            </section>
+            </form>
         );
     }
+
+    submitNewBrew = (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (this.state.newRowSubmitting || this.props.isAddingFinishedBrew) return;
+        const {startDate, endDate, primaryDuration, state = eBrewState.FERMENTATION, ...fields} = this.state.newRowData ?? {};
+        const start = localDateAndTimeToOffsetIso(startDate ?? '', '00:00');
+        if (!start) {
+            this.setState({newRowValidation: 'Bitte ein gültiges Startdatum eingeben.'});
+            return;
+        }
+        const brew = {...fields, startDate, state, note: fields.note ?? '', active: state !== eBrewState.FINISHED} as FinishedBrewCreatePayload;
+        if (state === eBrewState.FINISHED) {
+            const end = localDateAndTimeToOffsetIso(endDate ?? '', '00:00');
+            if (!end || Date.parse(end) < Date.parse(start)) {
+                this.setState({newRowValidation: 'Bitte ein gültiges Enddatum ab dem Startdatum eingeben.'});
+                return;
+            }
+            brew.endDate = end;
+        }
+        if (state === eBrewState.FERMENTATION) {
+            const plannedDurationDays = Number(primaryDuration);
+            const durationInput = event.currentTarget.elements.namedItem('primaryDuration') as HTMLInputElement | null;
+            if (durationInput?.validity.badInput || (primaryDuration && (!Number.isSafeInteger(plannedDurationDays) || plannedDurationDays < 1))) {
+                this.setState({newRowValidation: 'Bitte die geplante Hauptgärdauer in positiven ganzen Tagen eingeben.'});
+                return;
+            }
+            if (Date.parse(start) > Date.now()) {
+                this.setState({newRowValidation: 'Das Startdatum der Gärung darf nicht in der Zukunft liegen.'});
+                return;
+            }
+            brew.fermentationStartedAt = start;
+            if (primaryDuration) brew.phaseParameters = {plannedDurationDays};
+        }
+        this.setState({newRowSubmitting: true, newRowValidation: undefined}, () => this.props.onCreate(brew));
+    };
 
     renderBrewRow(brew: FinishedBrew, _beers: { id: string; name: string }[]) {
         const brewId = brew.id;
@@ -303,7 +353,11 @@ export class FinishedBrewsTable extends React.Component<FinishedBrewsTableProps,
                     <PictureAsPdfIcon fontSize="small" />
                     {this.props.finishedBrewsPdf?.pending ? <span role="status">PDF wird erstellt …</span> : 'PDF exportieren'}
                 </button>
-                <button className="brauhaus-button brauhaus-button-primary" onClick={() => this.setState({newRowActive: true, newRowData: {id: createFinishedBrewId()}})}><AddIcon fontSize="small" /> Neuer Eintrag</button>
+                <button className="brauhaus-button brauhaus-button-primary" disabled={this.state.newRowActive} onClick={() => {
+                    const now = new Date();
+                    const startDate = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+                    this.setState({newRowActive: true, newRowData: {id: createFinishedBrewId(), startDate}, newRowValidation: undefined});
+                }}><AddIcon fontSize="small" /> Neuer Eintrag</button>
             </>}>
                 {this.props.finishedBrewsPdf?.error && <p role="alert">{this.props.finishedBrewsPdf.error}</p>}
                 {this.renderFilterControls(years)}
