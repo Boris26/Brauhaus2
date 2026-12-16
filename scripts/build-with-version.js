@@ -51,7 +51,11 @@ const result = spawnSync(process.platform === 'win32' ? 'node_modules/.bin/react
   env: {
     ...process.env,
     REACT_APP_VERSION: appVersion,
-    ...(script === 'start' ? {BRAUHAUS_PROXY_MODE: proxyMode} : {}),
+    ...(script === 'start' ? {
+      BRAUHAUS_PROXY_MODE: proxyMode,
+      REACT_APP_CONTROLLER_AVAILABLE: String(proxyMode === 'prod'),
+      REACT_APP_FERMENTATION_GATEWAY_AVAILABLE: String(proxyMode === 'prod'),
+    } : {}),
   },
 });
 

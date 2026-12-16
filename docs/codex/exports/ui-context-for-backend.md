@@ -1,5 +1,11 @@
 # UI context for backend/database repository
 
+## Coordinated fermentation pipeline, 2026-12-14
+
+UI recovery now uses exact `(createdAt,id)` REST-confirmed temperature cursors and optional decimal-string activity `afterId` within the selected range. Live events never move these cursors. Activity reads omit upper `to` to avoid skipping future-dated lower IDs; display filters use the shared browser-now range. Canonical events are `FERMENTATION_MEASUREMENT_CREATED {beerId,measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId,activity}` with the same objects as GET. Initial gateway snapshot must follow subscription registration and precede queued live events. Legacy activity invalidation remains supported via coalesced REST reads.
+
+Both DTOs accept nullable `startsNewSegment`; an activity marker isolates the real aggregate point because its active-time window can span a pause. Pressure in canonical state remains the stored calibrated window mean; optional UI-only smoothing/deadband operates on display copies. Temperature and activity range controls are independent (default 6 h), and existing recovery/query contracts are unchanged. STATE covers phase/target/plan/journal mutations and refreshes loaded guidance plus brew/device data. Capability events are consumed. Local canonical writes are reconciled against in-flight read revisions. No controller/Braumeister contract changes. Backend/gateway migration deploys before UI and firmware; live hardware behavior remains Needs verification.
+
 ## Backend data the UI consumes and mutates
 
 The UI uses the database/backend service for persistent brewing data, not hardware control. Expected resources:
@@ -32,14 +38,6 @@ The UI uses the database/backend service for persistent brewing data, not hardwa
 Dry-hop and fermentation-addition definitions use only `actionId`, `triggerType`, `triggerValue`, `triggerUnit`, `contactTime`, and `contactTimeUnit`. `triggerType` defines the trigger condition, `triggerValue` its numeric value, and `triggerUnit` the value's unit. Trigger units are `MINUTES | HOURS | DAYS | PLATO`; contact units exclude `PLATO`. `Hop.id` and additional-ingredient `id` remain master-data identities and are never action identities.
 
 Runtime routes are `GET /fermentation/beers/{finishedBeerId}/recipe-actions`, `POST .../{actionId}/complete`, `POST .../{actionId}/skip`, and `GET|POST /fermentation/beers/{finishedBeerId}/measurements`. Runtime status is `PENDING | COMPLETED | SKIPPED`; `due` and `contactEndsAt` are backend-owned projections. The UI reloads actions after commands and never persists a `DUE` state.
-
-Fermentation history recovery supplies the exact `createdAt` as `afterTimestamp`
-and the numeric row ID as `afterId`. The pair is exclusive and uses persistence
-order so an older `measuredAt` can still be recovered. The UI merges
-`FERMENTATION_MEASUREMENT_CREATED` with REST by row ID. For
-`FERMENTATION_DATA_CHANGED/BUBBLE_ACTIVITY`, the optional `activity` uses the
-same shape as the history endpoint. The UI merges by `(deviceId, sequence)`,
-and reloads only the selected activity range for legacy messages without a row.
 
 ## System service links
 

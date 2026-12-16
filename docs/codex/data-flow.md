@@ -2,13 +2,9 @@
 
 ## Finished-beer bubble activity
 
-The finished-beer measurement view shares one range for both charts and requests
-the selected activity history from BeerDataStore with inclusive UTC `from`/`to`
-filters. `Alles` omits both parameters. The per-beer epic keeps only the latest
-range response and merges any windows received during the load. A refresh error
-keeps the existing data visible.
+The finished-beer measurement view owns independent temperature and activity ranges, each defaulting to 6 hours. Only activity selection changes the activity request; temperature selection filters cached measurements. Both share the display clock and domain calculation. Activity reads are coalesced per brew: at most one HTTP read and one latest trailing request. Range changes require a complete range read; reconnect/legacy invalidations use the last REST-confirmed activity ID when available. REST uses inclusive `from` and optional `afterId`, without `to`: otherwise a temporarily future-dated lower-ID window could be skipped by a higher recovery cursor. The common visual domain excludes future/out-of-range points. Failure keeps existing data and exposes retry even for an empty cache.
 
-Each returned window supplies both the bubble count and its optional average differential pressure. The single chart maps the shared `windowEndedAt` to Blubbs/min on its left Y-axis and `averagePressureDeltaPa` in Pa on its right Y-axis. No second request, state collection, temporal merge, client-side averaging, or fermentation interpretation is introduced; missing legacy pressure remains a gap while measured zero and negative values remain numeric points.
+Each returned window supplies both the bubble count and its optional average differential pressure. The single chart maps the shared `windowEndedAt` to Blubbs/min on its left Y-axis and `averagePressureDeltaPa` in Pa on its right Y-axis. No second request, state collection, temporal merge, or fermentation interpretation is introduced; optional display-only pressure smoothing uses a trailing five-value mean with a 0.1 Pa deadband, while raw mode preserves the stored mean; missing legacy pressure remains a gap while measured zero and negative values remain numeric points.
 
 The single line chart combines windows from every returned `deviceId`, orders them by `windowEndedAt`, and computes Blubbs/min using each row's own `windowSeconds`. A returned zero count remains a zero point. Existing visual gap markers remain presentation-only and carry null for both series, so a gap is distinct from a measured zero. Invalid timestamps, non-finite values, and non-positive window durations are defensively excluded rather than interpreted.
 
@@ -188,14 +184,13 @@ Manual assignment flows from UI → Redux → fermentation epic → `POST fermen
 
 ## Incremental fermentation updates
 
-The detail mount owns the initial aggregate load. Canonical events merge by
-measurement ID or by device ID and sequence. A legacy invalidation refreshes
-only the affected measurement history. Once the gateway snapshot confirms
-subscription, Redux recovers temperature/Plato using the exact `createdAt` and
-numeric row ID of the last complete REST cursor and reloads the selected activity
-range. See [Fermentation detail data loading](fermentation-data-loading.md).
+The detail mount owns one initial aggregate load. Persisted measurement and bubble-window socket payloads merge idempotently; measurements received during the initial read are buffered and a later REST snapshot cannot erase live records. Temperature recovery sends both `afterTimestamp=<createdAt>` and `afterId=<id>` from the last successful REST response, never from the acquisition-sorted/live collection. Empty histories use an initial read; still-loading aggregates finish before recovery starts. Recovery begins on the gateway subscription snapshot, not the WebSocket open callback. HTTP failures remain visible and retryable; rejected cursors trigger one visible complete-read fallback. Activity uses its selected-range ID cursor or selected-range fallback. Legacy measurement/activity invalidations trigger those same targeted paths. Manual/On-demand responses and socket deliveries deduplicate by canonical identity.
 
-On-demand temperature requests use the assigned capable device and a current registered gateway status; they do not depend on the sensor's measurement runtime state. One request per sensor is active at a time, and success appends the canonical measurement through the same ID-deduplicating reducer path as live data. The UI accepts both `FERMENTATION_MEASUREMENT_RECORDED` and the inspected gateway's `FERMENTATION_MEASUREMENT_CREATED`; no page reload, new polling, or lifecycle command is involved. Failures are displayed inline and a subsequent manual attempt is allowed.
+STATE invalidates the brew list, device assignments and loaded guidance (phase history, target changes, plan and journal). Guidance reads wait for local writes and compare per-resource confirmation revisions before adoption; canonical journal/temperature-change write responses upsert to avoid duplicates when an external read already contains them. Capability events update caches and the current sensor snapshot supplies authoritative available capabilities. Device refreshes wait for pending aggregate loads to avoid an older initial snapshot overwriting the fresh assignment read.
+
+Both charts receive the identical `{from,to,ticks}` derived from current browser time, use the same margins/axis widths, and retain axes when a series is empty. The clock moves every 30 seconds without polling full histories. Pressure renders the stored aggregate unchanged, without the former additional five-point average/0.1 Pa deadband; the UI states this explicitly. Line breaks use rendering-only rows without numeric measurement fields, and a fixed two/three line series keeps processing linear in history length. Marked bubble windows are isolated and labelled with active duration; legacy gaps do not imply exact known pause times.
+
+On-demand temperature requests use the assigned capable device and a current registered gateway status; they do not depend on the sensor's measurement runtime state. If REST assigns the device to this brew but the gateway explicitly reports a different `beerId`, the UI shows “Zuordnung wird bestätigt”, hides the foreign runtime and disables on-demand until confirmation. Missing legacy gateway `beerId` remains compatible. One request per sensor is active at a time, and success appends the canonical measurement through the same ID-deduplicating reducer path as live data. The UI accepts both `FERMENTATION_MEASUREMENT_RECORDED` and the inspected gateway's `FERMENTATION_MEASUREMENT_CREATED`; no page reload, new polling, or lifecycle command is involved. Failures are displayed inline and a subsequent manual attempt is allowed.
 
 
 ## Coordinated process realtime migration

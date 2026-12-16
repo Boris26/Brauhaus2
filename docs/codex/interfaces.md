@@ -6,7 +6,7 @@ Base URL: `DatabaseURL` (`/api/database`).
 
 ### Bubble activity history
 
-`GET fermentation/beers/{finishedBeerId}/bubble-activity` returns the BeerDataStore-owned technical bubble windows as a chronologically ordered array. Each item uses the wire fields `deviceId`, `sequence`, `bubbleCount`, `windowSeconds`, `averagePressureDeltaPa`, and `windowEndedAt`. `averagePressureDeltaPa` is the average differential pressure in Pa relative to the calibrated sensor baseline; it can be positive, negative, or zero and may be null or absent for legacy rows. Optional inclusive `from` and `to` query parameters are timezone-aware ISO-8601 instants. The UI requests 6-hour, 24-hour, and 7-day ranges with both filters; `Alles` omits both filters.
+`GET fermentation/beers/{finishedBeerId}/bubble-activity` returns technical windows using `deviceId`, `sequence`, `bubbleCount`, `windowSeconds`, `averagePressureDeltaPa`, `windowEndedAt`, and additive `id` (positive decimal string), `createdAt`, nullable `startsNewSegment`. Pressure is the stored calibrated window mean in Pa, including zero/negative values; missing legacy pressure stays missing. `windowSeconds` is active acquisition time. Optional inclusive `from`/`to` and exclusive persistence `afterId` are supported. UI uses `from` plus a REST-confirmed ID when recovering the same selected range and deliberately omits `to`, so a future-dated lower-ID record cannot be skipped by advancing the persistence cursor. Future points are hidden by the shared chart domain. Range changes read the selected range without a cursor; older servers/empty histories fall back to a visible range read.
 
 The UI plots two technical values from the same window in one chart: `bubbleCount * 60 / windowSeconds` Blubbs/min on the left axis and `averagePressureDeltaPa` on the right Pa axis. It does not coerce missing pressure averages to zero, display `deviceId` or `sequence`, infer missing windows, or derive a fermentation assessment. BeerDataStore remains the source of the stored technical history. Deployment of this additive field and exact DTO is **Needs verification** against the BeerDataStore version deployed behind `/api/database`.
 
@@ -207,32 +207,32 @@ On-demand temperature uses bodyless `POST fermentation/beers/{encodedBeerId}/tem
 
 The fermentation measurement UI keeps `deviceUid` as the internal identity for status lookup, assignment, unassignment, and alias updates, but does not display it as user-facing sensor information. The sensor-owned `deviceName` remains read-only. The optional nullable `displayName` is changed only through `PATCH fermentation/devices/{encodedDeviceUid}` with `{displayName}`, and the UI reloads canonical BeerDataStore data after success. It must never call `POST fermentation/devices/register` to rename a device. Deployment of the PATCH route, response, and exact error contract is **Needs verification** with BeerDataStore.
 
-The browser opens a native RFC WebSocket at same-origin `/api/fermentation/ui`
-(`ws://` over HTTP or `wss://` over HTTPS). Caddy routes it to the gateway.
-The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; the
-`FERMENTATION_SENSOR_STATUS_CHANGED` event carries one `sensor`. Status uses
-`REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`
-and is keyed by `deviceUid`. `deviceName` and `beerId` are optional and `updatedAt`
-is ISO-8601. Runtime status and assignment persistence are separate. See
-[Fermentation detail data loading](fermentation-data-loading.md).
+The browser opens a native RFC WebSocket (not Socket.IO) at same-origin `/api/fermentation/ui`, using `ws://` for an HTTP page and `wss://` for an HTTPS page. Caddy owns production routing. The initial `FERMENTATION_GATEWAY_SNAPSHOT` carries `sensors[]`; `FERMENTATION_SENSOR_STATUS_CHANGED` carries one `sensor`. A sensor is keyed by `deviceUid`, has optional `deviceName` and `beerId`, an ISO-8601 `updatedAt`, and one of `REGISTERED | ASSIGNED | UNASSIGNED | DISCONNECTED | BACKEND_UNAVAILABLE | BACKEND_ERROR`. `FERMENTATION_DATA_CHANGED` carries a non-empty `beerId` plus `change: MEASUREMENT | BUBBLE_ACTIVITY | STATE | RECIPE_ACTIONS`; it is an invalidation signal only, and the UI reloads canonical BeerDataStore REST data rather than adopting data from the socket. Unknown messages are ignored. For a sensor status carrying `beerId`, the UI uses that explicit ID to target a refresh and does not infer another assignment.
+
+This additive live-status contract does not change BeerDataStore REST DTOs or controller Socket.IO. Caddy routing and deployed gateway support are **Needs verification** outside this repository.
+
+The snapshot and applicable measurement, activity and invalidation events may
+include `recovery: {generation, revisions: {measurements, activity, state, actions}}`.
+The generation changes with the gateway process, and each revision counts the
+corresponding published gateway events. These values scope reconnect recovery.
+They are transient and independent from the persisted REST history cursors.
+Older gateways may omit the field. The initial snapshot remains the subscription
+barrier. See [Fermentation detail data loading](fermentation-data-loading.md)
+for the first-load and reconnect rules.
+
+
+Older gateways may carry a canonical activity row in `FERMENTATION_DATA_CHANGED` with `change: BUBBLE_ACTIVITY`. The UI handles that payload as a live `FERMENTATION_BUBBLE_ACTIVITY_RECORDED`; without a row, the event invalidates the activity range. Measurement events can supply the brew ID in the outer envelope. IDs included inside the measurement must agree with the envelope.
 
 ## Incremental fermentation measurement contract
 
-`GET fermentation/beers/{finishedBeerId}/measurements` accepts the exclusive pair
-`afterTimestamp={createdAt}&afterId={id}`. Supply both or omit both. Use the exact
-`createdAt` returned by BeerDataStore and the numeric row ID. Response order is by
-`createdAt`, then ID. `measuredAt` remains the chart time and may predate the cursor
-for a backfilled measurement.
+`GET fermentation/beers/{finishedBeerId}/measurements?afterTimestamp={createdAt}&afterId={id}` requires the complete exclusive persistence cursor, ordered by `(createdAt,id)`, not `measuredAt`. Preserve the exact canonical timestamp, including submillisecond precision. The canonical DTO additively exposes nullable `startsNewSegment`. The gateway publishes `FERMENTATION_MEASUREMENT_CREATED {beerId,measurement}` and `FERMENTATION_BUBBLE_ACTIVITY_RECORDED {beerId,activity}` after commit, including identical replays. The UI also accepts the older `FERMENTATION_MEASUREMENT_RECORDED` name. Deduplication is by measurement ID and bubble `(deviceId,sequence)`; only REST responses advance either recovery cursor. UI snapshot receipt is the subscription barrier for recovery. Missing/invalid cursors are not silent failures: the UI retries a complete read once and exposes a fallback/error with retry.
 
-The post-persistence `FERMENTATION_MEASUREMENT_CREATED {beerId, measurement}`
-carries the canonical measurement DTO. The post-persistence
-`FERMENTATION_DATA_CHANGED {beerId, change: 'BUBBLE_ACTIVITY', activity}` carries
-one row of the bubble activity GET response. The optional activity payload also
-supports older gateways: an event without a row triggers a selected-range REST
-refresh. Readers also accept the legacy `*_RECORDED` alternatives and deduplicate
-repeated deliveries. The UI recovers both histories after reconnect. Temperature
-and Plato come from `/measurements`. Pressure averages and bubble windows come
-from `/bubble-activity`.
+`FERMENTATION_DATA_CHANGED/BUBBLE_ACTIVITY` from older gateways triggers a coalesced selected-range read; `MEASUREMENT` triggers temperature recovery. `STATE` covers phase/target/plan/journal changes and invalidates loaded guidance, brew list and devices. `RECIPE_ACTIONS` remains scoped to recipe actions. `FERMENTATION_SENSOR_CAPABILITIES_CHANGED {deviceUid,capabilities,updatedAt}` refreshes capabilities without changing assignment truth. Coordinated deployment order is backend/gateway (including migration), then UI, then firmware. Physical hardware and deployed mixed-version behavior remain **Needs verification**.
+
+The UI no longer calls `/sensor-measurements`. Temperature, ambient temperature, and Plato come exclusively from `/measurements`; pressure and bubble windows come from `/bubble-activity`.
+
+WaterStatus additionally supports fillId/mode/state/reason/error; see [water-filling-lifecycle.md](water-filling-lifecycle.md). The original three fields and both controller GET aliases remain valid.
+
 
 ## Optimized process and water realtime contract
 

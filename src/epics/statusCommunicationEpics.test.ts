@@ -1,17 +1,19 @@
 import {configureStore} from '@reduxjs/toolkit';
 import {combineEpics, createEpicMiddleware} from 'redux-observable';
-import {Subject} from 'rxjs';
-import {takeUntil} from 'rxjs/operators';
+import {Observable, Subject} from 'rxjs';
+import {ignoreElements, takeUntil, tap} from 'rxjs/operators';
 import reducer from '../reducers/productionReducer';
 import {ProductionActions as Actions} from '../actions/actions';
 import {ProductionRepository} from '../repositorys/ProductionRepository';
 import {confirmEpic$, startPollingEpic$} from './productionEpics';
 import {statusCommunicationEpics} from './statusCommunicationEpics';
+import {waterCommunicationEpics} from './waterCommunicationEpics';
 import {parseSnapshot} from '../utils/brewingStatus/snapshot';
 import {dataCollector} from '../utils/DataCollector/dataCollector';
+import {ProcessState} from '../model/brewingStatus.types';
 
 jest.mock('../repositorys/ProductionRepository', () => ({ProductionRepository: {
-  getBrewingStatus: jest.fn(), confirm: jest.fn(),
+  getBrewingStatus: jest.fn(), confirm: jest.fn(), getWaterStatus: jest.fn(),
 }}));
 jest.mock('../repositorys/BeerRepository', () => ({BeerRepository: {}}));
 
@@ -28,16 +30,20 @@ const mock = ProductionRepository as jest.Mocked<typeof ProductionRepository>;
 describe('process communication integration', () => {
   let stop: Subject<void>;
   let store: any;
+  let dispatched: any[];
   beforeEach(() => {
     jest.useFakeTimers();
     dataCollector.reset();
     mock.getBrewingStatus.mockReset();
     mock.confirm.mockReset();
+    mock.getWaterStatus.mockReset().mockResolvedValue({targetLiters: 0, filledLiters: 0, openClose: false});
+    dispatched = [];
     mock.getBrewingStatus.mockResolvedValue({available: {isBackenAvailable: true, statusText: 'OK'}, brewingStatus: snapshot(1)});
     stop = new Subject();
     const middleware = createEpicMiddleware<any, any, any>();
     store = configureStore({reducer: {productionReducer: reducer}, middleware: [middleware]});
-    const root = combineEpics(...statusCommunicationEpics, startPollingEpic$, confirmEpic$);
+    const record = (actions: Observable<any>) => actions.pipe(tap(action => dispatched.push(action)), ignoreElements());
+    const root = combineEpics(...statusCommunicationEpics, ...waterCommunicationEpics, startPollingEpic$, confirmEpic$, record);
     middleware.run((actions, state, deps) => root(actions, state, deps).pipe(takeUntil(stop)));
   });
   afterEach(() => {stop.next(); stop.complete(); jest.useRealTimers();});
@@ -103,6 +109,87 @@ describe('process communication integration', () => {
     jest.advanceTimersByTime(10000);
     await flush();
     expect(mock.getBrewingStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads one idle status and does not poll after reconnect attempts and repeated health success', async () => {
+    mock.getBrewingStatus.mockResolvedValue({
+      available: {isBackenAvailable: true, statusText: ''},
+      brewingStatus: {...snapshot(1), process: {state: 'IDLE' as any}},
+    });
+    const healthy = Actions.isBackenAvailable({isBackenAvailable: true, statusText: ''});
+    store.dispatch(healthy);
+    await flush();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      store.dispatch(healthy);
+      store.dispatch(Actions.communicationPhase('Reconnecting'));
+      jest.advanceTimersByTime(20_000);
+    }
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(1);
+    expect(store.getState().productionReducer.isPollingRunning).toBe(false);
+  });
+
+  it('discovers a brew started externally without a socket and resumes both status and session observation', async () => {
+    const idle = {...snapshot(1), process: {state: ProcessState.IDLE}};
+    mock.getBrewingStatus.mockResolvedValue({available: {isBackenAvailable: true, statusText: ''}, brewingStatus: idle});
+    store.dispatch(Actions.checkIsBackenAvailable());
+    store.dispatch(Actions.isBackenAvailable({isBackenAvailable: true, statusText: ''}));
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(1);
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(19_999);
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(2);
+    expect(mock.getWaterStatus).toHaveBeenCalledTimes(2);
+
+    const active = snapshot(2, 'HEATING');
+    mock.getBrewingStatus.mockResolvedValue({available: {isBackenAvailable: true, statusText: ''}, brewingStatus: active});
+    jest.advanceTimersByTime(39_999);
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(store.getState().productionReducer.brewingStatus.process.state).toBe('ACTIVE');
+    expect(store.getState().productionReducer.isPollingRunning).toBe(true);
+    jest.advanceTimersByTime(10_000);
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(4);
+    expect(dispatched.filter(action => action.type === Actions.ActionTypes.BREW_SESSION_RUNNING_RECEIVED)).toHaveLength(1);
+  });
+
+  it('repairs a restarted controller in the same store, cancelling the idle backoff after reconnect', async () => {
+    store.dispatch(Actions.checkIsBackenAvailable());
+    connect();
+    store.dispatch(Actions.isBackenAvailable({isBackenAvailable: true, statusText: ''}));
+    store.dispatch(Actions.socketConnectionChanged(false));
+    await flush();
+    const restarted = snapshot(1, 'HEATING', 'epoch-2');
+    mock.getBrewingStatus.mockResolvedValue({available: {isBackenAvailable: true, statusText: ''}, brewingStatus: restarted});
+    store.dispatch(Actions.socketConnectionChanged(true, 'restarted'));
+    store.dispatch(Actions.setBrewingStatus(restarted, 'socket', store.getState().productionReducer.communication.generation));
+    store.dispatch({type: Actions.ActionTypes.WATER_SNAPSHOT, payload: {data: {
+      schemaVersion: 1, controllerEpoch: 'epoch-2', waterFillingRevision: 1, fillId: null,
+      mode: 'MASH', state: 'IDLE', filledLiters: 0, targetLiters: 0, openClose: false, reason: null, error: null,
+    }}});
+    await flush();
+    expect(store.getState().productionReducer.brewingStatus.snapshotMetadata.controllerEpoch).toBe('epoch-2');
+    const before = [mock.getBrewingStatus.mock.calls.length, mock.getWaterStatus.mock.calls.length];
+    jest.advanceTimersByTime(120_000);
+    await flush();
+    expect([mock.getBrewingStatus.mock.calls.length, mock.getWaterStatus.mock.calls.length]).toEqual(before);
+  });
+
+  it('does not reset HTTP reachability on a failed status read', async () => {
+    mock.getBrewingStatus.mockResolvedValue({available: {isBackenAvailable: false, statusText: '403'}, brewingStatus: undefined});
+    store.dispatch(Actions.isBackenAvailable({isBackenAvailable: true, statusText: ''}));
+    await flush();
+    expect(mock.getBrewingStatus).toHaveBeenCalledTimes(1);
+    expect(store.getState().productionReducer.isBackenAvailable).toBe(true);
+    expect(store.getState().productionReducer.isPollingRunning).toBe(false);
   });
 
   it('falls back after disconnect and stops again after a full reconnect snapshot', async () => {

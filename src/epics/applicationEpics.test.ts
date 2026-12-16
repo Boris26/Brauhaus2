@@ -25,28 +25,34 @@ describe('application startup', () => {
   });
 });
 
+it('does not open remote infrastructure in database-only development mode', () => {
+  const priorController = process.env.REACT_APP_CONTROLLER_AVAILABLE;
+  const priorGateway = process.env.REACT_APP_FERMENTATION_GATEWAY_AVAILABLE;
+  process.env.REACT_APP_CONTROLLER_AVAILABLE = 'false';
+  process.env.REACT_APP_FERMENTATION_GATEWAY_AVAILABLE = 'false';
+  try {
+    const action$ = new Subject<any>();
+    const emitted = jest.fn();
+    const subscription = applicationStartupEpic$(action$).subscribe(emitted);
+    action$.next(ApplicationActions.applicationStart());
+    expect(emitted).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  } finally {
+    if (priorController === undefined) delete process.env.REACT_APP_CONTROLLER_AVAILABLE;
+    else process.env.REACT_APP_CONTROLLER_AVAILABLE = priorController;
+    if (priorGateway === undefined) delete process.env.REACT_APP_FERMENTATION_GATEWAY_AVAILABLE;
+    else process.env.REACT_APP_FERMENTATION_GATEWAY_AVAILABLE = priorGateway;
+  }
+});
+
 describe('controller socket availability lifecycle', () => {
-  it('keeps the socket disconnected while the backend is unavailable', done => {
+  it('creates one manager after positive discovery and lets it own later reconnects', () => {
     const action$ = new Subject<any>();
-    controllerSocketLifecycleEpic$(action$).pipe(take(1)).subscribe((action: any) => {
-      expect(action).toEqual(ProductionActions.webSocketDisconnect());
-      done();
-    });
+    const actions: any[] = [];
+    controllerSocketLifecycleEpic$(action$).subscribe((action: any) => actions.push(action));
     action$.next(availability(false));
-  });
-
-  it('connects once for repeated available results, disconnects on failure, and reconnects after recovery', done => {
-    const action$ = new Subject<any>();
-    controllerSocketLifecycleEpic$(action$).pipe(take(4), toArray()).subscribe((actions: any[]) => {
-      expect(actions).toEqual([
-        ProductionActions.webSocketDisconnect(),
-        ProductionActions.webSocketConnect(),
-        ProductionActions.webSocketDisconnect(),
-        ProductionActions.webSocketConnect(),
-      ]);
-      done();
-    });
-
-    [false, true, true, false, true].forEach(value => action$.next(availability(value)));
+    expect(actions).toEqual([]);
+    [true, true, false, true].forEach(value => action$.next(availability(value)));
+    expect(actions).toEqual([ProductionActions.webSocketConnect()]);
   });
 });

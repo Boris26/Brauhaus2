@@ -67,6 +67,6 @@ describe('ManualMeasurementDialog', () => {
     rerender(<ManualMeasurementDialogView {...props} onClose={onClose} saving />);
     rerender(<ManualMeasurementDialogView {...props} onClose={onClose} saving={false} error="HTTP 500" />);
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Die Messung konnte nicht gespeichert werden. Bitte erneut versuchen.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Messung konnte nicht gespeichert werden. HTTP 500');
   });
 });

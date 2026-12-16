@@ -1,6 +1,6 @@
 import {ofType} from 'redux-observable';
 import {from} from 'rxjs';
-import {distinctUntilChanged, map, mergeMap} from 'rxjs/operators';
+import {filter, map, mergeMap, take} from 'rxjs/operators';
 import {ApplicationActions, ProductionActions} from '../actions/actions';
 import {FermentationActions} from '../actions/fermentation.actions';
 
@@ -8,19 +8,17 @@ import {FermentationActions} from '../actions/fermentation.actions';
 export const applicationStartupEpic$ = (action$: any) => action$.pipe(
   ofType(ApplicationActions.ActionTypes.APPLICATION_START),
   mergeMap(() => from([
-    ProductionActions.checkIsBackenAvailable(),
-    FermentationActions.gatewayConnect(),
+    ...(process.env.REACT_APP_CONTROLLER_AVAILABLE === 'false' ? [] : [ProductionActions.checkIsBackenAvailable()]),
+    ...(process.env.REACT_APP_FERMENTATION_GATEWAY_AVAILABLE === 'false' ? [] : [FermentationActions.gatewayConnect()]),
   ])),
 );
 
-/** Keep the controller socket aligned with the latest availability transition. */
+/** Discover the controller once. The existing Socket.IO manager owns later reconnects. */
 export const controllerSocketLifecycleEpic$ = (action$: any) => action$.pipe(
   ofType(ProductionActions.ActionTypes.IS_BACKEND_AVAILABLE),
-  map((action: ProductionActions.IsBackendAvailable) => action.payload.isBackenAvailable.isBackenAvailable),
-  distinctUntilChanged(),
-  map((isAvailable: boolean) => isAvailable
-    ? ProductionActions.webSocketConnect()
-    : ProductionActions.webSocketDisconnect()),
+  filter((action: ProductionActions.IsBackendAvailable) => action.payload.isBackenAvailable.isBackenAvailable),
+  take(1),
+  map(() => ProductionActions.webSocketConnect()),
 );
 
 export const applicationEpics = [applicationStartupEpic$, controllerSocketLifecycleEpic$];

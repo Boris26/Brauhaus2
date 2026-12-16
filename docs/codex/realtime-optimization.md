@@ -164,9 +164,9 @@ last value stale and starts an immediate read, followed by approximately 1 Hz
 fallback while a fill is active/pending. Reconnect/synchronized water snapshots
 stop fallback. Requests are serialized, timeout at 8 s and abort on replacement/
 connection-generation changes. Failed reads, including malformed successful responses, never mean 0 liters or
-closed valve. While socket synchronization is unavailable, the existing 20 s
-availability check also discovers fills started later by another client, even
-if the previous observed water state was IDLE.
+closed valve. HTTP discovery and reconnect can discover fills started by another
+client. If the socket remains unavailable after successful HTTP discovery, an
+idle observer learns of a later external fill on the next repair trigger.
 
 During STARTING/RUNNING the transport emits a compact `water-filling-heartbeat`
 about every 2 s: schemaVersion, controllerEpoch, last published water revision,
@@ -303,3 +303,40 @@ Only after deliberate deployment and operator preparation:
 7. Measure Pi CPU/RAM and transport backlog during multi-client operation.
 
 Physical behavior remains **Needs verification** until these checks are performed.
+
+## Controller discovery and recovery
+
+The controller Socket.IO manager is started once after HTTP discovery. Subsequent
+REST errors affect their own resource freshness. Failed status reads do not
+dispatch the HTTP availability action or destroy the socket. Discovery uses
+`GET /Available/` initially, during loss of HTTP reachability, and on a real
+socket disconnect or browser online event. While HTTP is reachable it sends no
+regular health requests. Failed discovery and explicitly denied Socket.IO
+handshakes retry after 20, 40, 80 and at most 120 seconds between attempts.
+Entering an online network again can trigger an immediate check. Other Socket.IO
+errors retain the manager backoff and negotiated transport fallback. An upgrade
+rejection can leave working polling intact.
+
+Initial and targeted repair reads still run immediately. While HTTP is reachable
+and the socket is disconnected, low-rate status and water probes follow the same
+capped backoff. They discover operations started by another client and stop
+when the socket connects. A newly discovered brew loads its BrewSession once.
+Known active brews keep their 10-second fallback and a successful water read
+during a fill keeps 1 Hz observation. A remote observer backs off after failed
+water reads and never sends a stop. A locally started fill retains its immediate
+failure stop path and controller-side safeguards. A water REST result cannot recursively
+trigger another resync. Timeline capture retains the existing interval when
+active. On termination it drains once with one short retry and can repair again
+upon a socket reconnect.
+
+The default development proxy is database-only and suppresses both remote
+transport starts. The explicit production proxy preserves the browser Origin and
+verifies upstream TLS. The controller must explicitly allow the exact development
+origin if production access from that instance is intended, and the proxy peer
+must independently be allowed by the deployed network policy. A 403 does not
+imply that automatic transport upgrades are disabled. The development proxy
+records denied poll/POST/upgrade responses with any known boundary marker. The
+optional Braumeister marker is `X-Braumeister-Access-Boundary`; the UI remains
+compatible when it is absent. Browser diagnostic metadata is opt-in via
+`REACT_APP_COMMUNICATION_DIAGNOSTICS=true` save for an explicit socket denial,
+which is reported once. Technical session IDs, cookies and payloads are omitted.

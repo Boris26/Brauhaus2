@@ -8,7 +8,9 @@ export interface FermentationMeasurement {
   id: string;
   finishedBeerId: string;
   measuredAt: string;
+  /** Persisted arrival time, used only with id as the REST recovery cursor. */
   createdAt?: string;
+  startsNewSegment?: boolean | null;
   beerTemperatureC?: number | null;
   ambientTemperatureC?: number | null;
   plato?: number | null;
@@ -19,11 +21,6 @@ export interface FermentationMeasurement {
 }
 
 export type CreateFermentationMeasurement = Omit<FermentationMeasurement, 'id' | 'createdAt' | 'source' | 'sensorId' | 'sourceId'>;
-
-export interface FermentationMeasurementCursor {
-  afterTimestamp: string;
-  afterId: string;
-}
 
 /** Wire DTO. `temperatureC` is retained only as a read alias for older responses. */
 export interface FermentationMeasurementDTO extends Omit<FermentationMeasurement, 'id' | 'finishedBeerId' | 'sensorId' | 'beerTemperatureC' | 'note'> {
@@ -41,24 +38,6 @@ export const mapFermentationMeasurement = (dto: FermentationMeasurementDTO): Fer
   const finishedBeerId = dto.finishedBeerId ?? beerId;
   if (!finishedBeerId) throw new Error('Messwert ohne Bier-ID empfangen.');
   return {...measurement, id: String(dto.id), finishedBeerId, ...('sensorId' in dto ? {sensorId: sensorId == null ? sensorId : String(sensorId)} : {}), ...(note == null ? {} : {note}), beerTemperatureC: measurement.beerTemperatureC ?? temperatureC};
-};
-
-/** Use the final row of a REST response ordered by (createdAt, id). */
-export const measurementCursor = (measurements: FermentationMeasurement[]): FermentationMeasurementCursor | undefined => {
-  const row = measurements.at(-1);
-  if (!row?.createdAt || !Number.isFinite(Date.parse(row.createdAt)) || !/^[1-9]\d*$/.test(row.id)) return undefined;
-  // Keep the original timestamp, including precision finer than a JS Date.
-  return {afterTimestamp: row.createdAt, afterId: row.id};
-};
-
-const subsecond = (timestamp: string): string => (timestamp.match(/T\d\d:\d\d:\d\d\.(\d+)/)?.[1] ?? '').padEnd(6, '0');
-
-export const latestMeasurementCursor = (current?: FermentationMeasurementCursor, incoming?: FermentationMeasurementCursor): FermentationMeasurementCursor | undefined => {
-  if (!current || !incoming) return incoming ?? current;
-  const delta = Date.parse(incoming.afterTimestamp) - Date.parse(current.afterTimestamp);
-  const order = delta || subsecond(incoming.afterTimestamp).localeCompare(subsecond(current.afterTimestamp))
-    || incoming.afterId.length - current.afterId.length || incoming.afterId.localeCompare(current.afterId);
-  return order > 0 ? incoming : current;
 };
 
 export interface TemperatureRequestResultDTO {
@@ -173,6 +152,7 @@ export interface FermentationGatewaySensorStatus {
   updatedAt: string;
   beerId?: string;
   measurementState?: FermentationMeasurementRuntimeState;
+  capabilities?: string[];
 }
 
 export interface SensorMeasurement {
@@ -190,6 +170,10 @@ export interface SensorMeasurement {
 
 /** Technical bubble window returned by BeerDataStore. Sequence and deviceId are transport provenance only. */
 export interface BubbleActivity {
+  /** Additive PostgreSQL identity; older gateways/history may omit it. */
+  id?: string;
+  startsNewSegment?: boolean | null;
+  createdAt?: string;
   deviceId: string;
   sequence: number;
   bubbleCount: number;
@@ -202,6 +186,9 @@ export interface BubbleActivity {
 export type BubbleActivityDTO = BubbleActivity;
 
 export const mapBubbleActivity = (dto: BubbleActivityDTO): BubbleActivity => ({
+  ...(dto.id !== undefined ? {id: String(dto.id)} : {}),
+  ...(dto.createdAt !== undefined ? {createdAt: dto.createdAt} : {}),
+  ...(dto.startsNewSegment !== undefined ? {startsNewSegment: dto.startsNewSegment} : {}),
   deviceId: dto.deviceId,
   sequence: dto.sequence,
   bubbleCount: dto.bubbleCount,
@@ -211,6 +198,8 @@ export const mapBubbleActivity = (dto: BubbleActivityDTO): BubbleActivity => ({
 });
 
 export type BubbleActivityRange = '6h' | '24h' | '7d' | 'all';
+
+export interface FermentationMeasurementCursor {createdAt: string; id: string;}
 
 export type FermentationPhaseState = 'FERMENTATION' | 'DIACETYL_REST' | 'COLD_CRASH' | 'MATURATION';
 

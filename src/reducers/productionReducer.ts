@@ -2,14 +2,13 @@ import { ProductionActions } from '../actions/actions';
 import AllProductionActions = ProductionActions.AllProductionActions;
 import { ToggleState } from '../enums/eToggleState';
 import { BrewingStatus } from '../model/BrewingStatus';
-import { isProcessAborted, isProcessFinished, isProcessIdle, isProcessInError } from '../utils/brewingStatus/selectors';
 import { ConfirmStates } from '../enums/eConfirmStates';
 import { WaterStatus } from '../components/Controlls/WaterControll/WaterControl';
 import {AgitatorRealtimeState, AlarmRealtimeState, RealtimeControllerState, TemperatureSensorRealtimeState} from '../model/RealtimeControllerState';
 import {AgitatorSettings} from '../model/AgitatorSettings';
 import {BrewRecoveryState} from '../model/BrewRecovery';
 import {CommunicationPhase, ConfirmationPhase, PROCESS_REALTIME_ENABLED, validMetadata, validStatus} from '../utils/brewingStatus/snapshot';
-import {getStatusChangeKey} from '../utils/brewingStatus/selectors';
+import {getStatusChangeKey, isProcessActive} from '../utils/brewingStatus/selectors';
 import {acceptTelemetry, acceptTimeAnchor, monotonicNow, revisionValid, sameProcess, TelemetryState, TimeAnchorState} from '../utils/brewingStatus/streams';
 import {acceptWater, initialWaterCommunication, WaterCommunication} from './waterObservation';
 import {parseWaterSnapshot, waterActive} from '../utils/brewingStatus/waterSnapshot';
@@ -143,7 +142,7 @@ const productionReducer = (
                 ? aState : {...aState, historyVersion: aAction.payload.version,
                     historyError: aAction.payload.source === 'timeline' ? undefined : aState.historyError};
         case ProductionActions.ActionTypes.HISTORY_READ_FAILED:
-            return {...aState, historyError: 'Messhistorie konnte nicht aktualisiert werden. Der Abruf wird wiederholt.'};
+            return aState.historyError ? aState : {...aState, historyError: 'Messhistorie konnte nicht aktualisiert werden.'};
 
         case ProductionActions.ActionTypes.SET_TEMPERATURE: {
             return { ...aState, temperature: aAction.payload.temperature };
@@ -220,14 +219,14 @@ const productionReducer = (
                 };
                 if (previous && incoming.controllerEpoch === previous.controllerEpoch
                     && (optimized ? sameProcess(incoming, previous) && incoming.stateRevision === previous.stateRevision : incoming.revision === previous.revision)) {
-                    return communication === aState.communication && streams.telemetry === aState.telemetry && streams.timeAnchor === aState.timeAnchor
+                    return !aState.isBrewingStatusStale && communication === aState.communication && streams.telemetry === aState.telemetry && streams.timeAnchor === aState.timeAnchor
                         ? aState : {...aState, ...streams, communication, isBrewingStatusStale: false};
                 }
                 if (previous && incoming.controllerEpoch !== previous.controllerEpoch) {
                     communication = {...communication, retiredEpochs: [...communication.retiredEpochs, previous.controllerEpoch]};
                 }
             } else if (previous) return aState; // Unversioned responses cannot downgrade a versioned controller.
-            const terminal = isProcessIdle(status) || isProcessFinished(status) || isProcessAborted(status) || isProcessInError(status);
+            const terminal = !isProcessActive(status);
             const processReplaced = aState.isConfirmPending && incoming && aState.confirmation.baselineEpoch
                 && (incoming.controllerEpoch !== aState.confirmation.baselineEpoch || incoming.processInstanceId !== aState.confirmation.baselineProcess);
             const transitioned = aState.isConfirmPending && aState.confirmation.baselineKey !== undefined
@@ -248,7 +247,11 @@ const productionReducer = (
             return {...aState, telemetry, communication: {...aState.communication, lastMessageAt: monotonicNow()}};
         }
         case ProductionActions.ActionTypes.COMMUNICATION_PHASE:
-            return {...aState, communication: {...aState.communication, phase: aAction.payload.phase, socketEpoch: undefined}};
+            return aState.communication.phase === aAction.payload.phase ? aState
+                : {...aState, communication: {...aState.communication, phase: aAction.payload.phase, socketEpoch: undefined}};
+        case ProductionActions.ActionTypes.STATUS_READ_FAILED:
+            return !aState.brewingStatus || aState.isBrewingStatusStale || aState.communication.phase === 'Synchronized'
+                ? aState : {...aState, isBrewingStatusStale: true};
         case ProductionActions.ActionTypes.STATUS_STREAM_STALE:
             return {...aState, isBrewingStatusStale: !!aState.brewingStatus,
                 waterCommunication: waterActive(aState.waterStatus)
@@ -283,11 +286,11 @@ const productionReducer = (
             if (!aState.isConfirmPending) return aState;
             return {...aState, confirmation: {...aState.confirmation, syncWaiting: true}};
         case ProductionActions.ActionTypes.START_POLLING: {
-            if (PROCESS_REALTIME_ENABLED && aState.communication.phase === 'Synchronized') return aState;
+            if (aState.isPollingRunning || (PROCESS_REALTIME_ENABLED && aState.communication.phase === 'Synchronized')) return aState;
             return { ...aState, isPollingRunning: true };
         }
         case ProductionActions.ActionTypes.STOP_POLLING: {
-            return { ...aState, isPollingRunning: false };
+            return aState.isPollingRunning ? {...aState, isPollingRunning: false} : aState;
         }
         case ProductionActions.ActionTypes.CONFIRM: {
             if (aState.isConfirmPending) return aState;
@@ -318,18 +321,13 @@ const productionReducer = (
             const error = aAction.payload.error instanceof Error ? aAction.payload.error.message : String(aAction.payload.error);
             return {...aState, isNextProcedureStepPending: false, nextProcedureStepError: error};
         }
-        case ProductionActions.ActionTypes.CHECK_IS_BACKEND_AVAILABLE: {
-            return { ...aState };
-        }
+        case ProductionActions.ActionTypes.CHECK_IS_BACKEND_AVAILABLE:
+            return aState;
         case ProductionActions.ActionTypes.IS_BACKEND_AVAILABLE: {
             const aIsBackenAvailable = aAction.payload.isBackenAvailable.isBackenAvailable;
-            const isBrewingStatusStale = aIsBackenAvailable
-                ? aState.isBrewingStatusStale
-                : aState.brewingStatus !== undefined;
-            if (aState.isBackenAvailable === aIsBackenAvailable && aState.isBrewingStatusStale === isBrewingStatusStale) {
-                return aState;
-            }
-            return { ...aState, isBackenAvailable: aIsBackenAvailable, isBrewingStatusStale };
+            // HTTP availability and socket-backed freshness are independent.
+            return aState.isBackenAvailable === aIsBackenAvailable ? aState
+                : {...aState, isBackenAvailable: aIsBackenAvailable};
         }
         case ProductionActions.ActionTypes.SET_WATER_STATUS: {
             return updateWater(aState, aAction.payload.waterStatus, 'sync');

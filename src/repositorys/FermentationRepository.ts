@@ -1,5 +1,6 @@
 import {BaseRepository} from './BaseRepository';
-import {BubbleActivity, BubbleActivityDTO, CreateFermentationMeasurement, FermentationAction, FermentationActionDTO, FermentationDetails, FermentationDevice, FermentationDeviceDTO, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementCursor, FermentationMeasurementDTO, FermentationPhaseHistory, FermentationPlanEntry, FermentationRecipe, FermentationTemperatureChange, PhaseParameters, TemperatureRequestResultDTO, mapBubbleActivity, mapFermentationAction, mapFermentationDevice, mapFermentationMeasurement} from '../model/Fermentation';
+import {FermentationMeasurementCursor} from '../model/Fermentation';
+import {BubbleActivity, BubbleActivityDTO, CreateFermentationMeasurement, FermentationAction, FermentationActionDTO, FermentationDetails, FermentationDevice, FermentationDeviceDTO, FermentationJournalEntry, FermentationJournalWrite, FermentationMeasurement, FermentationMeasurementDTO, FermentationPhaseHistory, FermentationPlanEntry, FermentationRecipe, FermentationTemperatureChange, PhaseParameters, TemperatureRequestResultDTO, mapBubbleActivity, mapFermentationAction, mapFermentationDevice, mapFermentationMeasurement} from '../model/Fermentation';
 
 const fermentationStates = new Set(['FERMENTATION', 'DIACETYL_REST', 'COLD_CRASH', 'MATURATION']);
 const finiteAtLeastOrNull = (value: unknown, minimum: number) => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= minimum);
@@ -54,12 +55,13 @@ const validateJournal = (value: unknown, finishedBeerId: string): FermentationJo
 
 export class FermentationRepository extends BaseRepository {
   static async getDetails(finishedBeerId: string): Promise<FermentationDetails> {
+    const id = encodeURIComponent(finishedBeerId);
     const [actions, measurements, devices] = await Promise.all([
       this.getActions(finishedBeerId),
-      this.getMeasurements(finishedBeerId),
+      this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${id}/measurements`),
       this.getDevices(),
     ]);
-    return {actions, measurements, devices};
+    return {actions, measurements: measurements.map(mapFermentationMeasurement), devices};
   }
   static async getActions(finishedBeerId: string): Promise<FermentationAction[]> {
     const actions = await this.get<FermentationActionDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/recipe-actions`);
@@ -81,15 +83,16 @@ export class FermentationRepository extends BaseRepository {
     }
     return mapFermentationMeasurement(measurement);
   }
-  static async getMeasurements(finishedBeerId: string, cursor?: FermentationMeasurementCursor): Promise<FermentationMeasurement[]> {
-    const query = cursor ? `?${new URLSearchParams({afterTimestamp: cursor.afterTimestamp, afterId: cursor.afterId})}` : '';
+  static async getMeasurementsAfter(finishedBeerId: string, cursor?: FermentationMeasurementCursor): Promise<FermentationMeasurement[]> {
+    const query = cursor ? `?afterTimestamp=${encodeURIComponent(cursor.createdAt)}&afterId=${encodeURIComponent(cursor.id)}` : '';
     const measurements = await this.get<FermentationMeasurementDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/measurements${query}`);
     return measurements.map(mapFermentationMeasurement);
   }
-  static async getBubbleActivity(finishedBeerId: string, from?: string, to?: string): Promise<BubbleActivity[]> {
+  static async getBubbleActivity(finishedBeerId: string, from?: string, to?: string, afterId?: string): Promise<BubbleActivity[]> {
     const query = new URLSearchParams();
     if (from) query.set('from', from);
     if (to) query.set('to', to);
+    if (afterId) query.set('afterId', afterId);
     const suffix = query.toString();
     const activity = await this.get<BubbleActivityDTO[]>(`fermentation/beers/${encodeURIComponent(finishedBeerId)}/bubble-activity${suffix ? `?${suffix}` : ''}`);
     return activity.map(mapBubbleActivity);

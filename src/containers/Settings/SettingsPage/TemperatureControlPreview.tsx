@@ -55,7 +55,7 @@ export const TemperatureControlPreview = React.memo(({draft}: {draft: Record<str
                     <XAxis dataKey="time" type="number" hide/>
                     <YAxis yAxisId="temperature" domain={['dataMin - 1', 'dataMax + 1']} unit=" °C" width={76} tickCount={5} tickFormatter={value => Number(value.toFixed(3)).toString()}/>
                     <YAxis yAxisId="heater" orientation="right" width={36} domain={[-0.15, 3]} allowDataOverflow ticks={[0, 1]} tickFormatter={value => value === 1 ? 'Ein' : 'Aus'}/>
-                    <Tooltip isAnimationActive={false} labelFormatter={() => 'Beispielverlauf'}
+                    <Tooltip isAnimationActive={false} allowEscapeViewBox={{x: false, y: false}} labelFormatter={() => 'Beispielverlauf'}
                         formatter={(value, name) => [name === 'Heizanforderung' ? (value === 1 ? 'Ein' : 'Aus') : `${value} °C`, name]}/>
                     {model && <ReferenceArea yAxisId="temperature" y1={model.on} y2={model.off} fill="var(--accent)" fillOpacity={0.15}/>}
                     {model && <ReferenceLine yAxisId="temperature" y={model.on} stroke="var(--color-success)" strokeDasharray="4 4"/>}

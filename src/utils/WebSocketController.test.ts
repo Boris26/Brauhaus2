@@ -24,7 +24,7 @@ describe('WebSocketController', () => {
     disconnect: jest.fn(),
     connect: jest.fn(),
     removeAllListeners: jest.fn(),
-    io: {on: jest.fn(), off: jest.fn()},
+    io: {on: jest.fn(), off: jest.fn(), reconnection: jest.fn()},
   };
 
   it('requests read synchronization after an OS-clock gap and cleans up its local monitor', () => {
@@ -196,6 +196,69 @@ describe('WebSocketController', () => {
     expect(handler).not.toHaveBeenCalled();
     expect(socket.removeAllListeners).toHaveBeenCalledTimes(1);
     expect(socket.io.off).toHaveBeenCalledWith('reconnect_attempt', expect.any(Function));
+  });
+
+  it('pauses retry after an access denial and reports the rejecting boundary once', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const handler = jest.fn();
+    const controller = createController('/api/controller');
+    controller.onMessage(handler);
+    controller.connect();
+    const denied = {description: 403, context: {status: 403, getResponseHeader: () => 'request-boundary'}};
+    listeners.connect_error(denied);
+    listeners.connect_error(denied);
+    expect(socket.io.reconnection).toHaveBeenCalledTimes(1);
+    expect(socket.io.reconnection).toHaveBeenCalledWith(false);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith({event: 'connection-error', data: {status: 403}});
+    expect(warn).toHaveBeenCalledWith('[controller-communication]', {event: 'socket-access-denied', status: 403, boundary: 'request-boundary'});
+    window.dispatchEvent(new Event('online'));
+    expect(socket.io.reconnection).toHaveBeenLastCalledWith(true);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it.each([401, 403])('retries HTTP %s with backoff and recovers in the same open tab', status => {
+    jest.useFakeTimers();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const handler = jest.fn();
+    const controller = createController('/api/controller');
+    controller.onMessage(handler);
+    controller.connect();
+    const denied = {description: status};
+    listeners.connect_error(denied);
+    jest.advanceTimersByTime(19_999);
+    expect(socket.connect).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    listeners.connect_error(denied);
+    jest.advanceTimersByTime(39_999);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    listeners.connect();
+    jest.advanceTimersByTime(120_000);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    expect(io).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenLastCalledWith({
+      event: 'connection-status', data: {connected: true, socketId: undefined},
+    });
+    controller.disconnect();
+    expect(jest.getTimerCount()).toBe(0);
+    warn.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('keeps transport retry after ordinary connection errors and emits one lifecycle signal', () => {
+    const handler = jest.fn();
+    const controller = createController('/api/controller');
+    controller.onMessage(handler);
+    controller.connect();
+    listeners.connect_error({description: 502});
+    listeners.connect_error({description: 502});
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(socket.io.reconnection).not.toHaveBeenCalled();
   });
 
   it('handles browser offline/online without creating a second connection', () => {

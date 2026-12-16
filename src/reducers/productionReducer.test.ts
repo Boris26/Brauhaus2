@@ -171,10 +171,12 @@ describe('productionReducer next-step lifecycle', () => {
 });
 
 describe('productionReducer stale status', () => {
-    it('marks an existing status stale while offline and clears stale on a fresh status', () => {
+    it('changes data freshness on failed status observation without treating it as an HTTP availability change', () => {
         const withStatus = productionReducer(initialProductionState, ProductionActions.setBrewingStatus(status()));
-        const offline = productionReducer(withStatus, ProductionActions.isBackenAvailable({isBackenAvailable: false, statusText: 'offline'}));
+        const reachable = productionReducer(withStatus, ProductionActions.isBackenAvailable({isBackenAvailable: true, statusText: 'OK'}));
+        const offline = productionReducer(reachable, {type: ProductionActions.ActionTypes.STATUS_READ_FAILED});
         expect(offline.brewingStatus).toBe(withStatus.brewingStatus);
+        expect(offline.isBackenAvailable).toBe(true);
         expect(offline.isBrewingStatusStale).toBe(true);
         const refreshed = productionReducer(offline, ProductionActions.setBrewingStatus(status()));
         expect(refreshed.isBrewingStatusStale).toBe(false);

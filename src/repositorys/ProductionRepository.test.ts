@@ -195,6 +195,13 @@ describe('ProductionRepository API method/path usage', () => {
     expect(result.brewingStatus).not.toHaveProperty('alarms');
   });
 
+  it('treats a legacy empty response as missing status without reporting an HTTP outage', async () => {
+    mockedAxios.get.mockResolvedValueOnce({status: 200, data: '', statusText: 'OK'} as any);
+    expect(await ProductionRepository.getBrewingStatus()).toEqual({
+      available: {isBackenAvailable: true, statusText: 'OK'}, brewingStatus: undefined,
+    });
+  });
+
   it('uses canonical GET /temperatur/<alter> for temperature reads', async () => {
     mockedAxios.get.mockResolvedValueOnce({ status: 200, data: 67 } as any);
 

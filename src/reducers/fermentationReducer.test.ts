@@ -69,6 +69,19 @@ describe('fermentationReducer', () => {
     const state = fermentationReducer(initialFermentationState, FermentationActions.createMeasurement({finishedBeerId: 'b', measuredAt: '', plato: 4}));
     expect(state.savingMeasurementIds).toEqual(['b']); expect(state.byBrewId.b).toBeUndefined();
   });
+  it('keeps a saved manual measurement when an earlier read finishes later', () => {
+    const reading = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-17T10:00:00Z', plato: 4, source: 'MANUAL' as const};
+    const pending = fermentationReducer(initialFermentationState, FermentationActions.load('b'));
+    const saved = fermentationReducer(pending, FermentationActions.createMeasurementSuccess('b', reading));
+    const loaded = fermentationReducer(saved, FermentationActions.loadSuccess('b', {measurements: [], actions: [], devices: []}));
+    expect(loaded.byBrewId.b.measurements).toEqual([reading]);
+  });
+  it('keeps manual save and history read errors independent', () => {
+    const failed = fermentationReducer(initialFermentationState, FermentationActions.createMeasurementFailure('b', 'HTTP 403'));
+    const loaded = fermentationReducer(failed, FermentationActions.loadSuccess('b', {measurements: [], actions: [], devices: []}));
+    expect(loaded.measurementErrors?.b).toBe('HTTP 403');
+    expect(loaded.errors.b).toBeUndefined();
+  });
   it('appends canonical measurements once and preserves the existing array for duplicates', () => {
     const first = {id: 'm1', finishedBeerId: 'b', measuredAt: '2026-09-17T10:00:00Z', beerTemperatureC: 18, source: 'SENSOR' as const};
     const second = {...first, id: 'm2', measuredAt: '2026-09-17T10:01:00Z'};
@@ -111,7 +124,7 @@ describe('fermentationReducer', () => {
     state = fermentationReducer(state, FermentationActions.recoverMeasurementsSuccess('b', [first, backfill]));
     state = fermentationReducer(state, FermentationActions.loadSuccess('b', {measurements: [first], actions: [], devices: []}));
     expect(state.byBrewId.b.measurements).toEqual([backfill, first, live]);
-    expect(state.measurementCursors.b).toEqual({afterId: '10', afterTimestamp: backfill.createdAt});
+    expect(state.measurementCursors?.b).toEqual({id: '10', createdAt: backfill.createdAt});
     const recovered = fermentationReducer(state, FermentationActions.recoverMeasurementsSuccess('b', [live]));
     expect(recovered.byBrewId.b.measurements).toBe(state.byBrewId.b.measurements);
   });
@@ -120,8 +133,8 @@ describe('fermentationReducer', () => {
     const loading = fermentationReducer(initialFermentationState, FermentationActions.load('b'));
     const recovered = fermentationReducer(loading, FermentationActions.recoverMeasurementsSuccess('b', [row]));
     const failed = fermentationReducer(recovered, FermentationActions.loadFailure('b', 'HTTP 503'));
-    expect(failed.pendingMeasurements.b).toEqual([row]);
-    expect(failed.measurementCursors.b).toEqual({afterId: '10', afterTimestamp: row.createdAt});
+    expect(failed.bufferedMeasurements?.b).toEqual([row]);
+    expect(failed.measurementCursors?.b).toEqual({id: '10', createdAt: row.createdAt});
     const reloaded = fermentationReducer(failed, FermentationActions.loadSuccess('b', {measurements: [], actions: [], devices: []}));
     expect(reloaded.byBrewId.b.measurements).toEqual([row]);
   });
@@ -254,15 +267,14 @@ describe('fermentationReducer', () => {
     expect(completed.byBrewId).toBe(loaded.byBrewId);
   });
   it('deduplicates replayed windows, preserves live windows during load and retains chart data on failure', () => {
-    const now = Date.parse('2026-12-14T14:50:00Z');
     const prior = {deviceId: 'sensor', sequence: 1, bubbleCount: 0, windowSeconds: 60, averagePressureDeltaPa: 0, windowEndedAt: '2026-12-14T14:48:00Z'};
     const live = {...prior, sequence: 2, averagePressureDeltaPa: 0.1, windowEndedAt: '2026-12-14T14:49:00Z'};
     const loading = fermentationReducer(initialFermentationState, FermentationActions.loadBubbleActivity('b', '6h'));
-    const receiving = fermentationReducer(loading, FermentationActions.bubbleActivityReceived('b', live, now));
-    const loaded = fermentationReducer(receiving, FermentationActions.loadBubbleActivitySuccess('b', '6h', [prior], now));
-    expect(loaded.bubbleActivityByBrewId.b.activity).toEqual([live, prior]);
-    expect(fermentationReducer(loaded, FermentationActions.bubbleActivityReceived('b', live, now))).toBe(loaded);
+    const receiving = fermentationReducer(loading, FermentationActions.bubbleActivityReceived('b', live));
+    const loaded = fermentationReducer(receiving, FermentationActions.loadBubbleActivitySuccess('b', '6h', [prior]));
+    expect(loaded.bubbleActivityByBrewId.b.activity).toEqual([prior, live]);
+    expect(fermentationReducer(loaded, FermentationActions.bubbleActivityReceived('b', live))).toBe(loaded);
     const failed = fermentationReducer(loaded, FermentationActions.loadBubbleActivityFailure('b', '6h', 'HTTP 503'));
-    expect(failed.bubbleActivityByBrewId.b).toMatchObject({activity: [live, prior], error: 'HTTP 503'});
+    expect(failed.bubbleActivityByBrewId.b).toMatchObject({activity: [prior, live], error: 'HTTP 503'});
   });
 });

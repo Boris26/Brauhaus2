@@ -261,6 +261,8 @@ class BrewProcessChart extends Component<BrewProcessChartProps> {
               />
               <YAxis label={{ value: 'Temperatur (°C)', angle: -90, position: 'insideLeft' }} />
               <Tooltip
+                isAnimationActive={false}
+                allowEscapeViewBox={{ x: false, y: false }}
                 formatter={(value, name) => {
                   // Temperaturwerte auf eine Dezimalstelle runden
                   const formattedValue = Number(value).toFixed(1);

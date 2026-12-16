@@ -7,7 +7,7 @@ This repository is a Create React App TypeScript UI named `test1`. It presents b
 ## Entry points and shell
 
 - `src/index.tsx` eagerly imports the global color tokens, Bootstrap base CSS, SimpleBar base CSS, and `index.css` reset and fixed palette defaults before it creates the React tree. It wraps `App` in the Redux `Provider` and registers `public/service-worker.js` through `process.env.PUBLIC_URL`. Route components and their page-specific CSS remain lazy-loaded.
-- `src/store.ts` dispatches `APPLICATION_START` exactly once after the root epic middleware is running. The application startup epic starts the periodic controller availability discovery and independently connects the fermentation gateway. Availability transitions alone connect or disconnect the controller Socket.IO client, so rendered page lifecycles do not own global infrastructure.
+- `src/store.ts` dispatches `APPLICATION_START` exactly once after the root epic middleware is running. The application startup epic starts controller HTTP discovery and independently connects the fermentation gateway. The first positive availability result creates the Controller Socket.IO manager, which owns transport reconnects independently of REST results. Local database-only development disables both remote starts through the start wrapper.
 - `src/containers/App.tsx` switches between a mobile-only UI and the desktop UI based on `window.innerWidth < 768`. There is no React Router in the code inspected; navigation is Redux view-state driven, with lightweight browser path synchronization in `src/utils/viewRoutes.ts` for direct links such as `/dashboard`.
 - `App` owns the global `HEATER_STUCK_ON` safety dialog above both desktop and mobile content. It opens from the app-lifetime `alarm-state-changed` snapshot. Because the controller alarm is latched, an already received active alarm stays visible through a temporary Socket.IO disconnect until a later controller snapshot explicitly clears it; current temperature/heater details are shown only while the realtime connection is live. Reset uses only `POST /api/controller/Safety/Heater/Reset`. The dialog is non-dismissible and does not disappear merely because that HTTP request succeeded. Production suppresses its legacy local safety modal while rendered below this app-shell owner. Regular `EQUIPMENT_ALARM` handling remains local to Production.
 - Desktop shell renders the global safety layer plus `Header` and `containers/index.tsx`. Mobile shell renders the same global safety layer plus `MobileProductionView` directly.
@@ -60,7 +60,7 @@ Epics exist for beer, production, hops, malts, yeast, and additional ingredients
 - Production loads persistent agitator defaults and current detail status once; current runtime configuration wins, while production edits use only the runtime config endpoint.
 - Automatic water filling command plus a 1 second water-status polling stream while filling.
 - Send brewing recipe and start brewing (including the optional connected default-namespace Socket.IO ID as `X-Socket-ID`), immediately store the canonical status returned by the successful start response, then emit `START_POLLING`. Confirm and next-step responses use the same existing `SET_BREWING_STATUS` Redux path. The single polling epic continues to read brewing status immediately and then every 10000 ms until process state is `FINISHED`, `ABORTED`, or `ERROR`; Production view mount/unmount does not own that lifecycle. Timed-step displays use a local wall-clock projection between responses and resynchronize to every controller status without deriving process transitions locally.
-- Backend availability polling every 20000 ms after `CHECK_IS_BACKEND_AVAILABLE`.
+- Controller HTTP discovery uses `GET /Available/`. It retries every 20 seconds while still unreachable and permitted, and can recheck on connection loss or browser online.
 - `POST /next` workflow step advancement.
 - Socket.io connection for `overheat` events. Needs verification: the epic currently tries `JSON.parse(event.data)`, but `WebSocketController` passes an object `{ event, data }`, not a browser `MessageEvent`.
 
@@ -104,7 +104,7 @@ The desktop UI has a `Version` view in the header information area. The page dis
 
 Production completion creates `WAITING_FOR_FERMENTATION`; the dedicated BeerDataStore start command adopts its canonical `FERMENTATION` response and server-owned `fermentationStartedAt`. The measurement dashboard offers manual changes between `FERMENTATION`, `DIACETYL_REST`, `COLD_CRASH`, and `MATURATION` in either direction, and a confirmed transition to terminal `FINISHED`. Dry hop and additions remain separate recipe actions. `finished-brews` shows status read-only for existing rows; only manual historic creation exposes an administrative status.
 
-The measurement dashboard reloads the BeerDataStore fermentation aggregate after saving Plato/temperature measurements. Completion adopts the canonical action returned by BeerDataStore immediately without waiting for polling or another read. Due/pending/completed actions and contact-time status are in-app notifications. Existing PI/control Web Push remains unchanged; delivery of fermentation action/contact-time push events is **Needs verification** in BeerDataStore and the deployment push owner.
+The measurement dashboard adopts the canonical Plato or temperature measurement returned by BeerDataStore without reloading history. The dialog displays save failures independently from history errors. The local development proxy rewrites Host to `127.0.0.1:5000` and forwards the browser Origin. The BeerDataStore development launcher allows `http://localhost:3000` by default. Keep other local origins explicit in `BEER_DATABASE_CORS_ORIGINS` on BeerDataStore. Recipe action completion adopts the canonical action returned by BeerDataStore immediately without waiting for polling or another read. Due/pending/completed actions and contact-time status are in-app notifications. Existing PI/control Web Push remains unchanged; delivery of fermentation action/contact-time push events is **Needs verification** in BeerDataStore and the deployment push owner.
 
 Manual fermentation values are entered through one reusable dialog shared by the measurement dashboard and the finished-brew table quick action. Every opening initializes a fresh local date/time value. The UI allows entry in `FERMENTATION`, `DIACETYL_REST`, and `COLD_CRASH`, checking again on submit; `MATURATION` and `FINISHED` remain unavailable. Sensor assignment is not required.
 
@@ -142,3 +142,10 @@ The temperature card enables the SVG target bands and uses the shared
 at target − 1 °C, green spans target ± 1 °C, and red begins at target + 1 °C.
 Stale status suppresses the card's target and bands. The water arc represents
 measured liters, so a zero-liter measurement draws no filled arc.
+
+Fermentation charts now anchor their independent windows at each loaded stream's
+latest measurement, with the canonical fermentation start as the lower bound.
+The status timer updates age/day labels without invalidating the memoized plots.
+Time gaps and absent values in another series do not imply an interruption;
+manual Plato is independent of sensor temperature markers. Details and regression
+coverage are in [fermentation data loading](fermentation-data-loading.md).

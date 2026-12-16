@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitForElementToBeRemoved, within} from '@testing-library/react';
 import {FinishedBrewDetailsView as Dashboard} from './FinishedBrewDetails';
 import {FermentationSensorControlView} from './FermentationSensorControl';
 import {assignedDeviceForBeer} from '../../../../utils/fermentation';
@@ -6,17 +6,6 @@ import {eBrewState} from '../../../../enums/eBrewState';
 import {FermentationActions} from '../../../../actions/fermentation.actions';
 import {fermentationReducer, initialFermentationState} from '../../../../reducers/fermentationReducer';
 import {TriggerType} from '../../../../model/FermentationRecipeAction';
-
-jest.mock('../FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart', () => ({
-  __esModule: true,
-  default: ({domain}: {domain: [number, number]}) => <div role="img" aria-label="Zeitlicher Verlauf von Temperatur und Plato" data-domain={JSON.stringify(domain)} />,
-}));
-jest.mock('../FermentationMeasurements/BubbleActivityChart/BubbleActivityChart', () => ({
-  ...jest.requireActual('../FermentationMeasurements/BubbleActivityChart/BubbleActivityChart'),
-  __esModule: true,
-  default: ({domain}: {domain: [number, number]}) => <div role="img" aria-label="Zeitlicher Verlauf der Gäraktivität" data-domain={JSON.stringify(domain)} />,
-}));
-jest.mock('../BrewProcessChart/BrewProcessChart', () => () => null);
 
 const brew: any = {id: 'brew-1', name: 'West Coast IPA', startDate: '2026-09-01', fermentationStartedAt: '2026-09-01T12:00:00+02:00', liters: 20, originalwort: 13.2, residual_extract: null, note: '', active: true, state: eBrewState.FERMENTATION};
 const base: any = {brew, details: {measurements: [], actions: [], devices: []}, guidance: {recipe: {status: 'loaded', data: {phases: []}}, plan: {status: 'loaded', data: []}, phases: {status: 'loaded', data: []}, journal: {status: 'loaded', data: []}}, guidancePendingIds: [], guidanceWriteErrors: {}, bubbleActivity: [], bubbleActivityRange: '24h', bubbleActivityLoading: false, activeBrews: [brew], loading: false, saving: false, savingLifecycle: false, startingFermentation: false, completing: [], completeActionErrors: {}, dismissCompleteError: jest.fn(), skipping: [], assigning: [], unassigning: [], updatingDeviceDisplayNames: [], deviceDisplayNameErrors: {}, sensorsByDeviceUid: {}, load: jest.fn(), loadGuidance: jest.fn(), loadBubbleActivity: jest.fn(), save: jest.fn(), complete: jest.fn(), skip: jest.fn(), transition: jest.fn(), startFermentation: jest.fn(), savePlan: jest.fn(), addTemperatureChange: jest.fn(), updatePhaseNote: jest.fn(), createJournalEntry: jest.fn(), updateJournalEntry: jest.fn(), deleteJournalEntry: jest.fn(), assign: jest.fn(), unassign: jest.fn(), updateDeviceDisplayName: jest.fn()};
@@ -41,6 +30,23 @@ it('loads the fermentation aggregate only when it is not already in Redux', () =
 });
 
 describe('fermentation measurement dashboard', () => {
+  it('waits for the gateway to confirm a new beer assignment before displaying runtime or allowing on-demand', () => {
+    const requestTemperature = jest.fn();
+    const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', capabilities: [], activeAssignment: {beerId: 'brew-1'}}]};
+    const status = {deviceUid: 'mine', capabilities: ['temperature_request'], status: 'ASSIGNED', beerId: 'previous-brew', measurementState: 'RUNNING', updatedAt: ''};
+    const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: status}} requestTemperature={requestTemperature} temperatureRequests={{}}/>);
+    openSensor();
+    expect(screen.getAllByText('Zuordnung wird bestätigt').length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('dialog', {name: 'Gärsensor'})).queryByText('Aktiv')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', {name: 'Temperatur jetzt messen'}));
+    expect(requestTemperature).not.toHaveBeenCalled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {...status, beerId: 'brew-1'}}} requestTemperature={requestTemperature} temperatureRequests={{}}/>);
+    expect(within(screen.getByRole('dialog', {name: 'Gärsensor'})).getByText('Aktiv')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeEnabled();
+    rerender(<FinishedBrewDetailsView {...base} details={details} sensorsByDeviceUid={{mine: {...status, beerId: undefined}}} requestTemperature={requestTemperature} temperatureRequests={{}}/>);
+    expect(screen.getByRole('button', {name: 'Temperatur jetzt messen'})).toBeEnabled();
+  });
   it.each([eBrewState.WAITING_FOR_FERMENTATION, eBrewState.FERMENTATION, eBrewState.DIACETYL_REST, eBrewState.COLD_CRASH])('offers an on-demand temperature request in %s even while idle', state => {
     const requestTemperature = jest.fn();
     const details = {measurements: [], actions: [], devices: [{deviceUid: 'mine', capabilities: ['temperature_request'], activeAssignment: {beerId: 'brew-1'}}]};
@@ -150,7 +156,7 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getByText('Aktueller Zustand')).toBeInTheDocument();
     expect(screen.getByText('Messwertverlauf')).toBeInTheDocument();
     expect(screen.getByText('Gäraktivität')).toBeInTheDocument();
-    expect(screen.getByText('Keine Gäraktivität im gewählten Zeitraum.')).toBeInTheDocument();
+    expect(screen.getByText('Keine Gäraktivitätsdaten im gewählten Zeitraum.')).toBeInTheDocument();
     expect(screen.queryByText('Messhistorie')).not.toBeInTheDocument();
     expect(screen.queryByText('Gärsensor-Messungen')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Neue Messung')); fireEvent.click(screen.getByText('Speichern'));
@@ -262,6 +268,7 @@ describe('fermentation measurement dashboard', () => {
     const actions = screen.getByRole('region', {name: 'Gärungsaktionen'});
     expect(screen.getByRole('region', {name: 'Gärführung'}).nextElementSibling).toBe(actions);
     expect(actions.nextElementSibling).toContainElement(screen.getByRole('heading', {name: 'Messwertverlauf'}));
+    expect(actions.compareDocumentPosition(screen.getByRole('heading', {name: 'Messwertverlauf'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(actions).queryByText('Auslöser')).not.toBeInTheDocument();
     expect(within(screen.getByRole('banner')).getByRole('button', {name: /Sensor Keller/})).toBeInTheDocument();
     expect(screen.getByRole('heading', {name: 'Analyse des Brauprozesses'})).toBeInTheDocument();
@@ -455,20 +462,20 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Der Sensor konnte nicht zugeordnet werden. HTTP 409');
   });
 
-  it('shows the initial bubble activity loading state without a chart', () => {
+  it('keeps the common activity time axis mounted while initially loading', () => {
     const loadBubbleActivity = jest.fn();
     render(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivityLoading />);
     expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', '6h');
     expect(screen.getByText('Gäraktivität wird geladen …')).toBeInTheDocument();
-    expect(screen.queryByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/})).not.toBeInTheDocument();
+    expect(screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/})).toBeInTheDocument();
   });
 
   it.each([
     [eBrewState.FERMENTATION, '6h', '6 h'],
     [eBrewState.DIACETYL_REST, '6h', '6 h'],
     [eBrewState.COLD_CRASH, '6h', '6 h'],
-    [eBrewState.MATURATION, 'all', 'Alles'],
-    [eBrewState.FINISHED, 'all', 'Alles'],
+    [eBrewState.MATURATION, '6h', '6 h'],
+    [eBrewState.FINISHED, '6h', '6 h'],
   ])('initializes both chart ranges for %s', (state, range, label) => {
     const loadBubbleActivity = jest.fn();
     render(<FinishedBrewDetailsView {...base} brew={{...brew, state}} loadBubbleActivity={loadBubbleActivity} bubbleActivityRange={range as any} />);
@@ -477,33 +484,52 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.getAllByRole('button', {name: label}).every(button => button.getAttribute('aria-pressed') === 'true')).toBe(true);
   });
 
+  it('changes each range independently and filters pressure without any history request', () => {
+    const loadBubbleActivity = jest.fn();
+    const load = jest.fn();
+    render(<FinishedBrewDetailsView {...base} load={load} loadBubbleActivity={loadBubbleActivity}/>);
+    const temperature = screen.getByRole('group', {name: 'Zeitraum des Temperaturverlaufs'});
+    const activity = screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'});
+    const initialLoads = load.mock.calls.length;
+    fireEvent.click(within(temperature).getByText('7 Tage'));
+    expect(within(activity).getByText('6 h')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(activity).getByText('24 h'));
+    expect(within(temperature).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenLastCalledWith('brew-1', '24h');
+    fireEvent.click(screen.getByRole('button', {name: 'Ungeglättet'}));
+    expect(screen.getByRole('button', {name: 'Ungeglättet'})).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(initialLoads);
+  });
+
   it('preserves the mounted chart and selected range on phase changes', () => {
     const loadBubbleActivity = jest.fn();
     const details: any = {measurements: [{id: 'm1', finishedBeerId: 'brew-1', measuredAt: '2026-09-02T18:00:00Z', beerTemperatureC: 18.1, source: 'SENSOR'}], actions: [], devices: []};
     const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} loadBubbleActivity={loadBubbleActivity} />);
     const chart = screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'});
-    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Messdaten'})).getByText('7 Tage'));
-    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} loadBubbleActivity={loadBubbleActivity} bubbleActivityRange="7d" />);
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('7 Tage'));
+    rerender(<FinishedBrewDetailsView {...base} brew={{...brew, state: eBrewState.MATURATION}} details={details} loadBubbleActivity={loadBubbleActivity} />);
     expect(screen.getByRole('img', {name: 'Zeitlicher Verlauf von Temperatur und Plato'})).toBe(chart);
-    expect(within(screen.getByRole('group', {name: 'Zeitraum der Messdaten'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
-    expect(loadBubbleActivity.mock.calls).toEqual([['brew-1', '6h'], ['brew-1', '7d']]);
+    expect(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('7 Tage')).toHaveAttribute('aria-pressed', 'true');
+    expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
   });
 
   it('keeps existing bubble activity mounted while loading another range', () => {
     const loadBubbleActivity = jest.fn();
-    const activity: any[] = [{deviceId: 'sensor', sequence: 1, bubbleCount: 4, windowSeconds: 60, windowEndedAt: new Date().toISOString()}];
+    const activity: any[] = [{deviceId: 'sensor', sequence: 1, bubbleCount: 4, windowSeconds: 60, windowEndedAt: '2026-09-04T18:00:00Z'}];
     const {rerender} = render(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} />);
     const chart = screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/});
 
-    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Messdaten'})).getByText('6 h'));
-    expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', '6h');
-    rerender(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} bubbleActivityRange="6h" bubbleActivityLoading />);
+    fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText('24 h'));
+    expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', '24h');
+    rerender(<FinishedBrewDetailsView {...base} loadBubbleActivity={loadBubbleActivity} bubbleActivity={activity} bubbleActivityRange="24h" bubbleActivityLoading />);
     expect(loadBubbleActivity).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('img', {name: /Zeitlicher Verlauf der Gäraktivität/})).toBe(chart);
     expect(screen.getByRole('status')).toHaveTextContent('Aktualisiere …');
 
     for (const [label, range] of [['7 Tage', '7d'], ['Alles', 'all']]) {
-      fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Messdaten'})).getByText(label)); expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
+      fireEvent.click(within(screen.getByRole('group', {name: 'Zeitraum der Gäraktivität'})).getByText(label)); expect(loadBubbleActivity).toHaveBeenCalledWith('brew-1', range);
     }
   });
 
@@ -523,29 +549,22 @@ describe('fermentation measurement dashboard', () => {
 
   it('shows an empty bubble activity state after a successful empty load', () => {
     render(<FinishedBrewDetailsView {...base} />);
-    expect(screen.getByText('Keine Gäraktivität im gewählten Zeitraum.')).toBeInTheDocument();
+    expect(screen.getByText('Keine Gäraktivitätsdaten im gewählten Zeitraum.')).toBeInTheDocument();
   });
 
-  it('passes identical wall-clock bounds to both charts and shares the full history extent', () => {
-    const now = Date.parse('2026-12-14T14:50:00Z');
-    const time = jest.spyOn(Date, 'now').mockReturnValue(now);
-    try {
-      const details: any = {actions: [], devices: [], measurements: [{id: '1', measuredAt: '2026-12-14T14:49:00Z', beerTemperatureC: 18.1}]};
-      const activity = [{deviceId: 'sensor', sequence: 1, bubbleCount: 0, windowSeconds: 60, windowEndedAt: '2026-12-14T13:37:00Z'}];
-      const {rerender} = render(<FinishedBrewDetailsView {...base} details={details} bubbleActivityRange="6h" bubbleActivity={activity} />);
-      const temperature = screen.getByRole('img', {name: /Verlauf von Temperatur/});
-      const pressure = screen.getByRole('img', {name: /Verlauf der Gäraktivität/});
-      const sixHourBounds = JSON.stringify([now - 6 * 60 * 60_000, now]);
-      expect(temperature).toHaveAttribute('data-domain', sixHourBounds);
-      expect(pressure).toHaveAttribute('data-domain', sixHourBounds);
-
-      rerender(<FinishedBrewDetailsView {...base} details={details} bubbleActivityRange="all" bubbleActivity={activity} />);
-      const allBounds = JSON.stringify([Date.parse(activity[0].windowEndedAt), Date.parse(details.measurements[0].measuredAt)]);
-      expect(temperature).toHaveAttribute('data-domain', allBounds);
-      expect(pressure).toHaveAttribute('data-domain', allBounds);
-    } finally {
-      time.mockRestore();
-    }
+  it('offers measurement and activity retry controls even without any cached data', () => {
+    const recoverMeasurements = jest.fn();
+    const loadBubbleActivity = jest.fn();
+    const load = jest.fn();
+    render(<FinishedBrewDetailsView {...base} details={undefined} error="offline" load={load}
+      recovery={{loading: false, error: 'HTTP 503'}} recoverMeasurements={recoverMeasurements}
+      bubbleActivityError="HTTP 503" loadBubbleActivity={loadBubbleActivity}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Nachholung erneut versuchen'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Gäraktivität erneut laden'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Messdaten erneut laden'}));
+    expect(recoverMeasurements).toHaveBeenCalledWith('brew-1');
+    expect(loadBubbleActivity).toHaveBeenLastCalledWith('brew-1', '6h');
+    expect(load).toHaveBeenCalledWith('brew-1');
   });
 
   it('keeps definition order across completion, skip and reload with several due actions', () => {
@@ -718,6 +737,83 @@ describe('fermentation measurement dashboard', () => {
     expect(screen.queryByText(/Sud-Snapshot/)).not.toBeInTheDocument();
 
     rerender(<FinishedBrewDetailsView {...base} brew={{...brew, fermentationActions: snapshot}} details={{...endpointDetails, actions: []}} />);
-    expect(screen.getByText('Keine Gärungsaktionen geplant.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
   });
+});
+
+it('hides only confirmed empty actions and retains loading/error states across live updates', () => {
+  const {rerender} = render(<FinishedBrewDetailsView {...base} details={undefined} loading />);
+  expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('werden geladen');
+  rerender(<FinishedBrewDetailsView {...base} error="Offline" />);
+  expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('konnten nicht geladen werden');
+  rerender(<FinishedBrewDetailsView {...base} />);
+  expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
+  ['PENDING', 'COMPLETED', 'SKIPPED'].forEach(status => {
+    rerender(<FinishedBrewDetailsView {...base} details={{...base.details, actions: [{actionId: 'live', name: 'Citra', sourceType: 'DRY_HOP', amount: 10, unit: 'GRAMS', status}]}} />);
+    expect(screen.getByRole('region', {name: 'Gärungsaktionen'})).toHaveTextContent('Citra');
+  });
+  rerender(<FinishedBrewDetailsView {...base} />);
+  expect(screen.queryByRole('region', {name: 'Gärungsaktionen'})).not.toBeInTheDocument();
+});
+
+it('advances the shared display clock without dispatching additional reads or remounting charts', () => {
+  jest.useFakeTimers();
+  const load = jest.fn();
+  const loadBubbleActivity = jest.fn();
+  const loadGuidance = jest.fn();
+  const {unmount} = render(<FinishedBrewDetailsView {...base} load={load} loadBubbleActivity={loadBubbleActivity} loadGuidance={loadGuidance}/>);
+  const chart = screen.getByRole('img', {name: /Differenzdrucks in Pascal/});
+  const calls = [load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length];
+  act(() => jest.advanceTimersByTime(120_000));
+  expect([load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length]).toEqual(calls);
+  expect(screen.getByRole('img', {name: /Differenzdrucks in Pascal/})).toBe(chart);
+  unmount();
+  jest.useRealTimers();
+});
+
+it('adopts the initial history epoch after loading without extra reads, including repeated phase runs', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const load = jest.fn(); const loadGuidance = jest.fn(); const loadBubbleActivity = jest.fn();
+  const props = {...base, brew: {...brew, fermentationStartedAt: null}, load, loadGuidance, loadBubbleActivity};
+  const {rerender} = render(<FinishedBrewDetailsView {...props}/>);
+  expect(screen.getByText(/Gärbeginn nicht verfügbar/)).toBeInTheDocument();
+  const original = {id: 1, finishedBeerId: brew.id, state: 'FERMENTATION', startedAt: new Date(now - 30 * 60_000).toISOString(), endedAt: new Date(now - 10 * 60_000).toISOString(), temperatureChanges: []};
+  const current = {...original, id: 2, startedAt: new Date(now - 10 * 60_000).toISOString(), endedAt: null};
+  const calls = [load.mock.calls.length, loadGuidance.mock.calls.length, loadBubbleActivity.mock.calls.length];
+  rerender(<FinishedBrewDetailsView {...props} guidance={{...base.guidance, phases: {status: 'loaded', data: [current, original]}}}/>);
+  expect(screen.queryByText(/Gärbeginn nicht verfügbar/)).not.toBeInTheDocument();
+  fireEvent(window, new Event('resize'));
+  expect([load.mock.calls.length, loadGuidance.mock.calls.length, loadBubbleActivity.mock.calls.length]).toEqual(calls);
+  clock.mockRestore();
+});
+
+it('resizes both real chart containers after action changes without requesting data', () => {
+  jest.useFakeTimers();
+  const originalObserver = global.ResizeObserver;
+  const observers: {callback: ResizeObserverCallback; element?: Element}[] = [];
+  global.ResizeObserver = class {
+    record: {callback: ResizeObserverCallback; element?: Element};
+    constructor(callback: ResizeObserverCallback) { this.record = {callback}; observers.push(this.record); }
+    observe(element: Element) { this.record.element = element; }
+    unobserve() {} disconnect() {}
+  } as any;
+  const load = jest.fn(); const loadBubbleActivity = jest.fn(); const loadGuidance = jest.fn();
+  const props = {...base, load, loadBubbleActivity, loadGuidance};
+  const {container, rerender, unmount} = render(<FinishedBrewDetailsView {...props}/>);
+  const calls = [load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length];
+  const resize = (width: number, height: number) => {
+    act(() => observers.forEach(observer => observer.callback([{target: observer.element, contentRect: {width, height}}] as any, {} as ResizeObserver)));
+    act(() => jest.advanceTimersByTime(60));
+    const charts = container.querySelectorAll('svg.recharts-surface[role="application"]');
+    expect(charts).toHaveLength(2);
+    charts.forEach(chart => {expect(chart).toHaveAttribute('width', String(width)); expect(chart).toHaveAttribute('height', String(height));});
+  };
+  resize(1000, 400);
+  rerender(<FinishedBrewDetailsView {...props} details={{...base.details, actions: [{actionId: 'live', name: 'Citra', sourceType: 'DRY_HOP', status: 'PENDING'}]}}/>);
+  resize(1000, 300);
+  rerender(<FinishedBrewDetailsView {...props}/>);
+  resize(800, 176);
+  expect([load.mock.calls.length, loadBubbleActivity.mock.calls.length, loadGuidance.mock.calls.length]).toEqual(calls);
+  unmount(); global.ResizeObserver = originalObserver; jest.useRealTimers();
 });

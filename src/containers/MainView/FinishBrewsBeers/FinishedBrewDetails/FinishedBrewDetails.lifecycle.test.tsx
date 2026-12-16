@@ -2,13 +2,6 @@ import {fireEvent, render, screen, waitFor, within} from '@testing-library/react
 import {FinishedBrewDetailsView} from './FinishedBrewDetails';
 import {eBrewState} from '../../../../enums/eBrewState';
 
-jest.mock('../FermentationMeasurements/FermentationMeasurementsChart/FermentationMeasurementsChart', () => () => <div role="img" aria-label="Zeitlicher Verlauf von Temperatur und Plato" />);
-jest.mock('../FermentationMeasurements/BubbleActivityChart/BubbleActivityChart', () => ({
-  ...jest.requireActual('../FermentationMeasurements/BubbleActivityChart/BubbleActivityChart'),
-  __esModule: true,
-  default: () => null,
-}));
-
 const brew: any = {
   id: 'brew-1',
   name: 'West Coast IPA',

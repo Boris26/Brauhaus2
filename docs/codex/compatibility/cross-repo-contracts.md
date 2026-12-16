@@ -299,7 +299,7 @@ The UI now requires the hard-cut normalized BeerDataStore recipe contract: ingre
 
 ## UI ↔ FermentationSensorGateway live integration status (Brauhaus2)
 
-Brauhaus2 additively consumes the gateway's native RFC WebSocket through Caddy at `/api/fermentation/ui`; it must not use the existing BrewmasterController Socket.IO client for this endpoint. Snapshot/status DTOs and the six documented status strings are preserved without deriving assignment or fermentation decisions in the UI. BeerDataStore remains the REST source of truth and exposes no UI WebSocket. Local CRA development rewrites this public path to `http://localhost:5001/fermentation/ui` with WebSocket upgrade support. Production Caddy route and gateway deployment are **Needs verification**.
+Brauhaus2 additively consumes the gateway's native RFC WebSocket through Caddy at `/api/fermentation/ui`; it must not use the existing BrewmasterController Socket.IO client for this endpoint. Snapshot/status DTOs and the six documented status strings are preserved without deriving assignment or fermentation decisions in the UI. BeerDataStore remains the REST source of truth and exposes no UI WebSocket. Local CRA database-only development leaves the native gateway disabled. The explicit production proxy forwards the public path and its WebSocket upgrade unchanged to the production reverse proxy. Production Caddy route and gateway deployment are **Needs verification**.
 
 The coordinated manual-start contract is bodyless, idempotent `POST finishedbeer/{id}/start-fermentation`. BeerDataStore alone changes `WAITING_FOR_FERMENTATION` to `FERMENTATION`, assigns `fermentationStartedAt`, and returns the canonical complete `FinishedBrew`; Brauhaus2 replaces the existing ID in Redux from that response without an optimistic timestamp or state transition.
 
@@ -307,15 +307,7 @@ The gateway snapshot may additively include `measurementState: IDLE | RUNNING | 
 
 ## Incremental fermentation history (Brauhaus2)
 
-The canonical post-persistence temperature event is
-`FERMENTATION_MEASUREMENT_CREATED {beerId, measurement}`. The existing bubble
-invalidation `FERMENTATION_DATA_CHANGED {beerId, change:'BUBBLE_ACTIVITY'}` may
-carry `activity` with the exact bubble history DTO. The UI supports the
-`*_RECORDED` aliases and invalidations without records and deduplicates
-at-least-once delivery by the persisted identity. Reconnect recovers through
-the exclusive pair `GET .../measurements?afterTimestamp={createdAt}&afterId={id}`
-and the selected activity history. See [Fermentation detail data loading](../fermentation-data-loading.md).
-Deployment of the corrected integration is **Needs verification**.
+The 2026-12-14 coordinated contract requires both `afterTimestamp=<createdAt>` and `afterId=<id>` on incremental `/measurements`, with the last completed REST result as watermark. Live arrivals must not advance it. The canonical temperature event is `FERMENTATION_MEASUREMENT_CREATED` (older RECORDED also accepted); activity is `FERMENTATION_BUBBLE_ACTIVITY_RECORDED` with the exact GET DTO and additive decimal-string `id`, `createdAt`, nullable `startsNewSegment`. Activity history additively accepts `afterId`; the UI requests the selected range without an upper time bound and applies one common visual domain. Legacy invalidations and cursor absence/rejection have explicit recovery fallback. The gateway snapshot is emitted after subscription registration and precedes its live events. STATE invalidates guidance/brew/device caches, including external target/plan/journal updates. Capabilities are additive events/snapshot fields. Both streams preserve segment markers across REST/WS/retries, while UI rendering separators contain no synthetic numeric measurements. See `interfaces.md` and `data-flow.md` for exact behavior. Roll out backend/gateway with migration, then UI, then firmware; historical data is unchanged. Deployment and hardware remain **Needs verification**.
 
 ## Coordinated water lifecycle corrections
 
@@ -400,3 +392,14 @@ All Settings accordions (Rührwerk, Wasser, Audio, Temperaturregelung incl. adap
 - Controller values remain the only source; nothing is persisted in localStorage or BeerDataStore. Last successfully loaded values stay visible as `stale` after a failed refresh or a WebSocket loss, with all inputs, saves, learning reset, calibration and sensor assignment disabled. Only an HTTP success marks them current again, independent of the WebSocket state.
 - `socketConnected` false→true reloads `GET /Agitator/Defaults` and `GET /Settings` once (single in-flight request, one queued follow-up, responses that predate a local save are discarded); dirty drafts and dirty agitator inputs are kept. true→false probes HTTP once.
 - Calibration additionally requires the live WebSocket connection (its operator `socketId`). Sensor snapshots arrive only via WebSocket; without one the sensor accordion shows `loading` for `SENSOR_SNAPSHOT_TIMEOUT_MS` (10 s), then `unavailable` (not `unsupported`); a later valid snapshot is adopted automatically and a reconnect restarts the timeout. Debug sound tests use the same HTTP-based `audio` availability as regular ones and do not need the WebSocket.
+
+## Measurement-anchored fermentation charts (UI-only correction)
+
+The chart domains independently follow each loaded stream's latest observation;
+status time updates no longer advance them. Only explicit segment boundaries can
+produce gray interruption bridges. Manual Plato is independent of temperature
+markers, historical time gaps are regular, and the first calibration window does
+not imply a pause. Existing REST loading/recovery and WS contracts, marker fields,
+units and IDs are unchanged. No producer deployment change is required. Physical
+marker availability remains **Needs verification**. See
+[fermentation data loading](../fermentation-data-loading.md#measurement-anchored-chart-windows-2026-12-14-correction).

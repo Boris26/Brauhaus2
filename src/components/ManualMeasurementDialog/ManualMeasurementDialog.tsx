@@ -58,7 +58,7 @@ export const ManualMeasurementDialogView: React.FC<Props> = ({open, beerId, onCl
   return <AppDialog open={open} onClose={onClose} disableClose={saving} title="Manuelle Gärungsmessung" maxWidth="xs" className="manual-measurement-dialog" icon={<ScienceOutlinedIcon/>}
     actions={<><DialogCancelButton onClick={onClose} disabled={saving}/><Button className="brauhaus-button brauhaus-button-primary" color="primary" variant="contained" onClick={submit} disabled={saving || unavailable} startIcon={!saving ? <SaveOutlinedIcon/> : undefined}>{saving ? <><CircularProgress size={18} sx={{mr: 1}}/>Speichert …</> : 'Speichern'}</Button></>}>
     {unavailable && <Alert severity="warning">Manuelle Messungen sind nur während der aktiven Gärung möglich.</Alert>}
-    {error && <Alert severity="error">Die Messung konnte nicht gespeichert werden. Bitte erneut versuchen.</Alert>}
+    {error && <Alert severity="error">Die Messung konnte nicht gespeichert werden. {error}</Alert>}
     {validation && <Alert severity="error">{validation}</Alert>}
     <div className="manual-measurement-dialog__form brauhaus-form">
       <FormField label="Datum / Uhrzeit" type="datetime-local" value={measuredAt} onChange={event => setMeasuredAt(event.target.value)} disabled={saving} />
@@ -73,7 +73,7 @@ export const ManualMeasurementDialogView: React.FC<Props> = ({open, beerId, onCl
 const mapState = (state: any, ownProps: ManualMeasurementDialogProps): StateProps => ({
   brewState: state.beerDataReducer.finishedBrews?.find((brew: any) => brew.id === ownProps.beerId)?.state,
   saving: state.fermentationReducer.savingMeasurementIds.includes(ownProps.beerId),
-  error: state.fermentationReducer.errors[ownProps.beerId],
+  error: state.fermentationReducer.measurementErrors?.[ownProps.beerId],
 });
 const mapDispatch = (dispatch: any): DispatchProps => ({saveMeasurement: measurement => dispatch(FermentationActions.createMeasurement(measurement))});
 export default connect(mapState, mapDispatch)(ManualMeasurementDialogView);

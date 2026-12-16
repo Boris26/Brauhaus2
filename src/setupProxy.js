@@ -14,10 +14,33 @@ function rejectUnavailableRoute(aService) {
     });
 }
 
+function logUpstreamFailure(request, response, upgrade = false) {
+    if (response.statusCode < 400) return;
+    const [route, query] = request.url.split("?", 2);
+    const transport = new URLSearchParams(query).get("transport");
+    const boundary = response.headers["x-braumeister-access-boundary"];
+    console.warn("[Brauhaus] proxy response", {
+        method: request.method,
+        route,
+        transport: transport === "polling" || transport === "websocket" ? transport : undefined,
+        upgrade,
+        status: response.statusCode,
+        boundary: boundary === "request-boundary" || boundary === "caddy-lan" ? boundary : undefined,
+    });
+}
+
+const logSocketResponse = (response, request) => {
+    if (response.statusCode === 401 || response.statusCode === 403) logUpstreamFailure(request, response);
+};
+
+const inspectUpgrade = (outgoing, request) => {
+    outgoing.once("response", response => logUpstreamFailure(request, response, true));
+};
+
 function handleProxyError(aService) {
     return (aError, aRequest, aResponse) => {
         console.error(
-            `[Brauhaus] ${aService} proxy failed for ${aRequest.method} ${aRequest.url}:`,
+            `[Brauhaus] ${aService} proxy failed for ${aRequest.method} ${aRequest.url.split('?')[0]}:`,
             aError.message
         );
         if (typeof aResponse?.status === "function") {
@@ -60,6 +83,7 @@ module.exports = function setupProxy(aApp) {
             changeOrigin: true,
             secure: true,
             ws: true,
+            onProxyReqWs: inspectUpgrade,
             onError: handleProxyError("Production API"),
         })
     );
@@ -69,6 +93,8 @@ module.exports = function setupProxy(aApp) {
             changeOrigin: true,
             secure: true,
             ws: true,
+            onProxyRes: logSocketResponse,
+            onProxyReqWs: inspectUpgrade,
             onError: handleProxyError("Production Socket.IO"),
         })
     );

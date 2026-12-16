@@ -40,11 +40,11 @@ describe('FermentationRepository BeerDataStore routes', () => {
     const details = await FermentationRepository.getDetails('brew');
     expect(details.measurements[0]).toMatchObject({beerTemperatureC: 18.2, ambientTemperatureC: 16.8, source: 'SENSOR'});
   });
-  it('loads only measurements after the last known id for reconnect recovery', async () => {
-    mocked.get.mockResolvedValue({data: [{id: 42, beerId: 'brew/a', measuredAt: '2026-09-05T12:01:00Z', createdAt: '2026-12-14T12:23:00.123456Z', temperatureC: 18.3, source: 'SENSOR'}]});
-    const measurements = await FermentationRepository.getMeasurements('brew/a', {afterId: '41', afterTimestamp: '2026-12-14T12:23:00.123455Z'});
-    expect(mocked.get).toHaveBeenCalledWith('fermentation/beers/brew%2Fa/measurements?afterTimestamp=2026-12-14T12%3A23%3A00.123455Z&afterId=41');
-    expect(measurements[0]).toMatchObject({id: '42', finishedBeerId: 'brew/a', createdAt: '2026-12-14T12:23:00.123456Z', beerTemperatureC: 18.3});
+  it('loads measurements after the complete persistence cursor for reconnect recovery', async () => {
+    mocked.get.mockResolvedValue({data: [{id: 'm2', finishedBeerId: 'brew/a', measuredAt: '2026-09-05T12:01:00Z', temperatureC: 18.3, source: 'SENSOR'}]});
+    const measurements = await FermentationRepository.getMeasurementsAfter('brew/a', {id: '9007199254740993', createdAt: '2026-09-05T12:00:00.123456Z'});
+    expect(mocked.get).toHaveBeenCalledWith('fermentation/beers/brew%2Fa/measurements?afterTimestamp=2026-09-05T12%3A00%3A00.123456Z&afterId=9007199254740993');
+    expect(measurements[0].beerTemperatureC).toBe(18.3);
   });
   it('maps the backend assignment DTO to the UI active assignment', async () => {
     mocked.get.mockResolvedValue({data: [{deviceUid: 'sensor-1', name: 'Keller', assignment: {beerId: 'brew', assignmentType: 'manual', assignedAt: '2026-09-13T15:20:00Z'}}]});
